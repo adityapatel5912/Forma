@@ -155,6 +155,16 @@ function compileTitleSlide(slide: NativeSlide, theme: ThemeTokens): CompiledElem
   const elements: CompiledElement[] = [
     {
       kind: "rect",
+      name: shapeName(slide.id, "cover_kicker_rule"),
+      targetGroup: "chrome",
+      x: 1.25,
+      y: 1.15,
+      w: 0.9,
+      h: 0.05,
+      fill: theme.colors.accent,
+    },
+    {
+      kind: "rect",
       name: shapeName(slide.id, "accent_bar"),
       targetGroup: "chrome",
       x: 0.9,
@@ -207,6 +217,16 @@ function compileTitleSlide(slide: NativeSlide, theme: ThemeTokens): CompiledElem
 
   if (s.footer) {
     elements.push({
+      kind: "rect",
+      name: shapeName(slide.id, "footer_rule"),
+      targetGroup: "chrome",
+      x: 1.25,
+      y: 6.28,
+      w: 10.6,
+      h: 0.015,
+      fill: cardBorderColor(theme),
+    });
+    elements.push({
       kind: "text",
       name: shapeName(slide.id, "footer"),
       targetGroup: "footer",
@@ -256,6 +276,17 @@ function compileAgendaSlide(slide: NativeSlide, theme: ThemeTokens): CompiledEle
       stroke: cardBorderColor(theme),
       strokeWidthPt: 0.75,
       radiusIn: 0.08,
+    });
+
+    elements.push({
+      kind: "rect",
+      name: shapeName(slide.id, `item_bar_${idx + 1}`),
+      targetGroup: "items",
+      x: 0.7,
+      y,
+      w: 0.08,
+      h: rowH,
+      fill: idx % 2 === 0 ? theme.colors.primary : theme.colors.accent,
     });
 
     elements.push({
@@ -369,8 +400,18 @@ function compileTwoColumnSlide(slide: NativeSlide, theme: ThemeTokens): Compiled
         valign: "top",
         runs: [{ text: col.data.title, bold: true }],
       });
-      bodyY = 2.6;
-      bodyH = 4.0;
+      elements.push({
+        kind: "rect",
+        name: shapeName(slide.id, `${col.key}_rule`),
+        targetGroup: col.key,
+        x: col.x + 0.3,
+        y: 2.5,
+        w: 5.166,
+        h: 0.015,
+        fill: cardBorderColor(theme),
+      });
+      bodyY = 2.66;
+      bodyH = 3.95;
     }
 
     const runs: TextRunSpec[] = [];
@@ -487,6 +528,16 @@ function compileMetricCardsSlide(slide: NativeSlide, theme: ThemeTokens): Compil
 
     if (card.delta) {
       elements.push({
+        kind: "rect",
+        name: shapeName(slide.id, `card_rule_${idx + 1}`),
+        targetGroup: "cards",
+        x: x + 0.24,
+        y: cardY + 3.06,
+        w: cardW - 0.48,
+        h: 0.012,
+        fill: cardBorderColor(theme),
+      });
+      elements.push({
         kind: "text",
         name: shapeName(slide.id, `card_delta_${idx + 1}`),
         targetGroup: "cards",
@@ -589,6 +640,18 @@ function compileTimelineSlide(slide: NativeSlide, theme: ThemeTokens): CompiledE
 
     elements.push({
       kind: "rect",
+      name: shapeName(slide.id, `milestone_dot_${idx + 1}`),
+      targetGroup: "milestones",
+      x,
+      y: 2.47,
+      w: 0.22,
+      h: 0.22,
+      fill: idx % 2 === 0 ? theme.colors.primary : theme.colors.accent,
+      radiusIn: 0.5,
+    });
+
+    elements.push({
+      kind: "rect",
       name: shapeName(slide.id, `milestone_card_${idx + 1}`),
       targetGroup: "milestones",
       x,
@@ -682,7 +745,20 @@ function compileChartTakeawaySlide(slide: NativeSlide, theme: ThemeTokens): Comp
     w: 4.433,
     h: 5.2,
     fill: theme.colors.surface,
+    stroke: cardBorderColor(theme),
+    strokeWidthPt: 0.75,
     radiusIn: 0.1,
+  });
+
+  elements.push({
+    kind: "rect",
+    name: shapeName(slide.id, "takeaways_bar"),
+    targetGroup: "takeaways",
+    x: 8.2,
+    y: 1.65,
+    w: 4.433,
+    h: 0.06,
+    fill: theme.colors.accent,
   });
 
   elements.push({

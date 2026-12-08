@@ -188,8 +188,10 @@ export function matchTargetShapes(
 function groupShapesForStagger(shapes: ShapeInfo[]): ShapeInfo[][] {
   const groups = new Map<string, ShapeInfo[]>();
   for (const s of shapes) {
-    const m = /_(\d+)$/.exec(s.name);
-    const key = m ? m[1] : s.name;
+    const numMatch = /_(\d+)$/.exec(s.name);
+    const colMatch = /_(left|right)(?:_|$)/.exec(s.name);
+    const headMatch = /_heading(?:_|$)/.exec(s.name);
+    const key = numMatch ? numMatch[1] : colMatch ? colMatch[1] : headMatch ? "heading" : s.name;
     const list = groups.get(key) ?? [];
     list.push(s);
     groups.set(key, list);

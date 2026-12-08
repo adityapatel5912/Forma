@@ -29,3 +29,6 @@ Thumbs.db
 
 # Editors
 .idea/
+
+*.exe
+*.dll
