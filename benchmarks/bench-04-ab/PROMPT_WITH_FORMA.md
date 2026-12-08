@@ -13,10 +13,10 @@ Your goal:
 2. Build the complete 10-slide deck into:
    - Folder: D:/Aditya/Hackathon Projects/Forma/benchmarks/bench-04-ab/with-forma
    - Final PowerPoint file: D:/Aditya/Hackathon Projects/Forma/benchmarks/bench-04-ab/with-forma/deck.pptx
-3. Use `forma` MCP (`execute(code)`) in as few calls as possible (ideally 1–2 `execute` calls):
+3. Call the `forma` MCP `execute` tool **directly on turn 1** (do NOT waste time reading `FORMA_SPEC.md` or running `forma schema`/`forma init`) with `projectDir` and `exportPptx: true` so all 10 slides + animations + `forma.lockSlide("s04")` are built and exported in 1–2 `execute` calls:
    - Use `forma.setThemePreset("consulting-navy")`
-   - Author all 10 slides with rich transitions (`fade`, `wipe`, `push`, `cover`) and staggered entrance animations (using `target: "all"` or specific targets like `cards`, `items`, `milestones`, `left`, `right`, `chart`, `takeaways`, `table`).
-   - Lock Slide 4 using `forma.lockSlide("s04")` inside your script, and verify `forma lint --strict` passes with 0 errors.
+   - Author all 10 slides with rich transitions (`fade`, `wipe`, `push`, `cover`) and staggered entrance animations (`target: "all"` or specific targets like `cards`, `items`, `milestones`, `left`, `right`, `chart`, `takeaways`, `table`).
+   - Lock Slide 4 using `forma.lockSlide("s04")` inside your script. `execute` already lints and exports `deck.pptx` atomically.
 4. Record your exact end timestamp and write:
    - `D:/Aditya/Hackathon Projects/Forma/benchmarks/bench-04-ab/with-forma/metrics.json` with:
      {

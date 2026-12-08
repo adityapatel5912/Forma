@@ -10,11 +10,15 @@ import { createDefaultDeck, DeckDocumentSchema } from "../core/schema.js";
 import { executeFormaScript } from "../sandbox/executor.js";
 
 const FORMA_SDK_CONTRACT = `
-Execute synchronous erasable TypeScript against deck.forma.json in a 32MB QuickJS sandbox.
+1-SHOT WORKFLOW: Call execute() directly on turn 1 with projectDir + exportPptx: true. It auto-creates deck.forma.json, lints font-metric fit + WCAG contrast + ECMA-376 OOXML, and exports deck.pptx in ONE call (no init/schema/build CLI needed).
 Top-level \`return\` populates \`returnValue\`; \`console.log()\` populates \`logs\`.
-Changes commit atomically to deck.forma.json and export deck.pptx ONLY if lint() passes.
-Guarantees deterministic font-metric fit, WCAG contrast, and ECMA-376 OOXML validity (does not render screenshots).
-RULE: No enum, namespace, parameter properties, or import/export statements.
+RULE: Synchronous erasable TypeScript only — no enum, namespace, parameter properties, or import/export.
+
+QUICK EXAMPLE:
+forma.setThemePreset("consulting-navy");
+const s1 = forma.addSlide({ archetype: "title", slots: { title: "Title", subtitle: "Sub" }, motion: { transition: "fade", steps: [{ target: "all", preset: "fade", trigger: "stagger" }] } });
+forma.lockSlide(s1);
+return { count: forma.getOutline().length };
 
 type ArchetypeSlotsMap = {
   "title": { title: string; subtitle?: string; footer?: string }; // targets: title | subtitle | footer | chrome
