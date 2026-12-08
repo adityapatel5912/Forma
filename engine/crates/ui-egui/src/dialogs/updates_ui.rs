@@ -12,7 +12,7 @@ use crate::SlideApp;
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// What Help > Check for Updates… answers in Nightly, which ArtCraft Launcher updates.
-pub(crate) const NIGHTLY_UPDATES: &str = "DeckCraft Nightly is updated by ArtCraft Launcher";
+pub(crate) const NIGHTLY_UPDATES: &str = "Forma Nightly is updated via GitHub Releases";
 
 pub(crate) struct Runtime {
     updater: Updater,

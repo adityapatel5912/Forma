@@ -53,7 +53,7 @@ fn main() {
         .set("ProductName", if nightly { "Forma Nightly" } else { "Forma" })
         .set("FileDescription", if nightly { "Forma Nightly AI-Native Presentations" } else { "Forma AI-Native Presentations" })
         .set("CompanyName", "Forma")
-        .set("LegalCopyright", "Copyright (c) Forma & DeckCraft authors. MIT OR Apache-2.0.")
+        .set("LegalCopyright", "Copyright (c) Forma contributors. MIT OR Apache-2.0.")
         .set("OriginalFilename", "forma.exe")
         .set("InternalName", "forma");
     if nightly {
