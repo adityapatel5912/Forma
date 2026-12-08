@@ -22,7 +22,7 @@ use crate::SlideApp;
 /// The id the ArtCraft Launcher's app list names DeckCraft by (its catalog id).
 pub const LAUNCHER_APP_ID: &str = "deckcraft";
 /// The app's name in messages and its default agent folder (`Documents/ArtCraft/Agents/DeckCraft`).
-pub const APP_NAME: &str = "DeckCraft";
+pub const APP_NAME: &str = "Forma";
 /// The id of the Preferences page of the agent settings, and the key they sit under in its draft.
 pub const PAGE: &str = "integrations";
 /// The page's title in Preferences, as PhotoCraft names it.

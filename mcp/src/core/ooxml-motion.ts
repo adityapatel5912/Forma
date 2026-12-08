@@ -177,6 +177,7 @@ export function matchTargetShapes(
     if (target === "left" && s.name.startsWith(`forma_${slideId}_left`)) return true;
     if (target === "right" && s.name.startsWith(`forma_${slideId}_right`)) return true;
     if (target === "takeaways" && s.name.startsWith(`forma_${slideId}_takeaways`)) return true;
+    if (target === "all") return true;
     if (target === "chrome" && (s.name.includes("_rule") || s.name.includes("_bar") || s.name.includes("_axis"))) {
       return true;
     }
@@ -228,7 +229,7 @@ export function buildTimingXml(
     matchedSteps++;
     matchedShapes += targets.length;
 
-    const dur = step.durationMs ?? (step.preset === "appear" ? 1 : 450);
+    const dur = step.durationMs ?? (step.preset === "appear" ? 1 : 380);
     const baseDelay = step.delayMs ?? 0;
     const { presetId, filter } = resolveEffectSpec(step.preset, step.direction);
 
@@ -275,7 +276,7 @@ export function buildTimingXml(
           : "";
 
         const effectBlock =
-          `<p:par><p:cTn id="${parInnerId}" presetID="${presetId}" presetClass="entr" presetSubtype="0" fill="hold" nodeType="${nodeType}">` +
+          `<p:par><p:cTn id="${parInnerId}" presetID="${presetId}" presetClass="entr" presetSubtype="0" fill="hold" grpId="0" nodeType="${nodeType}">` +
           `<p:stCondLst><p:cond delay="${batchDelay}"/></p:stCondLst>` +
           `<p:childTnLst><p:set><p:cBhvr><p:cTn id="${setCtnId}" dur="1" fill="hold"><p:stCondLst><p:cond delay="0"/></p:stCondLst></p:cTn>` +
           `<p:tgtEl><p:spTgt spid="${shape.spid}"/></p:tgtEl><p:attrNameLst><p:attrName>style.visibility</p:attrName></p:attrNameLst></p:cBhvr>` +

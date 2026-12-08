@@ -153,7 +153,7 @@ fn command_for(purpose: FilePurpose, name: &str, bytes: &[u8]) -> Result<&'stati
         FilePurpose::Open => open_command(name),
         FilePurpose::Infer => infer_command(name, bytes),
     };
-    cmd.ok_or_else(|| format!("{name}: DeckCraft can't open this kind of file"))
+    cmd.ok_or_else(|| format!("{name}: Forma can't open this kind of file"))
 }
 
 impl SlideApp {
@@ -234,7 +234,7 @@ impl SlideApp {
             "rtf" => ("rtf", "rtf", false),
             "deckcraft" => ("deckcraft", "deckcraft", false),
             "gif" => ("gif", "gif", false),
-            other => return self.file_failure(format!("DeckCraft can't export “{other}”")),
+            other => return self.file_failure(format!("Forma can't export “{other}”")),
         };
         let suggested = self.suggested_name(ext);
         let files = match format {
@@ -833,10 +833,10 @@ impl SlideApp {
         let title = d.title();
         let (name, format, refused) = save_target(own.as_deref(), &title);
         if let Some(original) = refused {
-            // A file DeckCraft can't write (.pptm, a legacy .slidecraft …) is never written in
+            // A file Forma can't write (.pptm, a legacy .slidecraft …) is never written in
             // place: Save asks for a new file instead, as an untitled document's Save does.
             let ext = Path::new(&name).extension().unwrap_or_default().to_string_lossy();
-            self.set_status(format!("DeckCraft can't save {original} in its file type; choose a name to save a copy as .{ext}"));
+            self.set_status(format!("Forma can't save {original} in its file type; choose a name to save a copy as .{ext}"));
             own = None;
         }
         let bytes = match save_bytes(&snapshot, format) {
@@ -1022,10 +1022,10 @@ impl SlideApp {
             let encoded;
             let bytes = match &transfer.snapshot {
                 Some(snapshot) => {
-                    // A document is never written under a name whose type DeckCraft can't write
+                    // A document is never written under a name whose type Forma can't write
                     // (a Save As typed back to .pptm): its bytes would not be that type.
                     let format = writable_format_for_path(&out.to_string_lossy()).ok_or_else(|| {
-                        format!("DeckCraft can't save the file type of {}; it saves as .{}", out.display(), WRITABLE_EXTENSIONS.join(", ."))
+                        format!("Forma can't save the file type of {}; it saves as .{}", out.display(), WRITABLE_EXTENSIONS.join(", ."))
                     })?;
                     if format == format_for_path(name) {
                         bytes
@@ -1044,7 +1044,7 @@ impl SlideApp {
 }
 
 /// The file name Save writes or suggests for a document at `path` titled `title`, the format it
-/// is written in, and, when the file at `path` is of a type DeckCraft can't write, that file's
+/// is written in, and, when the file at `path` is of a type Forma can't write, that file's
 /// name: Save never writes it in place but asks for `<title>.pptx` (`<title>.deckcraft` for a
 /// legacy `.slidecraft`) instead. An untitled document is suggested `<title>.deckcraft`.
 pub(crate) fn save_target(path: Option<&str>, title: &str) -> (String, &'static str, Option<String>) {

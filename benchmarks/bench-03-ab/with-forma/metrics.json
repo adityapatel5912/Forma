@@ -1,0 +1,13 @@
+{
+  "arm": "with-forma",
+  "startedAt": "2026-12-08T12:27:48.822Z",
+  "finishedAt": "2026-12-08T12:46:41.575Z",
+  "durationSeconds": 1133,
+  "toolCalls": 43,
+  "retriesOrErrors": 4,
+  "slideCount": 10,
+  "lintErrors": 0,
+  "lintWarnings": 0,
+  "pptxBytes": 47078,
+  "notes": "Authoring ran through `forma exec` (QuickJS sandbox) only; no raw pptxgenjs or SDK bypass. 43 total agent tool invocations, of which 18 were Forma CLI/Studio operations. 4 retries/errors: 2 exec runs rolled back atomically by the overflow linter on Slide 4 KPI card labels (labels shortened until they fit), and 2 PowerShell quoting failures while writing ad-hoc verification commands (retried by moving JS into temp script files). Slide 4 was locked via the Forma Studio PUT /api/slide/s04 endpoint (lockedByHuman: true) and a negative test confirmed `forma.updateSlide('s04', ...)` is refused with 'Slide \"s04\" is lockedByHuman and cannot be modified'. `forma lint --strict` returned 0 errors / 0 warnings. Build produced 10 validated slides with 23 motion steps matched across 68 shapes. OOXML spot-check: 10 slide parts, unique sequential p:cNvPr ids (root 1, shapes from 2), p:transition before p:timing on every slide, no stray p:bldLst."
+}

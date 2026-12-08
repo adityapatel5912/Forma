@@ -143,9 +143,9 @@ function buildHeader(
       targetGroup: "chrome",
       x: 0.7,
       y: 1.24,
-      w: 1.4,
-      h: 0.05,
-      fill: theme.colors.primary,
+      w: 0.85,
+      h: 0.045,
+      fill: theme.colors.accent,
     },
   ];
 }
@@ -335,6 +335,17 @@ function compileTwoColumnSlide(slide: NativeSlide, theme: ThemeTokens): Compiled
       radiusIn: 0.1,
     });
 
+    elements.push({
+      kind: "rect",
+      name: shapeName(slide.id, `${col.key}_bar`),
+      targetGroup: col.key,
+      x: col.x,
+      y: 1.65,
+      w: 5.766,
+      h: 0.06,
+      fill: col.key === "left" ? theme.colors.primary : theme.colors.accent,
+    });
+
     let bodyY = 1.9;
     let bodyH = 4.7;
 
@@ -419,9 +430,20 @@ function compileMetricCardsSlide(slide: NativeSlide, theme: ThemeTokens): Compil
       w: cardW,
       h: cardH,
       fill: theme.colors.surface,
-      stroke: theme.colors.primary,
-      strokeWidthPt: 1,
+      stroke: cardBorderColor(theme),
+      strokeWidthPt: 0.75,
       radiusIn: 0.12,
+    });
+
+    elements.push({
+      kind: "rect",
+      name: shapeName(slide.id, `card_bar_${idx + 1}`),
+      targetGroup: "cards",
+      x,
+      y: cardY,
+      w: cardW,
+      h: 0.06,
+      fill: idx % 2 === 0 ? theme.colors.primary : theme.colors.accent,
     });
 
     elements.push({
@@ -429,13 +451,13 @@ function compileMetricCardsSlide(slide: NativeSlide, theme: ThemeTokens): Compil
       name: shapeName(slide.id, `card_label_${idx + 1}`),
       targetGroup: "cards",
       slotPath: `cards[${idx}].label`,
-      x: x + 0.25,
-      y: cardY + 0.35,
-      w: cardW - 0.5,
-      h: 0.65,
+      x: x + 0.24,
+      y: cardY + 0.34,
+      w: cardW - 0.48,
+      h: 0.85,
       fontFace: theme.fontFamily,
-      fontSizePt: theme.typeScalePt.body,
-      minFontSizePt: theme.typeScalePt.bodyMin,
+      fontSizePt: 14,
+      minFontSizePt: 11,
       color: theme.colors.textMuted,
       bgColor: theme.colors.surface,
       align: "left",
@@ -448,10 +470,10 @@ function compileMetricCardsSlide(slide: NativeSlide, theme: ThemeTokens): Compil
       name: shapeName(slide.id, `card_value_${idx + 1}`),
       targetGroup: "cards",
       slotPath: `cards[${idx}].value`,
-      x: x + 0.25,
-      y: cardY + 1.35,
-      w: cardW - 0.5,
-      h: 1.5,
+      x: x + 0.24,
+      y: cardY + 1.28,
+      w: cardW - 0.48,
+      h: 1.55,
       fontFace: theme.fontFamily,
       fontSizePt: theme.typeScalePt.display,
       minFontSizePt: 26,
@@ -469,13 +491,13 @@ function compileMetricCardsSlide(slide: NativeSlide, theme: ThemeTokens): Compil
         name: shapeName(slide.id, `card_delta_${idx + 1}`),
         targetGroup: "cards",
         slotPath: `cards[${idx}].delta`,
-        x: x + 0.25,
-        y: cardY + 3.25,
-        w: cardW - 0.5,
-        h: 0.65,
+        x: x + 0.24,
+        y: cardY + 3.22,
+        w: cardW - 0.48,
+        h: 0.72,
         fontFace: theme.fontFamily,
-        fontSizePt: theme.typeScalePt.body,
-        minFontSizePt: theme.typeScalePt.bodyMin,
+        fontSizePt: 13,
+        minFontSizePt: 11,
         color: theme.colors.accent,
         bgColor: theme.colors.surface,
         bold: true,
@@ -577,6 +599,17 @@ function compileTimelineSlide(slide: NativeSlide, theme: ThemeTokens): CompiledE
       stroke: cardBorderColor(theme),
       strokeWidthPt: 0.75,
       radiusIn: 0.1,
+    });
+
+    elements.push({
+      kind: "rect",
+      name: shapeName(slide.id, `milestone_bar_${idx + 1}`),
+      targetGroup: "milestones",
+      x,
+      y: 2.9,
+      w: colW,
+      h: 0.055,
+      fill: idx % 2 === 0 ? theme.colors.primary : theme.colors.accent,
     });
 
     const runs: TextRunSpec[] = [

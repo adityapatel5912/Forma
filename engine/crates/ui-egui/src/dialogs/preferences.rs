@@ -242,7 +242,7 @@ impl AgentsPart {
     fn show(&mut self, ui: &mut Ui) -> bool {
         if !self.mcp_flag {
             craft::ui::display::Text::new(tl!(
-                "Agents use DeckCraft without a window. The ArtCraft Launcher's Settings › AI agents switch lets them into the open window once the suite's AI-MCP flag is on."
+                "Agents can control Forma directly over MCP and the Forma CLI, or connect to this window when AI-MCP is enabled."
             ))
             .shade(craft::ui::display::Shade::Muted)
             .show(ui);

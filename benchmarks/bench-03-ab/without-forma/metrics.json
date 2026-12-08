@@ -1,0 +1,13 @@
+{
+  "arm": "without-forma",
+  "startedAt": "2026-12-08T17:57:26.473+05:30",
+  "finishedAt": "2026-12-08T18:17:18.777+05:30",
+  "durationSeconds": 1192.3,
+  "toolCalls": 31,
+  "retriesOrErrors": 2,
+  "packagesInstalled": [],
+  "slideCount": 10,
+  "hasAnimations": true,
+  "pptxBytes": 54388,
+  "notes": "Built from scratch with python-pptx 1.0.2 plus hand-authored OOXML for slide transitions (p:transition/p:fade) and entrance animations (p:timing fade-in per content block). No Forma MCP, CLI or SDK used. Verified via ZIP/XML integrity, python-pptx reopen, PIL text-fit heuristics, 74/74 required brief strings, and real PowerPoint COM: opens without repair, 123 entrance effects total, transitions on all 10 slides, all 10 exported PNGs visually inspected. Nothing was installed (python-pptx, pywin32 and Pillow were already present)."
+}

@@ -92,49 +92,81 @@ pub(crate) fn drain_reply(app: &mut SlideApp) {
 }
 
 fn render_header(app: &mut SlideApp, ui: &mut Ui) {
+    ui.add_space(4.0);
     ui.horizontal(|ui| {
-        Text::new(format!("Forma AI · {} credits", app.ai_chat.credits)).show(ui);
+        ui.vertical(|ui| {
+            Text::new(Word::plain("Forma Copilot")).show(ui);
+            Text::new(Word::plain("Slide-aware layout & motion assistant")).shade(Shade::Muted).show(ui);
+        });
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            let label = if app.ai_chat.show_settings { "Hide Key" } else { "Plan / Key" };
+            let label = if app.ai_chat.show_settings { "Done" } else { "Settings" };
             if Button::new(Word::plain(label)).show(ui).response().clicked() {
                 app.ai_chat.show_settings = !app.ai_chat.show_settings;
             }
         });
     });
     if app.ai_chat.show_settings {
-        let ep_hint = Word::plain("Forma endpoint URL");
-        TextField::new(ep_hint, Bind::bound(&mut app.ai_chat.endpoint)).placeholder(ep_hint).sizing(Sizing::FillWidth).show(ui);
-        let key_hint = Word::plain("Forma Pro / API Key (optional)");
-        TextField::new(key_hint, Bind::bound(&mut app.ai_chat.api_key)).placeholder(key_hint).sizing(Sizing::FillWidth).show(ui);
+        ui.add_space(4.0);
+        egui::Frame::new()
+            .fill(ui.visuals().faint_bg_color)
+            .corner_radius(8.0)
+            .inner_margin(8.0)
+            .show(ui, |ui| {
+                let ep_hint = Word::plain("Forma Studio endpoint URL");
+                TextField::new(ep_hint, Bind::bound(&mut app.ai_chat.endpoint)).placeholder(ep_hint).sizing(Sizing::FillWidth).show(ui);
+                ui.add_space(4.0);
+                let key_hint = Word::plain("API key (optional)");
+                TextField::new(key_hint, Bind::bound(&mut app.ai_chat.api_key)).placeholder(key_hint).sizing(Sizing::FillWidth).show(ui);
+            });
     }
+    ui.add_space(4.0);
 }
 
 fn render_quick_actions(app: &mut SlideApp, ui: &mut Ui) {
+    ui.add_space(4.0);
+    Text::new(Word::plain("Quick Actions")).shade(Shade::Muted).show(ui);
+    ui.add_space(2.0);
     ui.horizontal_wrapped(|ui| {
         for (label, prompt) in [
             ("+ KPI Slide", "Add a 3-card KPI metric slide"),
             ("+ Two-Column", "Add a two-column comparison slide"),
-            ("Dark Theme", "Switch presentation to dark executive theme"),
-            ("Fade Transition", "Apply fade transition to this slide"),
+            ("Executive Light", "Switch presentation to executive light theme"),
+            ("Fade Motion", "Apply fade transition to this slide"),
         ] {
             if Button::new(Word::plain(label)).show(ui).response().clicked() {
                 submit_prompt(app, prompt.to_string());
             }
         }
     });
+    ui.add_space(4.0);
 }
 
 fn render_messages(app: &SlideApp, ui: &mut Ui) {
-    let avail = (ui.available_height() - 96.0).max(120.0);
+    let avail = (ui.available_height() - 104.0).max(140.0);
     egui::ScrollArea::vertical().max_height(avail).stick_to_bottom(true).show(ui, |ui| {
+        ui.add_space(4.0);
         for msg in &app.ai_chat.messages {
-            let prefix = match msg.role {
-                AiRole::User => "You",
-                AiRole::Assistant => "Forma AI",
-                AiRole::System => "System",
+            let (prefix, is_user) = match msg.role {
+                AiRole::User => ("You", true),
+                AiRole::Assistant => ("Forma AI", false),
+                AiRole::System => ("System", false),
             };
-            Text::new(Word::plain(prefix)).shade(Shade::Muted).show(ui);
-            Text::new(msg.text.clone()).show(ui);
+            let frame_fill = if is_user {
+                ui.visuals().selection.bg_fill.linear_multiply(0.22)
+            } else {
+                ui.visuals().faint_bg_color
+            };
+            egui::Frame::new()
+                .fill(frame_fill)
+                .stroke(ui.visuals().widgets.noninteractive.bg_stroke)
+                .corner_radius(8.0)
+                .inner_margin(8.0)
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    Text::new(Word::plain(prefix)).shade(Shade::Muted).show(ui);
+                    ui.add_space(2.0);
+                    Text::new(msg.text.clone()).show(ui);
+                });
             ui.add_space(6.0);
         }
         if app.ai_chat.pending.is_some() {
@@ -144,13 +176,15 @@ fn render_messages(app: &SlideApp, ui: &mut Ui) {
 }
 
 fn render_composer(app: &mut SlideApp, ui: &mut Ui) {
+    ui.add_space(4.0);
     let hint = Word::plain("Ask Forma AI to create or edit slides…");
     let field = TextField::new(hint, Bind::bound(&mut app.ai_chat.draft)).placeholder(hint).sizing(Sizing::FillWidth).show(ui);
     let enter_pressed = field.submitted;
     let busy = app.ai_chat.pending.is_some();
     let can_send = !busy && !app.ai_chat.draft.trim().is_empty();
+    ui.add_space(4.0);
     ui.horizontal(|ui| {
-        if Button::new(Word::plain(if busy { "Working…" } else { "Send to Forma AI" }))
+        if Button::new(Word::plain(if busy { "Working…" } else { "Send" }))
             .variant(Variant::PRIMARY)
             .enabled(can_send)
             .show(ui)
@@ -160,6 +194,9 @@ fn render_composer(app: &mut SlideApp, ui: &mut Ui) {
         {
             let prompt = std::mem::take(&mut app.ai_chat.draft);
             submit_prompt(app, prompt);
+        }
+        if Button::new(Word::plain("Clear")).enabled(!busy && app.ai_chat.messages.len() > 1).show(ui).response().clicked() {
+            app.ai_chat.messages.truncate(1);
         }
     });
 }

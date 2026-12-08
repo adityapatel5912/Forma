@@ -1,0 +1,428 @@
+{
+  "version": "1.0",
+  "meta": {
+    "title": "Q4 Cloud Reliability & AI Platform Review",
+    "aspectRatio": "16:9"
+  },
+  "theme": {
+    "source": "preset:executive-light",
+    "fontFamily": "Carlito",
+    "colors": {
+      "background": "#F8FAFC",
+      "surface": "#FFFFFF",
+      "primary": "#1E3A8A",
+      "accent": "#B45309",
+      "textPrimary": "#0F172A",
+      "textMuted": "#475569"
+    },
+    "typeScalePt": {
+      "display": 36,
+      "heading": 24,
+      "body": 20,
+      "bodyMin": 18,
+      "caption": 14
+    }
+  },
+  "slides": [
+    {
+      "id": "s01",
+      "mode": "native",
+      "lockedByHuman": false,
+      "archetype": "title",
+      "slots": {
+        "title": "Q4 Cloud Reliability & AI Platform Review",
+        "subtitle": "Nimbus Systems · Infrastructure & Platform Engineering",
+        "footer": "Prepared for Executive Leadership · Q4 2026"
+      },
+      "motion": {
+        "transition": "fade",
+        "steps": [
+          {
+            "target": "title",
+            "preset": "appear",
+            "trigger": "with-previous"
+          },
+          {
+            "target": "subtitle",
+            "preset": "fade",
+            "trigger": "after-previous"
+          }
+        ]
+      }
+    },
+    {
+      "id": "s02",
+      "mode": "native",
+      "lockedByHuman": false,
+      "archetype": "agenda",
+      "slots": {
+        "heading": "Agenda",
+        "items": [
+          {
+            "number": "01",
+            "title": "Q4 Reliability & Cost",
+            "description": "99.98% uptime and 28% unit-cost reduction"
+          },
+          {
+            "number": "02",
+            "title": "Architecture Migration",
+            "description": "Moving from legacy monolith to event mesh"
+          },
+          {
+            "number": "03",
+            "title": "2026 Rollout Roadmap",
+            "description": "Multi-region failover and AI copilot GA"
+          },
+          {
+            "number": "04",
+            "title": "Next Steps & Sign-Off",
+            "description": "Q1 budget and headcount priorities"
+          }
+        ]
+      },
+      "motion": {
+        "transition": "fade",
+        "steps": [
+          {
+            "target": "heading",
+            "preset": "appear",
+            "trigger": "with-previous"
+          },
+          {
+            "target": "items",
+            "preset": "fade",
+            "trigger": "stagger",
+            "delayMs": 120
+          }
+        ]
+      }
+    },
+    {
+      "id": "s03",
+      "mode": "native",
+      "lockedByHuman": false,
+      "archetype": "title",
+      "slots": {
+        "title": "Part I — Reliability & Infrastructure Economics",
+        "subtitle": "“Resilience is cheaper than downtime.”"
+      },
+      "motion": {
+        "transition": "fade",
+        "steps": [
+          {
+            "target": "title",
+            "preset": "appear",
+            "trigger": "with-previous"
+          },
+          {
+            "target": "subtitle",
+            "preset": "fade",
+            "trigger": "after-previous"
+          }
+        ]
+      }
+    },
+    {
+      "id": "s04",
+      "mode": "native",
+      "lockedByHuman": true,
+      "archetype": "metric-cards",
+      "slots": {
+        "heading": "Key Q4 Metrics",
+        "cards": [
+          {
+            "label": "API Availability",
+            "value": "99.98%",
+            "delta": "+0.14% vs Q3"
+          },
+          {
+            "label": "P95 Latency",
+            "value": "42 ms",
+            "delta": "-31% YoY"
+          },
+          {
+            "label": "Q4 Cloud Spend",
+            "value": "$1.42M",
+            "delta": "-28% per 1M req"
+          },
+          {
+            "label": "Sev-1 Outages",
+            "value": "0",
+            "delta": "Down from 3"
+          }
+        ]
+      },
+      "motion": {
+        "transition": "fade",
+        "steps": [
+          {
+            "target": "heading",
+            "preset": "appear",
+            "trigger": "with-previous"
+          },
+          {
+            "target": "cards",
+            "preset": "fade",
+            "trigger": "stagger",
+            "delayMs": 150
+          }
+        ]
+      }
+    },
+    {
+      "id": "s05",
+      "mode": "native",
+      "lockedByHuman": false,
+      "archetype": "two-column",
+      "slots": {
+        "heading": "Architecture Split: Monolith → Event Mesh",
+        "left": {
+          "title": "Legacy Monolith",
+          "bullets": [
+            "Shared PostgreSQL bottleneck",
+            "18-minute deploy freezes",
+            "Manual failover runbooks",
+            "Tightly coupled billing worker"
+          ]
+        },
+        "right": {
+          "title": "Event-Driven Mesh",
+          "bullets": [
+            "Isolated domain read-replicas",
+            "< 90s zero-downtime rollouts",
+            "Automated regional circuit breakers",
+            "Async Kafka billing pipeline"
+          ]
+        }
+      },
+      "motion": {
+        "transition": "wipe",
+        "steps": [
+          {
+            "target": "heading",
+            "preset": "appear",
+            "trigger": "with-previous"
+          },
+          {
+            "target": "left",
+            "preset": "fade",
+            "trigger": "after-previous"
+          },
+          {
+            "target": "right",
+            "preset": "fade",
+            "trigger": "after-previous"
+          }
+        ]
+      }
+    },
+    {
+      "id": "s06",
+      "mode": "native",
+      "lockedByHuman": false,
+      "archetype": "comparison",
+      "slots": {
+        "heading": "Before vs After Migration",
+        "columns": [
+          "Legacy (Q1)",
+          "Platform v2 (Q4)"
+        ],
+        "rows": [
+          {
+            "label": "Deploy Frequency",
+            "values": [
+              "2x / week",
+              "18x / day"
+            ]
+          },
+          {
+            "label": "Mean Time to Recovery",
+            "values": [
+              "47 min",
+              "4.5 min"
+            ]
+          },
+          {
+            "label": "Cross-AZ Egress Cost",
+            "values": [
+              "$410k / qtr",
+              "$165k / qtr"
+            ]
+          },
+          {
+            "label": "Onboarding Time",
+            "values": [
+              "3 weeks",
+              "2 days"
+            ]
+          }
+        ]
+      },
+      "motion": {
+        "transition": "fade",
+        "steps": [
+          {
+            "target": "heading",
+            "preset": "appear",
+            "trigger": "with-previous"
+          },
+          {
+            "target": "table",
+            "preset": "wipe",
+            "trigger": "after-previous"
+          }
+        ]
+      }
+    },
+    {
+      "id": "s07",
+      "mode": "native",
+      "lockedByHuman": false,
+      "archetype": "timeline",
+      "slots": {
+        "heading": "2026 Execution Timeline",
+        "milestones": [
+          {
+            "date": "Jan 2026",
+            "title": "Multi-Region Active-Active",
+            "description": "EU-Central & US-East automated DNS steering"
+          },
+          {
+            "date": "Mar 2026",
+            "title": "AI Copilot Internal Beta",
+            "description": "Incident triage assistant in Slack & PagerDuty"
+          },
+          {
+            "date": "May 2026",
+            "title": "Zero-Trust Service Mesh",
+            "description": "mTLS enforced across 100% of internal RPCs"
+          },
+          {
+            "date": "Jul 2026",
+            "title": "Enterprise AI GA",
+            "description": "Customer-facing workflow automation launch"
+          }
+        ]
+      },
+      "motion": {
+        "transition": "fade",
+        "steps": [
+          {
+            "target": "heading",
+            "preset": "appear",
+            "trigger": "with-previous"
+          },
+          {
+            "target": "milestones",
+            "preset": "fade",
+            "trigger": "stagger",
+            "delayMs": 120
+          }
+        ]
+      }
+    },
+    {
+      "id": "s08",
+      "mode": "native",
+      "lockedByHuman": false,
+      "archetype": "title",
+      "slots": {
+        "title": "Part II — AI Copilot & Developer Velocity",
+        "subtitle": "From manual runbooks → autonomous root-cause drafts"
+      },
+      "motion": {
+        "transition": "fade",
+        "steps": [
+          {
+            "target": "title",
+            "preset": "appear",
+            "trigger": "with-previous"
+          },
+          {
+            "target": "subtitle",
+            "preset": "fade",
+            "trigger": "after-previous"
+          }
+        ]
+      }
+    },
+    {
+      "id": "s09",
+      "mode": "native",
+      "lockedByHuman": false,
+      "archetype": "two-column",
+      "slots": {
+        "heading": "AI Copilot Pilot Results",
+        "left": {
+          "title": "Engineering Impact",
+          "bullets": [
+            "64% faster incident triage drafts",
+            "410+ PR review summaries/week",
+            "91% engineer satisfaction score",
+            "Zero PII leaks in audit"
+          ]
+        },
+        "right": {
+          "title": "Guardrails & Governance",
+          "bullets": [
+            "Read-only production telemetry scope",
+            "Deterministic JSON schema validation",
+            "Full audit trail per tool call",
+            "Human approval gate for rollbacks"
+          ]
+        }
+      },
+      "motion": {
+        "transition": "wipe",
+        "steps": [
+          {
+            "target": "heading",
+            "preset": "appear",
+            "trigger": "with-previous"
+          },
+          {
+            "target": "left",
+            "preset": "fade",
+            "trigger": "after-previous"
+          },
+          {
+            "target": "right",
+            "preset": "fade",
+            "trigger": "after-previous"
+          }
+        ]
+      }
+    },
+    {
+      "id": "s10",
+      "mode": "native",
+      "lockedByHuman": false,
+      "archetype": "title",
+      "slots": {
+        "title": "Ready for Q1 Sign-Off",
+        "subtitle": "Approve multi-region failover budget & 4 platform hires",
+        "footer": "Questions? platform-eng@nimbussystems.example"
+      },
+      "motion": {
+        "transition": "fade",
+        "steps": [
+          {
+            "target": "title",
+            "preset": "appear",
+            "trigger": "with-previous"
+          },
+          {
+            "target": "subtitle",
+            "preset": "fade",
+            "trigger": "after-previous"
+          },
+          {
+            "target": "footer",
+            "preset": "fade",
+            "trigger": "after-previous"
+          }
+        ]
+      }
+    }
+  ]
+}

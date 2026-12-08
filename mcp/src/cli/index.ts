@@ -330,6 +330,27 @@ async function main(): Promise<void> {
     return;
   }
 
+  if (cmd === "lock" || cmd === "unlock") {
+    const slideId = args[1] && !args[1].startsWith("-") ? args[1] : undefined;
+    if (!slideId) {
+      throw new Error(`Usage: forma ${cmd} <slideId> [-d dir] [--json]`);
+    }
+    const unlocked = cmd === "unlock" || args.includes("--unlock");
+    const deck = readDeck(projectDir);
+    const slide = deck.slides.find((s) => s.id === slideId);
+    if (!slide) {
+      throw new Error(`Slide "${slideId}" not found.`);
+    }
+    slide.lockedByHuman = !unlocked;
+    fs.writeFileSync(getDeckPath(projectDir), JSON.stringify(deck, null, 2));
+    if (jsonMode) {
+      console.log(JSON.stringify({ ok: true, slideId, lockedByHuman: slide.lockedByHuman }, null, 2));
+    } else {
+      console.log(`Slide "${slideId}" lockedByHuman=${slide.lockedByHuman}`);
+    }
+    return;
+  }
+
   if (cmd === "studio") {
     const port = Number.parseInt(parseFlag(args, "-p") ?? "4173", 10);
     await startStudioServer(projectDir, port);
