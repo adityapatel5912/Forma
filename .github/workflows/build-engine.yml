@@ -2,6 +2,12 @@ name: Build Forma Engine (Cloud Rust Build)
 
 on:
   workflow_dispatch:
+    inputs:
+      build_cli:
+        description: "Also build forma-cli.exe (slower)"
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: read
@@ -11,9 +17,22 @@ jobs:
     runs-on: windows-latest
     env:
       CARGO_TERM_COLOR: always
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_RELEASE_LTO: "false"
+      CARGO_PROFILE_RELEASE_OPT_LEVEL: "2"
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
       CRAFT_FONTS_DIR: ${{ github.workspace }}\craft-fonts
       CRAFT_I18N_DIR: ${{ github.workspace }}\craft-i18n
     steps:
+      - name: Speed up Windows I/O (Defender exclusions)
+        run: |
+          try {
+            Add-MpPreference -ExclusionPath "${{ github.workspace }}"
+            Add-MpPreference -ExclusionPath "$env:USERPROFILE\.cargo"
+          } catch {
+            Write-Host "Skipping Defender exclusion: $_"
+          }
+
       - name: Checkout Forma
         uses: actions/checkout@v4
 
@@ -39,13 +58,19 @@ jobs:
         with:
           workspaces: engine
 
-      - name: Build forma.exe and forma-cli.exe
+      - name: Build forma.exe
         working-directory: engine
         run: |
-          cargo build --release -p deckcraft -p deckcraft-cli
+          if ("${{ inputs.build_cli }}" -eq "true") {
+            cargo build --release -p deckcraft -p deckcraft-cli
+          } else {
+            cargo build --release -p deckcraft
+          }
           New-Item -ItemType Directory -Force -Path ..\engine-out | Out-Null
           Copy-Item target\release\deckcraft.exe ..\engine-out\forma.exe
-          Copy-Item target\release\deckcraft-cli.exe ..\engine-out\forma-cli.exe
+          if (Test-Path target\release\deckcraft-cli.exe) {
+            Copy-Item target\release\deckcraft-cli.exe ..\engine-out\forma-cli.exe
+          }
           Copy-Item LICENSE-APACHE ..\engine-out\
           Copy-Item LICENSE-MIT ..\engine-out\
 
