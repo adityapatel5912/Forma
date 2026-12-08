@@ -18,9 +18,9 @@ out/
 engine/*.exe
 engine/*.dll
 
-# Rust build artifacts (cloud builds only)
+# Rust build artifacts & forked source (cloud builds only)
 target/
-deckcraft-src/target/
+deckcraft-src/
 
 # Logs and OS junk
 *.log

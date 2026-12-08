@@ -1,0 +1,166 @@
+#!/usr/bin/env node
+import fs from "node:fs";
+import path from "node:path";
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import { z } from "zod";
+import { PureTsPptxAdapter } from "../core/adapter.js";
+import { loadCachedSourcesSync } from "../core/ingest.js";
+import { createDefaultDeck, DeckDocumentSchema } from "../core/schema.js";
+import { executeFormaScript } from "../sandbox/executor.js";
+
+const FORMA_SDK_CONTRACT = `
+Execute synchronous erasable TypeScript against deck.forma.json in a 32MB QuickJS sandbox.
+Top-level \`return\` populates \`returnValue\`; \`console.log()\` populates \`logs\`.
+Changes commit atomically to deck.forma.json and export deck.pptx ONLY if lint() passes.
+Guarantees deterministic font-metric fit, WCAG contrast, and ECMA-376 OOXML validity (does not render screenshots).
+RULE: No enum, namespace, parameter properties, or import/export statements.
+
+type ArchetypeSlotsMap = {
+  "title": { title: string; subtitle?: string; footer?: string }; // targets: title | subtitle | footer | chrome
+  "agenda": { heading: string; items: Array<{ number?: string; title: string; description?: string }> /* 2-6 */ }; // targets: heading | items | chrome
+  "two-column": { heading: string; left: { title?: string; body?: string; bullets?: string[] }; right: { title?: string; body?: string; bullets?: string[] } }; // each col needs body OR >=1 bullet; targets: heading | left | right | chrome
+  "metric-cards": { heading: string; cards: Array<{ label: string; value: string; delta?: string }> /* 2-4 */ }; // targets: heading | cards | chrome
+  "comparison": { heading: string; columns: string[] /* 2-5 */; rows: Array<{ label: string; values: string[] /* >=2 */ }> /* 1-8 */ }; // targets: heading | table | chrome
+  "timeline": { heading: string; milestones: Array<{ date: string; title: string; description?: string }> /* 3-5 */ }; // targets: heading | milestones | chrome
+  "chart-takeaway": { heading: string; chart: { type: "bar" | "line"; title?: string; labels: string[] /* >=2 */; series: Array<{ name: string; values: number[] }> /* 1-4 */ }; takeaways: string[] /* 1-5 */ }; // targets: heading | chart | takeaways | chrome
+  "quote": { quote: string; attribution: string; role?: string }; // targets: quote | attribution | chrome
+};
+
+type SlideMotion = {
+  transition?: "none" | "fade" | "wipe" | "push" | "split" | "cover" | "uncover" | "zoom";
+  steps: Array<{
+    target: string; // MUST match a valid target above for that archetype (lint errors if 0 shapes match)
+    preset: "appear" | "fade" | "wipe" | "fly_in" | "zoom" | "split" | "float_in" | "wheel" | "bounce" | "stagger_bullets";
+    trigger?: "on-click" | "with-previous" | "after-previous" | "stagger";
+    direction?: "from-bottom" | "from-left" | "from-right" | "from-top";
+    durationMs?: number;
+    delayMs?: number;
+  }>;
+};
+
+declare const forma: {
+  getOutline(): Array<{ id: string; mode: "passthrough" | "native"; lockedByHuman: boolean; archetype?: string; heading?: string }>;
+  getTheme(): { fontFamily: "Carlito" | "Arimo"; colors: { background: string; surface: string; primary: string; accent: string; textPrimary: string; textMuted: string }; typeScalePt: { display: number; heading: number; body: number; bodyMin: number; caption: number } };
+  setTheme(patch: Partial<ReturnType<typeof forma.getTheme>>): void;
+  setThemePreset(preset: "executive-light" | "consulting-navy" | "editorial-warm" | "slate-minimal" | "forest-sage"): ReturnType<typeof forma.getTheme>;
+  addSlide<A extends keyof ArchetypeSlotsMap>(input: { id?: string; afterSlideId?: string; archetype: A; slots: ArchetypeSlotsMap[A]; motion?: SlideMotion; dryRun?: boolean }): string;
+  updateSlide(slideId: string, patch: { slots?: Record<string, unknown>; motion?: SlideMotion }): void;
+  remasterSlide<A extends keyof ArchetypeSlotsMap>(passthroughSlideId: string, targetArchetype: A, slots: ArchetypeSlotsMap[A], motion?: SlideMotion): void;
+  reorderSlides(orderedIds: string[]): void;
+  deleteSlide(slideId: string): void;
+  getSourceMaterial(docName?: string): string;
+  lint(): { ok: boolean; errors: Array<{ slideId: string; slot: string; reason: string; maxChars?: number; maxLines?: number }>; warnings: Array<{ slideId: string; slot: string; message: string; fromPt?: number; toPt?: number; maxChars?: number }> };
+  lintSlide<A extends keyof ArchetypeSlotsMap>(input: { id?: string; archetype: A; slots: ArchetypeSlotsMap[A]; motion?: SlideMotion }): { ok: boolean; errors: unknown[]; warnings: unknown[] };
+  describeArchetype(name?: keyof ArchetypeSlotsMap): unknown;
+  listTargets(archetype: keyof ArchetypeSlotsMap): string[];
+  describeSlide(slideId: string): unknown;
+};
+`.trim();
+
+function loadDeckAndSources(projectDir: string) {
+  const deckPath = path.join(projectDir, "deck.forma.json");
+  const sourcesDir = path.join(projectDir, ".forma-cache", "sources");
+  const dirExisted = fs.existsSync(projectDir);
+  const deckExisted = fs.existsSync(deckPath);
+  const deck = deckExisted
+    ? DeckDocumentSchema.parse(JSON.parse(fs.readFileSync(deckPath, "utf-8")))
+    : createDefaultDeck("Forma Presentation");
+  const sources = loadCachedSourcesSync(sourcesDir);
+  return { deckPath, deck, sources, createdProjectDir: !dirExisted, createdDeckFile: !deckExisted };
+}
+
+const server = new McpServer({
+  name: "forma",
+  version: "0.2.0",
+});
+
+server.tool(
+  "execute",
+  FORMA_SDK_CONTRACT,
+  {
+    code: z.string().min(1).describe("Synchronous erasable TypeScript using the global `forma` SDK"),
+    projectDir: z.string().optional().describe("Project directory containing deck.forma.json (defaults to cwd)"),
+    exportPptx: z.boolean().optional().default(true).describe("Whether to export deck.pptx on commit"),
+  },
+  async ({ code, projectDir, exportPptx }) => {
+    const dir = path.resolve(projectDir ?? process.cwd());
+    const { deckPath, deck, sources, createdProjectDir, createdDeckFile } = loadDeckAndSources(dir);
+
+    const result = await executeFormaScript(code, deck, sources);
+    if (!result.ok) {
+      return {
+        isError: true,
+        content: [
+          {
+            type: "text",
+            text: JSON.stringify(
+              {
+                ok: false,
+                error: result.error,
+                lintErrors: result.lintErrors,
+                lintWarnings: result.lintWarnings,
+                logs: result.logs,
+                returnValue: result.returnValue,
+                durationMs: Math.round(result.durationMs * 100) / 100,
+              },
+              null,
+              2,
+            ),
+          },
+        ],
+      };
+    }
+
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(deckPath, JSON.stringify(result.deck, null, 2), "utf-8");
+
+    let pptxOut: string | undefined;
+    let motionMatchedSteps = 0;
+    let motionMatchedShapes = 0;
+    if (exportPptx && result.deck.slides.length > 0) {
+      const adapter = new PureTsPptxAdapter();
+      const exported = await adapter.exportPptx(result.deck, { projectDir: dir });
+      pptxOut = path.join(dir, "deck.pptx");
+      fs.writeFileSync(pptxOut, exported.buffer);
+      motionMatchedSteps = exported.motionMatchedSteps;
+      motionMatchedShapes = exported.motionMatchedShapes;
+    }
+
+    return {
+      content: [
+        {
+          type: "text",
+          text: JSON.stringify(
+            {
+              ok: true,
+              slideCount: result.deck.slides.length,
+              lintWarnings: result.lintWarnings,
+              logs: result.logs,
+              returnValue: result.returnValue,
+              motionMatchedSteps,
+              motionMatchedShapes,
+              createdProjectDir,
+              createdDeckFile,
+              deckPath,
+              pptxPath: pptxOut,
+              durationMs: Math.round(result.durationMs * 100) / 100,
+            },
+            null,
+            2,
+          ),
+        },
+      ],
+    };
+  },
+);
+
+async function main(): Promise<void> {
+  const transport = new StdioServerTransport();
+  await server.connect(transport);
+}
+
+main().catch((err) => {
+  console.error("Forma MCP server fatal error:", err);
+  process.exit(1);
+});

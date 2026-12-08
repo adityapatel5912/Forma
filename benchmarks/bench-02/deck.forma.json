@@ -1,0 +1,167 @@
+{
+  "version": "1.0",
+  "meta": {
+    "title": "Forma Presentation",
+    "aspectRatio": "16:9"
+  },
+  "theme": {
+    "source": "forma-default",
+    "fontFamily": "Carlito",
+    "colors": {
+      "background": "#0E0E10",
+      "surface": "#18181B",
+      "primary": "#00E5FF",
+      "accent": "#C9A961",
+      "textPrimary": "#F4F4F5",
+      "textMuted": "#A1A1AA"
+    },
+    "typeScalePt": {
+      "display": 36,
+      "heading": 24,
+      "body": 20,
+      "bodyMin": 18,
+      "caption": 14
+    }
+  },
+  "slides": [
+    {
+      "id": "s01",
+      "mode": "native",
+      "lockedByHuman": false,
+      "archetype": "title",
+      "slots": {
+        "title": "Q3 Engineering Review",
+        "subtitle": "Reliability regressions, cost pressure, and the path to a clean GA",
+        "footer": "Engineering Leadership · October 14, 2026"
+      }
+    },
+    {
+      "id": "s02",
+      "mode": "native",
+      "lockedByHuman": false,
+      "archetype": "metric-cards",
+      "slots": {
+        "heading": "The Quarter in Three Numbers",
+        "cards": [
+          {
+            "label": "Uptime",
+            "value": "99.94%",
+            "delta": "Missed 99.95% target"
+          },
+          {
+            "label": "P99 API",
+            "value": "148 ms",
+            "delta": "+27 ms vs Q2"
+          },
+          {
+            "label": "Cloud spend",
+            "value": "$412K",
+            "delta": "+18% QoQ"
+          }
+        ]
+      }
+    },
+    {
+      "id": "s03",
+      "mode": "native",
+      "lockedByHuman": false,
+      "archetype": "two-column",
+      "slots": {
+        "heading": "What Improved, What Regressed",
+        "left": {
+          "title": "Wins",
+          "bullets": [
+            "Linter P99 stays under 50 ms",
+            "Cache hits 71% to 84%; egress down $38K/mo",
+            "40 passthrough decks: zero lock violations"
+          ]
+        },
+        "right": {
+          "title": "Regressions",
+          "bullets": [
+            "Change failure rate 1.1% to 2.3%",
+            "Sept 18 failover took 6m40s, not 15s",
+            "Uptime 0.01 pt under target"
+          ]
+        }
+      }
+    },
+    {
+      "id": "s04",
+      "mode": "native",
+      "lockedByHuman": false,
+      "archetype": "comparison",
+      "slots": {
+        "heading": "Top Risks and Next Steps",
+        "columns": [
+          "Impact",
+          "Next Step"
+        ],
+        "rows": [
+          {
+            "label": "Ingress migration",
+            "values": [
+              "K8s upgrade at risk",
+              "Gateway API, 2-3 wks"
+            ]
+          },
+          {
+            "label": "Change failures",
+            "values": [
+              "Failure rate doubled",
+              "Revert Friday deploys"
+            ]
+          },
+          {
+            "label": "Cloud budget",
+            "values": [
+              "Growth outpaces plan",
+              "Renew committed use"
+            ]
+          },
+          {
+            "label": "Splicer edge cases",
+            "values": [
+              "GA trust risk",
+              "Harden before GA"
+            ]
+          },
+          {
+            "label": "Hiring gap",
+            "values": [
+              "On-call at 1.4x",
+              "Escalate recruiting"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "s05",
+      "mode": "native",
+      "lockedByHuman": false,
+      "archetype": "agenda",
+      "slots": {
+        "heading": "Decisions Requested Today",
+        "items": [
+          {
+            "title": "Approve Gateway API migration",
+            "description": "2-3 weeks, one engineer"
+          },
+          {
+            "title": "Approve Postgres window",
+            "description": "4 hours on Nov 2"
+          },
+          {
+            "title": "Revert Friday deploys",
+            "description": "Yes or no"
+          },
+          {
+            "title": "Release $60K remediation budget",
+            "description": "Pen-test fixes + chaos tooling"
+          }
+        ]
+      }
+    }
+  ]
+}

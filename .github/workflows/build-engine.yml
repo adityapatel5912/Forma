@@ -1,0 +1,66 @@
+name: Build Forma Engine (Cloud Rust Build)
+
+on:
+  workflow_dispatch:
+    inputs:
+      deckcraft_ref:
+        description: "Branch or SHA of adityapatel5912/deckcraft to build"
+        required: true
+        default: "main"
+
+permissions:
+  contents: read
+
+jobs:
+  build-engine:
+    runs-on: windows-latest
+    env:
+      CARGO_TERM_COLOR: always
+      CRAFT_FONTS_DIR: ${{ github.workspace }}\craft-fonts
+      CRAFT_I18N_DIR: ${{ github.workspace }}\craft-i18n
+    steps:
+      - name: Checkout Forma DeckCraft Fork
+        uses: actions/checkout@v4
+        with:
+          repository: adityapatel5912/deckcraft
+          ref: ${{ inputs.deckcraft_ref }}
+          path: deckcraft-src
+
+      - name: Checkout craft-fonts
+        uses: actions/checkout@v4
+        with:
+          repository: storytold/craft-fonts
+          ref: 37827adc41fd165f9a9234ac40f94dbad353aa69
+          path: craft-fonts
+
+      - name: Checkout craft-i18n
+        uses: actions/checkout@v4
+        with:
+          repository: storytold/craft-i18n
+          ref: bfed1eb8df6f6fa9afe6e1c6b4683e110fd9560d
+          path: craft-i18n
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust Cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: deckcraft-src
+
+      - name: Build forma.exe and deckcraft-cli.exe
+        working-directory: deckcraft-src
+        run: |
+          cargo build --release -p deckcraft -p deckcraft-cli
+          New-Item -ItemType Directory -Force -Path ..\engine-out | Out-Null
+          Copy-Item target\release\deckcraft.exe ..\engine-out\forma.exe
+          Copy-Item target\release\deckcraft-cli.exe ..\engine-out\deckcraft-cli.exe
+          Copy-Item LICENSE-APACHE ..\engine-out\
+          Copy-Item LICENSE-MIT ..\engine-out\
+          Copy-Item NOTICE ..\engine-out\
+
+      - name: Upload engine artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: forma-engine-windows-x86_64
+          path: engine-out/

@@ -1,0 +1,40 @@
+{
+  "name": "forma-mcp",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "forma": "./dist/cli/index.js",
+    "forma-mcp": "./dist/mcp/server.js"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json && vite build --config src/studio/vite.config.ts",
+    "test": "vitest run",
+    "cli": "tsx src/cli/index.ts",
+    "mcp": "tsx src/mcp/server.ts",
+    "dev:studio": "vite --config src/studio/vite.config.ts",
+    "build:studio": "vite build --config src/studio/vite.config.ts"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.12.0",
+    "fast-xml-parser": "^5.2.0",
+    "fflate": "^0.8.2",
+    "officeparser": "^5.1.0",
+    "opentype.js": "^1.3.4",
+    "pptxgenjs": "^3.12.0",
+    "quickjs-emscripten": "^0.31.0",
+    "zod": "^3.24.2"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.0",
+    "@types/react": "^19.1.0",
+    "@types/react-dom": "^19.1.0",
+    "@vitejs/plugin-react": "^4.4.0",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
+    "tsx": "^4.19.3",
+    "typescript": "^5.8.2",
+    "vite": "^6.3.0",
+    "vitest": "^3.1.0"
+  }
+}

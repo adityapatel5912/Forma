@@ -1,0 +1,378 @@
+{
+  "version": "1.0",
+  "meta": {
+    "title": "Forma Presentation",
+    "aspectRatio": "16:9"
+  },
+  "theme": {
+    "source": "preset:executive-light",
+    "fontFamily": "Carlito",
+    "colors": {
+      "background": "#F8FAFC",
+      "surface": "#FFFFFF",
+      "primary": "#1E3A8A",
+      "accent": "#B45309",
+      "textPrimary": "#0F172A",
+      "textMuted": "#475569"
+    },
+    "typeScalePt": {
+      "display": 36,
+      "heading": 24,
+      "body": 20,
+      "bodyMin": 18,
+      "caption": 14
+    }
+  },
+  "slides": [
+    {
+      "id": "s01",
+      "mode": "native",
+      "lockedByHuman": false,
+      "archetype": "title",
+      "slots": {
+        "title": "Q4 2026 Board Review",
+        "subtitle": "SaaS Growth, Retention & Operating Leverage",
+        "footer": "Confidential  ·  Forma  ·  December 2026"
+      },
+      "motion": {
+        "transition": "fade",
+        "steps": [
+          {
+            "target": "title",
+            "preset": "fly_in",
+            "trigger": "with-previous",
+            "direction": "from-left"
+          },
+          {
+            "target": "subtitle",
+            "preset": "fade",
+            "trigger": "after-previous"
+          },
+          {
+            "target": "footer",
+            "preset": "appear",
+            "trigger": "after-previous"
+          }
+        ]
+      }
+    },
+    {
+      "id": "s02",
+      "mode": "native",
+      "lockedByHuman": false,
+      "archetype": "agenda",
+      "slots": {
+        "heading": "Board Agenda",
+        "items": [
+          {
+            "title": "Growth",
+            "description": "ARR, pipeline and expansion"
+          },
+          {
+            "title": "Retention",
+            "description": "NRR, churn and adoption"
+          },
+          {
+            "title": "Efficiency",
+            "description": "Margin, burn and payback"
+          },
+          {
+            "title": "Q1 Plan",
+            "description": "Priorities, risks and asks"
+          }
+        ]
+      },
+      "motion": {
+        "transition": "wipe",
+        "steps": [
+          {
+            "target": "heading",
+            "preset": "wipe",
+            "trigger": "with-previous"
+          },
+          {
+            "target": "items",
+            "preset": "stagger_bullets",
+            "trigger": "stagger"
+          }
+        ]
+      }
+    },
+    {
+      "id": "s03",
+      "mode": "native",
+      "lockedByHuman": false,
+      "archetype": "metric-cards",
+      "slots": {
+        "heading": "Q4 Scorecard",
+        "cards": [
+          {
+            "label": "ARR",
+            "value": "$4.2M",
+            "delta": "+38% YoY"
+          },
+          {
+            "label": "Net Retention",
+            "value": "124%",
+            "delta": "+6 pts"
+          },
+          {
+            "label": "Gross Margin",
+            "value": "78%",
+            "delta": "+3 pts"
+          },
+          {
+            "label": "CAC Payback",
+            "value": "7.4 mo",
+            "delta": "-2.1 mo"
+          }
+        ]
+      },
+      "motion": {
+        "transition": "push",
+        "steps": [
+          {
+            "target": "heading",
+            "preset": "fade",
+            "trigger": "with-previous"
+          },
+          {
+            "target": "cards",
+            "preset": "zoom",
+            "trigger": "stagger",
+            "delayMs": 100
+          }
+        ]
+      }
+    },
+    {
+      "id": "s04",
+      "mode": "native",
+      "lockedByHuman": false,
+      "archetype": "two-column",
+      "slots": {
+        "heading": "Where We Won",
+        "left": {
+          "title": "Product-Led Growth",
+          "bullets": [
+            "Self-serve signups up 46%",
+            "Activation at 71% in week one",
+            "Expansion driven by team invites"
+          ]
+        },
+        "right": {
+          "title": "Enterprise Motion",
+          "bullets": [
+            "Average contract up 22%",
+            "Win rate 31% on qualified",
+            "Two new logos above $100K"
+          ]
+        }
+      },
+      "motion": {
+        "transition": "split",
+        "steps": [
+          {
+            "target": "heading",
+            "preset": "fade",
+            "trigger": "with-previous"
+          },
+          {
+            "target": "left",
+            "preset": "fly_in",
+            "trigger": "after-previous",
+            "direction": "from-left"
+          },
+          {
+            "target": "right",
+            "preset": "fly_in",
+            "trigger": "after-previous",
+            "direction": "from-right"
+          }
+        ]
+      }
+    },
+    {
+      "id": "s05",
+      "mode": "native",
+      "lockedByHuman": false,
+      "archetype": "comparison",
+      "slots": {
+        "heading": "This Quarter vs Last Quarter",
+        "columns": [
+          "Q3 2026",
+          "Q4 2026"
+        ],
+        "rows": [
+          {
+            "label": "ARR",
+            "values": [
+              "$3.5M",
+              "$4.2M"
+            ]
+          },
+          {
+            "label": "Net Retention",
+            "values": [
+              "118%",
+              "124%"
+            ]
+          },
+          {
+            "label": "Gross Margin",
+            "values": [
+              "75%",
+              "78%"
+            ]
+          },
+          {
+            "label": "CAC Payback",
+            "values": [
+              "9.5 mo",
+              "7.4 mo"
+            ]
+          }
+        ]
+      },
+      "motion": {
+        "transition": "cover",
+        "steps": [
+          {
+            "target": "heading",
+            "preset": "fade",
+            "trigger": "with-previous"
+          },
+          {
+            "target": "table",
+            "preset": "fade",
+            "trigger": "after-previous"
+          }
+        ]
+      }
+    },
+    {
+      "id": "s06",
+      "mode": "native",
+      "lockedByHuman": false,
+      "archetype": "timeline",
+      "slots": {
+        "heading": "Q4 Milestones",
+        "milestones": [
+          {
+            "date": "Oct",
+            "title": "Pricing v2",
+            "description": "Usage tiers shipped"
+          },
+          {
+            "date": "Nov",
+            "title": "Enterprise SSO",
+            "description": "SOC 2 ready"
+          },
+          {
+            "date": "Dec",
+            "title": "Board Review",
+            "description": "Q1 plan approved"
+          }
+        ]
+      },
+      "motion": {
+        "transition": "uncover",
+        "steps": [
+          {
+            "target": "heading",
+            "preset": "wipe",
+            "trigger": "with-previous"
+          },
+          {
+            "target": "milestones",
+            "preset": "wipe",
+            "trigger": "stagger",
+            "direction": "from-left"
+          }
+        ]
+      }
+    },
+    {
+      "id": "s07",
+      "mode": "native",
+      "lockedByHuman": false,
+      "archetype": "chart-takeaway",
+      "slots": {
+        "heading": "ARR Growth",
+        "chart": {
+          "type": "bar",
+          "title": "ARR ($M)",
+          "labels": [
+            "Q1",
+            "Q2",
+            "Q3",
+            "Q4"
+          ],
+          "series": [
+            {
+              "name": "ARR",
+              "values": [
+                2.4,
+                2.9,
+                3.5,
+                4.2
+              ]
+            }
+          ]
+        },
+        "takeaways": [
+          "38% YoY growth in Q4",
+          "Enterprise expansion led net new ARR",
+          "Top-20 accounts at zero churn"
+        ]
+      },
+      "motion": {
+        "transition": "zoom",
+        "steps": [
+          {
+            "target": "heading",
+            "preset": "fade",
+            "trigger": "with-previous"
+          },
+          {
+            "target": "chart",
+            "preset": "fly_in",
+            "trigger": "after-previous",
+            "direction": "from-bottom"
+          },
+          {
+            "target": "takeaways",
+            "preset": "stagger_bullets",
+            "trigger": "after-previous"
+          }
+        ]
+      }
+    },
+    {
+      "id": "s08",
+      "mode": "native",
+      "lockedByHuman": false,
+      "archetype": "quote",
+      "slots": {
+        "quote": "The best board update is one page of truth, not ten pages of polish.",
+        "attribution": "Forma Leadership Team",
+        "role": "Q4 Board Review"
+      },
+      "motion": {
+        "transition": "fade",
+        "steps": [
+          {
+            "target": "quote",
+            "preset": "fade",
+            "trigger": "with-previous"
+          },
+          {
+            "target": "attribution",
+            "preset": "fade",
+            "trigger": "after-previous"
+          }
+        ]
+      }
+    }
+  ]
+}
