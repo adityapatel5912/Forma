@@ -40,7 +40,6 @@ const PT_TO_IN = 1 / 72;
 const CELL_PAD_H_IN = 0.2; // 0.1 in per side
 const CELL_PAD_V_IN = 0.12;
 const VERTICAL_SAFETY_BUFFER = 1.14; // 14% safety buffer
-const TIER2_MAX_OVERFLOW_RATIO = 1.18; // <= 18% overflow triggers Tier 2 step-down
 
 const fontCache = new Map<string, OpentypeFont>();
 
@@ -184,6 +183,7 @@ function countMatchingElements(compiled: CompiledSlide, target: string): number 
   const slideId = compiled.slideId;
   const exactPrefix = `forma_${slideId}_${target}`;
   return compiled.elements.filter((el) => {
+    if (target === "all") return true;
     if (el.name === target || el.name === exactPrefix || el.targetGroup === target) return true;
     if (target === "cards" && el.name.startsWith(`forma_${slideId}_card`)) return true;
     if (target === "items" && el.name.startsWith(`forma_${slideId}_item_`)) return true;
@@ -231,11 +231,10 @@ export function lintSlide(
       continue;
     }
 
-    const overflowRatio = tier1.heightIn / availH;
     const tier2Font = el.minFontSizePt ?? deck.theme.typeScalePt.bodyMin;
     const tier2Spacing = Math.min(baseSpacing, 1.1);
 
-    if (overflowRatio <= TIER2_MAX_OVERFLOW_RATIO && tier2Font < el.fontSizePt) {
+    if (tier2Font < el.fontSizePt) {
       const tier2 = measureTextHeightIn(el, tier2Font, tier2Spacing, availH, options?.fontsDir);
       if (tier2.heightIn <= availH) {
         const fromPt = el.fontSizePt;

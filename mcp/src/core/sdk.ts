@@ -58,6 +58,7 @@ export interface FormaSdk {
   ): void;
   reorderSlides(orderedIds: string[]): void;
   deleteSlide(slideId: string): void;
+  lockSlide(slideId: string): void;
   getSourceMaterial(docName?: string): string;
   lint(): { ok: boolean; errors: LintError[]; warnings: LintWarning[] };
   lintSlide(input: {
@@ -213,6 +214,11 @@ export function createHostSdk(
       if (patch.motion) {
         target.motion = SlideMotionSchema.parse(patch.motion);
       }
+    },
+
+    lockSlide(slideId: string): void {
+      const idx = findSlideIndex(slideId);
+      deck.slides[idx].lockedByHuman = true;
     },
 
     remasterSlide(

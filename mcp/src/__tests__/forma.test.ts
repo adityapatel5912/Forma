@@ -360,4 +360,50 @@ describe("OOXML Spacing, Special Characters, Timing & Splicer", () => {
 
     fs.rmSync(tmpDir, { recursive: true, force: true });
   });
+
+  it("auto-fits 4 KPI cards with multi-word labels, supports target:all motion, and enforces forma.lockSlide", async () => {
+    const deck = createDefaultDeck("KPI & Lock Test");
+    const res = await executeFormaScript(
+      `
+      const id = forma.addSlide({
+        archetype: "metric-cards",
+        slots: {
+          heading: "Key Q4 Metrics",
+          cards: [
+            { label: "Core API Availability", value: "99.98%", delta: "+0.14% vs Q3" },
+            { label: "P95 Gateway Latency", value: "42 ms", delta: "-31% YoY" },
+            { label: "Quarterly Cloud Spend", value: "$1.42M", delta: "-28% per 1M req" },
+            { label: "Sev-1 Customer Outages", value: "0", delta: "Down from 3 in Q2" }
+          ]
+        },
+        motion: {
+          transition: "fade",
+          steps: [{ target: "all", preset: "fade", trigger: "stagger" }]
+        }
+      });
+      forma.lockSlide(id);
+      return id;
+      `,
+      deck,
+    );
+
+    expect(res.ok).toBe(true);
+    expect(res.returnValue).toBe("s01");
+    expect(res.deck.slides[0]?.lockedByHuman).toBe(true);
+
+    const mutateLocked = await executeFormaScript(
+      `forma.updateSlide("s01", { slots: { heading: "Mutated" } });`,
+      res.deck,
+    );
+    expect(mutateLocked.ok).toBe(false);
+    expect(mutateLocked.error).toContain("lockedByHuman");
+
+    const adapter = new PureTsPptxAdapter();
+    const exported = await adapter.exportPptx(res.deck);
+    expect(exported.motionMatchedShapes).toBeGreaterThanOrEqual(16);
+    const files = unzipSync(exported.buffer);
+    const xml = new TextDecoder("utf-8").decode(files["ppt/slides/slide1.xml"]);
+    expect(xml).toContain('grpId="0"');
+    expect(validateSlideXml(xml).ok).toBe(true);
+  });
 });

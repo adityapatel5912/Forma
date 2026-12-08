@@ -30,7 +30,7 @@ type ArchetypeSlotsMap = {
 type SlideMotion = {
   transition?: "none" | "fade" | "wipe" | "push" | "split" | "cover" | "uncover" | "zoom";
   steps: Array<{
-    target: string; // MUST match a valid target above for that archetype (lint errors if 0 shapes match)
+    target: string; // MUST match a valid target above for that archetype or "all" (lint errors if 0 shapes match)
     preset: "appear" | "fade" | "wipe" | "fly_in" | "zoom" | "split" | "float_in" | "wheel" | "bounce" | "stagger_bullets";
     trigger?: "on-click" | "with-previous" | "after-previous" | "stagger";
     direction?: "from-bottom" | "from-left" | "from-right" | "from-top";
@@ -49,6 +49,7 @@ declare const forma: {
   remasterSlide<A extends keyof ArchetypeSlotsMap>(passthroughSlideId: string, targetArchetype: A, slots: ArchetypeSlotsMap[A], motion?: SlideMotion): void;
   reorderSlides(orderedIds: string[]): void;
   deleteSlide(slideId: string): void;
+  lockSlide(slideId: string): void;
   getSourceMaterial(docName?: string): string;
   lint(): { ok: boolean; errors: Array<{ slideId: string; slot: string; reason: string; maxChars?: number; maxLines?: number }>; warnings: Array<{ slideId: string; slot: string; message: string; fromPt?: number; toPt?: number; maxChars?: number }> };
   lintSlide<A extends keyof ArchetypeSlotsMap>(input: { id?: string; archetype: A; slots: ArchetypeSlotsMap[A]; motion?: SlideMotion }): { ok: boolean; errors: unknown[]; warnings: unknown[] };

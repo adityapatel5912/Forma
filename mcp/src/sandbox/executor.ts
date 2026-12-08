@@ -86,6 +86,7 @@ function bindHostBridge(
   );
   wrapSync("reorderSlides", (ids: string[]) => sdk.reorderSlides(ids));
   wrapSync("deleteSlide", (id: string) => sdk.deleteSlide(id));
+  wrapSync("lockSlide", (id: string) => sdk.lockSlide(id));
   wrapSync("getSourceMaterial", (docName?: string) => sdk.getSourceMaterial(docName));
   wrapSync("lint", () => sdk.lint());
   wrapSync("lintSlide", (input: Parameters<FormaSdk["lintSlide"]>[0]) => sdk.lintSlide(input));

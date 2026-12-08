@@ -105,7 +105,7 @@ function renderCompiledElement(
       color: stripHash(el.color),
       align: el.align ?? "left",
       valign: el.valign ?? "top",
-      margin: 0.08,
+      margin: [4, 7, 4, 7],
       lineSpacingMultiple: el.lineSpacingMultiple ?? 1.15,
       wrap: true,
     });
