@@ -75,10 +75,79 @@ function loadDeckAndSources(projectDir: string) {
   return { deckPath, deck, sources, createdProjectDir: !dirExisted, createdDeckFile: !deckExisted };
 }
 
-const server = new McpServer({
-  name: "forma",
-  version: "0.2.0",
+const FORMA_SKILL_MARKDOWN = `
+# Forma 1-Shot Presentation Skill
+
+**Speed Rule:** When building or editing a PowerPoint deck with Forma, do NOT read \`FORMA_SPEC.md\`, do NOT run \`forma schema\`, and do NOT run \`forma init\` + \`forma build\` separately. Call the \`execute\` tool **directly on turn 1** with \`projectDir\` and \`exportPptx: true\` — it automatically initializes \`deck.forma.json\`, lints font-metric fit + WCAG contrast + OOXML validity, commits atomically, and exports \`deck.pptx\` in ONE call.
+
+## 1-Shot \`execute(code)\` Template
+\`\`\`ts
+forma.setThemePreset("consulting-navy"); // "executive-light" | "consulting-navy" | "editorial-warm" | "slate-minimal" | "forest-sage"
+
+const s1 = forma.addSlide({
+  archetype: "title",
+  slots: { title: "Deck Title", subtitle: "Subtitle · Org", footer: "Q1 2026" },
+  motion: { transition: "fade", steps: [{ target: "all", preset: "fade", trigger: "stagger" }] },
 });
+const s2 = forma.addSlide({
+  archetype: "agenda",
+  slots: { heading: "Agenda", items: [{ title: "Topic 1", description: "Summary" }, { title: "Topic 2", description: "Summary" }] },
+  motion: { transition: "wipe", steps: [{ target: "all", preset: "fade", trigger: "stagger" }] },
+});
+const s3 = forma.addSlide({
+  archetype: "quote",
+  slots: { quote: "Key insight.", attribution: "Name", role: "Title" },
+  motion: { transition: "fade", steps: [{ target: "all", preset: "fade", trigger: "stagger" }] },
+});
+const s4 = forma.addSlide({
+  archetype: "metric-cards",
+  slots: { heading: "KPIs", cards: [{ label: "Uptime", value: "99.98%", delta: "+0.1% QoQ" }, { label: "Spend", value: "$1.4M", delta: "-28% YoY" }] },
+  motion: { transition: "push", steps: [{ target: "all", preset: "fade", trigger: "stagger" }] },
+});
+forma.lockSlide(s4); // optional: lock human-approved slide
+return { count: forma.getOutline().length, lint: forma.lint() };
+\`\`\`
+`.trim();
+
+const server = new McpServer(
+  {
+    name: "forma",
+    version: "0.2.0",
+  },
+  {
+    instructions: FORMA_SKILL_MARKDOWN,
+  },
+);
+
+server.prompt(
+  "forma-skill",
+  "1-shot Forma presentation workflow & all 8 archetype templates",
+  () => ({
+    messages: [
+      {
+        role: "user",
+        content: {
+          type: "text",
+          text: FORMA_SKILL_MARKDOWN,
+        },
+      },
+    ],
+  }),
+);
+
+server.resource(
+  "forma-skill",
+  "forma://skill/SKILL.md",
+  async (uri) => ({
+    contents: [
+      {
+        uri: uri.href,
+        mimeType: "text/markdown",
+        text: FORMA_SKILL_MARKDOWN,
+      },
+    ],
+  }),
+);
 
 server.tool(
   "execute",
