@@ -10,8 +10,8 @@ Phase 2 In Progress — Fixed all 3 PowerPoint visual/OOXML bugs (bold spacing/`
 
 - [x] Phase 1: Pure TypeScript Core, QuickJS 32 MB sandbox, single-tool `execute(code)` MCP, `forma` CLI, Inspector Studio, and 50-prompt benchmark harness
 - [x] OpenCode MCP integration (`opencode.json` + `~/.config/opencode/opencode.json`)
-- [x] Phase 2a: Downloaded pre-built `engine/deckcraft.exe` (`0.20.0-nightly`) and bound `DeckCraftCliAdapter` / `forma open` / `forma build --open`
-- [x] Phase 2b: Forked `storytold/deckcraft` -> `adityapatel5912/deckcraft`, added **Forma AI** Chat Side Panel (`panels/ai_chat.rs`) + `/api/ai-chat`, rebranded UI/PE metadata to **Forma**, and pushed `build-forma-windows.yml` (`0b9e0f1`)
+- [x] Phase 2a: Integrated pre-built Windows engine binaries (`engine/*.exe`) and bound `FormaCliAdapter` / `forma open` / `forma build --open`
+- [x] Phase 2b: Added native Rust desktop & CLI engine workspace in `engine/` with **Forma AI** Chat Side Panel (`panels/ai_chat.rs`) + `/api/ai-chat` and cloud Windows build workflow (`build-forma-windows.yml`)
 - [x] Phase 2c (Post-Review Fixes):
   - Fixed bold/bullet paragraph separation (`breakLine: true` in `archetypes.ts` + `adapter.ts`, validated in `ooxml-motion.ts`)
   - Fixed special characters (`·`, `—`, `“`, `”`, `•`) via 7-bit ASCII numeric XML entity encoding (`encodeNonAsciiXml`)
@@ -20,7 +20,7 @@ Phase 2 In Progress — Fixed all 3 PowerPoint visual/OOXML bugs (bold spacing/`
 
 ## Next
 
-- [ ] Download `forma.exe` + `deckcraft-cli.exe` into `engine/` once `Build Forma Windows Binaries` (`48041552275`) completes
+- [ ] Download `forma.exe` + `forma-cli.exe` into `engine/` once `Build Forma Windows Binaries` (`48041552275`) completes
 - [ ] User re-verifies `benchmarks/bench-01/deck.pptx` and `demo-deck/forma-demo.pptx` in desktop Microsoft PowerPoint
 
 ## Blockers

@@ -303,7 +303,7 @@ export class PureTsPptxAdapter implements DeckEngineAdapter {
 const execFileAsync = promisify(execFile);
 
 /**
- * Resolves the pre-built desktop binary (`engine/forma.exe` or `engine/deckcraft.exe`).
+ * Resolves the pre-built desktop binary (`engine/forma.exe`).
  */
 export function resolveDesktopEngineBinary(repoRoot = process.cwd()): string | undefined {
   const candidates = [
@@ -316,27 +316,29 @@ export function resolveDesktopEngineBinary(repoRoot = process.cwd()): string | u
 }
 
 /**
- * Resolves the pre-built CLI binary (`engine/deckcraft-cli.exe`).
+ * Resolves the pre-built CLI binary (`engine/forma-cli.exe`).
  */
 export function resolveCliEngineBinary(repoRoot = process.cwd()): string | undefined {
   const candidates = [
+    path.resolve(repoRoot, "engine/forma-cli.exe"),
     path.resolve(repoRoot, "engine/deckcraft-cli.exe"),
+    path.resolve(repoRoot, "../engine/forma-cli.exe"),
     path.resolve(repoRoot, "../engine/deckcraft-cli.exe"),
   ];
   return candidates.find((p) => fs.existsSync(p));
 }
 
 /**
- * Binds pre-built `engine/deckcraft-cli.exe` (when present) for info/render/convert
+ * Binds pre-built `engine/forma-cli.exe` (when present) for info/render/convert
  * while delegating OOXML-safe `.pptx` generation to `PureTsPptxAdapter`.
  */
-export class DeckCraftCliAdapter implements DeckEngineAdapter {
-  readonly name = "deckcraft-cli";
+export class FormaCliAdapter implements DeckEngineAdapter {
+  readonly name = "forma-cli";
   private readonly fallback = new PureTsPptxAdapter();
   private readonly binaryPath: string;
 
   constructor(binaryPath?: string) {
-    this.binaryPath = binaryPath ?? resolveCliEngineBinary() ?? "engine/deckcraft-cli.exe";
+    this.binaryPath = binaryPath ?? resolveCliEngineBinary() ?? "engine/forma-cli.exe";
   }
 
   isAvailable(): boolean {
@@ -349,7 +351,7 @@ export class DeckCraftCliAdapter implements DeckEngineAdapter {
 
   async info(pptxPath: string): Promise<unknown> {
     if (!this.isAvailable()) {
-      throw new Error(`deckcraft-cli binary not found at ${this.binaryPath}`);
+      throw new Error(`forma-cli binary not found at ${this.binaryPath}`);
     }
     const { stdout } = await execFileAsync(this.binaryPath, ["info", path.resolve(pptxPath)]);
     return JSON.parse(stdout);
@@ -357,7 +359,7 @@ export class DeckCraftCliAdapter implements DeckEngineAdapter {
 
   async renderAllSlides(pptxPath: string, outDir: string, scale = 2): Promise<string[]> {
     if (!this.isAvailable()) {
-      throw new Error(`deckcraft-cli binary not found at ${this.binaryPath}`);
+      throw new Error(`forma-cli binary not found at ${this.binaryPath}`);
     }
     fs.mkdirSync(outDir, { recursive: true });
     await execFileAsync(this.binaryPath, [

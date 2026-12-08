@@ -1,11 +1,11 @@
 {
   "version": "1.0",
   "meta": {
-    "title": "Forma Demo Deck",
+    "title": "Forma Presentation",
     "aspectRatio": "16:9"
   },
   "theme": {
-    "source": "preset:executive-light",
+    "source": "forma-default",
     "fontFamily": "Carlito",
     "colors": {
       "background": "#F8FAFC",
@@ -140,11 +140,11 @@
           ]
         },
         "right": {
-          "title": "DeckCraft Body (Phase 2)",
+          "title": "Forma Engine (Rust)",
           "bullets": [
-            "Pre-built Rust desktop editor",
+            "Native Rust desktop editor",
             "Cloud Windows build via GH Actions",
-            "Rebranded to Forma"
+            "Live Forma AI side panel"
           ]
         }
       },
@@ -230,8 +230,8 @@
           },
           {
             "date": "Phase 2",
-            "title": "DeckCraft Fork",
-            "description": "Cloud Rust build & desktop sync"
+            "title": "Rust Engine & AI UI",
+            "description": "Cloud Rust build & Forma AI panel"
           }
         ]
       },

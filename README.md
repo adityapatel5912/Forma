@@ -12,7 +12,7 @@
 <p align="center">
   <img alt="Status: MVP" src="https://img.shields.io/badge/status-MVP%20%2F%20Phase%202-blue" />
   <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-3178C6?logo=typescript&logoColor=white" />
-  <img alt="Node >= 22.18" src="https://img.shields.io/badge/node-%E2%89%A522.18-339933?logo=nodedotjs&logoColor=white" />
+  <img alt="Node 22.18+" src="https://img.shields.io/badge/node-22.18%2B-339933?logo=nodedotjs&logoColor=white" />
   <img alt="pnpm" src="https://img.shields.io/badge/pnpm-F69220?logo=pnpm&logoColor=white" />
 </p>
 
@@ -27,7 +27,7 @@ Forma is a standalone presentation platform built for two audiences at once: AI 
 The architecture splits cleanly in two:
 
 - **The brain (TypeScript)** owns the `.forma.json` blueprint format, eight strict slide archetypes, a math-based text-overflow linter, the single-tool `execute(code)` MCP server, human slide locks, brand-theme sync, and the validated PowerPoint animation/splicing path.
-- **The body (DeckCraft, Rust)** provides the real desktop editor, slide canvas and `.pptx` rendering/playback through a pre-built `deckcraft-cli.exe`, consumed as an external executable via `DeckEngineAdapter` (`mcp/src/core/adapter.ts`). It is never compiled locally on the 8 GB development machine.
+- **The body (Forma Engine, Rust)** provides the native desktop editor, slide canvas, and `.pptx` rendering/playback through `engine/` (`forma.exe` & `forma-cli.exe`), built in the cloud via GitHub Actions so 8 GB local machines never compile Rust.
 
 ## Highlights
 
@@ -36,7 +36,7 @@ The architecture splits cleanly in two:
 - **Deterministic layouts** — intent maps to exact geometry through eight semantic archetypes, with an overflow linter that measures real glyph metrics and auto-fits text.
 - **PowerPoint-safe output** — `p:cNvPr/@id` normalization, strict OOXML child ordering, and a validated ECMA-376 `<p:timing>` injector for animations.
 - **Human in the loop** — `lockedByHuman` slides and passthrough geometry are protected on the host side of the sandbox bridge.
-- **Zero vendor lock-in** — DeckCraft is open source; Forma keeps working even if upstream disappears.
+- **Unified single-repo architecture** — both the TypeScript AI brain (`mcp/`) and the Rust desktop/rendering engine (`engine/`) live together in `Forma`.
 
 ## Architecture
 
@@ -47,9 +47,9 @@ The architecture splits cleanly in two:
 │          │                                    │                        │
 │          ▼                                    ▼                        │
 │  ┌───────────────────┐               ┌────────────────────┐            │
-│  │  MCP: execute()   │               │ DeckCraft (Rust)   │            │
-│  │  QuickJS sandbox  │               │ deckcraft-cli.exe │            │
-│  │  @forma/sdk       │               │ pre-built binary   │            │
+│  │  MCP: execute()   │               │ Forma Engine (Rust)│            │
+│  │  QuickJS sandbox  │               │ forma.exe / cli    │            │
+│  │  @forma/sdk       │               │ engine/ workspace  │            │
 │  └─────────┬─────────┘               └─────────┬──────────┘            │
 │            │                                   │                       │
 │            ▼                                   │                       │
@@ -73,7 +73,7 @@ Forma/
 ├── STATUS.md                        # Rolling milestone log and active blockers
 ├── opencode.json                    # OpenCode local MCP configuration for Forma
 ├── .github/workflows/
-│   └── build-engine.yml             # Cloud Windows Rust build workflow for DeckCraft/Forma
+│   └── build-engine.yml             # Cloud Windows Rust build workflow for Forma Engine
 ├── assets/
 │   ├── logo.png & banner.png        # Brand assets
 │   └── fonts/                       # Bundled Carlito & Arimo TTF metrics for opentype.js
@@ -81,7 +81,7 @@ Forma/
 │   ├── prompts.json & run.ts        # 50-prompt deterministic & OOXML benchmark harness
 │   └── bench-01/, bench-02/         # Agent benchmark outputs and candid MCP reviews
 ├── demo-deck/                       # Showcase deck (deck.forma.json + forma-demo.pptx)
-├── engine/                          # Pre-built desktop engine binaries (gitignored .exe) & licenses
+├── engine/                          # Native Rust desktop & rendering engine workspace (binaries gitignored)
 └── mcp/                             # TypeScript workspace (Core, Sandbox, MCP, CLI, Studio)
     ├── src/core/                    # Pure TS engine: schema, archetypes, linter, ooxml-motion, splicer, ingest, adapter, sdk
     ├── src/sandbox/                 # 32 MB QuickJS WASM sandbox (sync @forma/sdk + rollback)
@@ -109,7 +109,7 @@ Forma/
 | Sandbox | `quickjs-emscripten` (32 MB cap, synchronous mutations only) |
 | Core libraries | Zod, `pptxgenjs`, `fflate`, `fast-xml-parser`, `opentype.js`, `officeparser` |
 | Studio UI | React 19, Vite, `/api/ai-chat` preview & inspector |
-| Engine | DeckCraft / Forma Rust binary (`engine/*.exe`, cloud-built via GitHub Actions) |
+| Engine | Forma Rust Engine (`engine/` workspace; cloud-built via GitHub Actions) |
 
 ## Getting started
 
@@ -143,7 +143,7 @@ node mcp/dist/cli/index.js build -d demo-deck -o forma-demo.pptx
 # Launch the web Inspector Studio
 node mcp/dist/cli/index.js studio -d demo-deck
 
-# Open in the local Forma/DeckCraft desktop engine (when engine/forma.exe or engine/deckcraft.exe is present)
+# Open in the local Forma desktop engine (when engine/forma.exe is present)
 node mcp/dist/cli/index.js open -d demo-deck
 ```
 

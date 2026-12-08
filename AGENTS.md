@@ -4,7 +4,7 @@ Read `FORMA_SPEC.md` and `STATUS.md` before writing code. Update `STATUS.md` at 
 
 ## Hard Constraints
 1. **Stack:** TypeScript only inside `mcp/`. Target Node >= 22.18 / 24 LTS with `pnpm`. Never introduce Turborepo, Nx, headless Chrome, LibreOffice, `node:vm`, or `isolated-vm`.
-2. **8 GB RAM Rule:** Never run `cargo build` or Rust compilation locally. Treat `engine/deckcraft-cli.exe` as a pre-built external executable invoked through `src/core/adapter.ts`.
+2. **8 GB RAM Rule:** Never run `cargo build` or Rust compilation locally. Treat `engine/forma-cli.exe` (and `engine/forma.exe`) as pre-built external executables invoked through `src/core/adapter.ts`.
 3. **Pure Core Separation:** Code inside `mcp/src/core/` must have ZERO React, Vite, or browser DOM imports so it runs identically in Node, CLI, stdio MCP, and AI Studio tests.
 4. **Erasable TypeScript Only:** Never use TypeScript `enum`, `namespace`, or parameter properties anywhere in SDK/sandbox code—all code must pass Node's `module.stripTypeScriptTypes()`.
 5. **Sync Sandbox Rule:** All `@forma/sdk` mutations exposed inside `quickjs-emscripten` MUST be strictly synchronous. Perform file I/O, `officeparser` ingest, and `.pptx` export on the host outside QuickJS.

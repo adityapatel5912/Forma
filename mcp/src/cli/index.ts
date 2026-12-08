@@ -288,7 +288,7 @@ async function main(): Promise<void> {
     if (args.includes("--open")) {
       const bin = resolveDesktopEngineBinary();
       if (!bin) {
-        throw new Error("Desktop engine binary not found in engine/forma.exe or engine/deckcraft.exe");
+        throw new Error("Desktop engine binary not found in engine/forma.exe");
       }
       const child = spawn(bin, [outFile], { detached: true, stdio: "ignore" });
       child.unref();
@@ -322,7 +322,7 @@ async function main(): Promise<void> {
     const targetFile = resolveOutPath(targetArg, rawProjectFlag, projectDir);
     const bin = resolveDesktopEngineBinary();
     if (!bin) {
-      throw new Error("Desktop engine binary not found in engine/forma.exe or engine/deckcraft.exe");
+      throw new Error("Desktop engine binary not found in engine/forma.exe");
     }
     const child = spawn(bin, [targetFile], { detached: true, stdio: "ignore" });
     child.unref();

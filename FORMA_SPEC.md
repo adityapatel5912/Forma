@@ -1,24 +1,24 @@
 # Forma: Master Engineering & MVP Blueprint (`FORMA_SPEC.md`)
 
-**Forma** is a standalone, AI-agent-native and human-usable presentation platform (**Slides-first MVP**; Docs and Sheets strictly deferred to Phase 3+). It combines a **lightweight TypeScript brain** (deterministic layout math, overflow linter, single-tool Code Mode MCP, and PowerPoint animation safety) with a **pre-built DeckCraft Rust engine** (handling full PowerPoint rendering, desktop editing, and `.pptx` playback) inside one unified repository.
+**Forma** is a standalone, AI-agent-native and human-usable presentation platform (**Slides-first MVP**; Docs and Sheets strictly deferred to Phase 3+). It combines a **lightweight TypeScript brain** (deterministic layout math, overflow linter, single-tool Code Mode MCP, and PowerPoint animation safety) with a **native Rust engine** (`engine/`, handling full PowerPoint rendering, desktop editing, and `.pptx` playback) inside one unified repository.
 
 ---
 
 ## 1. Core Positioning & Non-Negotiable Constraints
 
 * **The Split (Body vs. Brain):**
-  * **DeckCraft (Rust — The Body):** Provides the real PowerPoint-grade desktop editor, slide canvas, and headless CLI (`deckcraft-cli.exe`). Used strictly as a **pre-built executable** on local machines.
+  * **Forma Engine (Rust — The Body):** Provides the real PowerPoint-grade desktop editor (`forma.exe`), slide canvas, and headless CLI (`forma-cli.exe`). Used strictly as a **pre-built executable** on local machines.
   * **Forma (TypeScript — The Brain):** Owns the `.forma.json` blueprint format, 8 strict slide archetypes, math-based text-overflow linter, single-tool `execute(code)` MCP server, human slide locks, brand theme sync, and PowerPoint XML animation/splicing fallback.
 
-* **Zero Vendor Lock-In:** Fork ArtCraft's open-source DeckCraft repository (dual-licensed **MIT OR Apache-2.0**) and pin a working release binary. Even if upstream disappears, Forma stays 100% functional forever. Before any public launch, remove all ArtCraft trademarks/logos while retaining required `LICENSE` and `NOTICE` attributions.
+* **Unified Single-Repo Architecture:** Both the TypeScript brain (`mcp/`) and the Rust engine (`engine/`, dual-licensed **MIT OR Apache-2.0**) live in the same repository, with cloud Windows builds via GitHub Actions.
 * **Hardware Guardrail (8 GB RAM Windows PC):**
   * **Never run `cargo build` locally** during daily development. Running a compiled Rust `.exe` uses minimal RAM; compiling Rust from source spikes CPU and memory past 8 GB. Any future Rust edits (such as rebranding to Forma) must compile in the cloud via **GitHub Actions**.
   * Keep the TypeScript workspace flat and lean (`Node 22.18+ / 24 LTS`, `pnpm`). No Turborepo/Nx daemons or multi-package parallel `tsc --watch` processes.
 
 * **Two-Environment Workflow (AI Studio Neon + Local Antigravity Hydrogen):**
-  * All TypeScript engine logic communicates with DeckCraft through a single `DeckEngineAdapter` interface.
+  * All TypeScript engine logic communicates with the Rust engine through a single `DeckEngineAdapter` interface.
   * **Google AI Studio (Neon)** builds and tests core TypeScript modules using a lightweight mock/pure-TS adapter and syncs via **two-way GitHub sync**.
-  * **Local Antigravity (Hydrogen)** pulls commits on Windows, binds the real `deckcraft-cli.exe`, runs the local `stdio` MCP server, and verifies exported `.pptx` files directly in desktop Microsoft PowerPoint.
+  * **Local Antigravity (Hydrogen)** pulls commits on Windows, binds `forma-cli.exe`, runs the local `stdio` MCP server, and verifies exported `.pptx` files directly in desktop Microsoft PowerPoint.
 
 * **Target MVP Timeline:** 3 weeks (Slides-first).
 
@@ -35,9 +35,8 @@ forma/
 ├── STATUS.md                   # Short rolling log of completed milestones & active blockers
 ├── .github/
 │   └── workflows/
-│       └── build-engine.yml    # Cloud Rust build (compiles forked DeckCraft .exe on GitHub)
-├── engine/                     # Pre-built deckcraft-cli.exe + DeckCraft desktop binary (gitignored or release-pinned)
-├── deckcraft-src/              # Optional forked Rust source (untouched during daily TS work)
+│       └── build-engine.yml    # Cloud Rust build (compiles Forma engine .exe on GitHub)
+├── engine/                     # Native Rust engine workspace + pre-built binaries (gitignored *.exe)
 ├── assets/
 │   ├── fonts/                  # Bundled metric-equivalent fonts: Carlito (Calibri) & Arimo (Arial)
 │   └── ground-truth/           # 1 real unzipped slide1.xml exported from Microsoft PowerPoint
@@ -49,7 +48,7 @@ forma/
 │       │   ├── schema.ts       # Zod schemas for deck.forma.json, themes, archetypes, motion
 │       │   ├── linter.ts       # opentype.js glyph measurement + 3-tier auto-fit + contrast check
 │       │   ├── archetypes.ts   # 8 deterministic slide layout builders (intent -> exact geometry)
-│       │   ├── adapter.ts      # DeckEngineAdapter interface (DeckCraft CLI + Mock/TS fallback)
+│       │   ├── adapter.ts      # DeckEngineAdapter interface (Forma CLI + Pure TS fallback)
 │       │   ├── ooxml-motion.ts # cNvPr/@id dedup + validated ECMA-376 <p:timing> injector
 │       │   ├── splicer.ts      # fflate OOXML merger (passthrough + native slides + theme1.xml sync)
 │       │   ├── ingest.ts       # One-way source text extraction (.md, .txt, .docx, text .pdf)
@@ -172,8 +171,8 @@ Competitors burn 8–20 seconds per slide on screenshot + Vision LLM loops. Form
 
 * **v1 Guaranteed PowerPoint Presets:** `appear` (1 ms `p:set`), `fade`, `wipe`, `fly_in`, plus `stagger_bullets` (paragraph-by-paragraph reveal).
 * **Execution Strategy:**
-  1. **Primary (`deckcraft-cli`):** Map presets directly to DeckCraft CLI animation/transition commands whenever supported.
-  2. **Fallback (`ooxml-motion.ts`):** For any animation not exposed by `deckcraft-cli` (or when exporting via pure TS inside AI Studio), compile slide shapes with deterministic element names (`forma_s02_card_01`) and inject validated ECMA-376 `<p:timing>` XML post-export.
+  1. **Primary (`forma-cli`):** Map presets directly to Forma CLI animation/transition commands whenever supported.
+  2. **Fallback (`ooxml-motion.ts`):** For any animation not exposed by `forma-cli` (or when exporting via pure TS inside AI Studio), compile slide shapes with deterministic element names (`forma_s02_card_01`) and inject validated ECMA-376 `<p:timing>` XML post-export.
 
 * **Mandatory OOXML Patches (Must Implement Before Week 1 Ends):**
   1. **Deduplicate `p:cNvPr/@id`:** Standard JS generators (like `PptxGenJS`) use separate counters for tables and shapes, creating colliding IDs on slides like `comparison`. Before writing `<p:timing>`, normalize every `p:cNvPr/@id` inside `p:spTree` to strictly unique sequential integers starting at `2` (leaving `1` for the root group `p:nvGrpSpPr`), then map `cNvPr@name` to `cNvPr@id` for `p:spTgt@spid`.
@@ -228,7 +227,7 @@ declare const forma: {
   2. Run the stripped JS inside a reusable **`quickjs-emscripten`** WASM context with `memoryLimitBytes: 32 * 1024 * 1024` (32 MB), a strict execution timeout (e.g., 2,000 ms), and **zero filesystem or network access**.
 
 * **Strictly Synchronous Inside the Sandbox:** Load `deck.forma.json` and pre-extracted `officeparser` source text on the host *before* entering QuickJS. Expose only synchronous mutations inside QuickJS so you avoid heavy Asyncify WASM builds and async race conditions.
-* **Atomic Rollback:** Deep-clone `deck.forma.json` in memory before calling `execute(code)`. Commit to disk and trigger async `.pptx` / `deckcraft-cli` build **only** if the script finishes cleanly and passes both Zod validation and `lint()`.
+* **Atomic Rollback:** Deep-clone `deck.forma.json` in memory before calling `execute(code)`. Commit to disk and trigger async `.pptx` / `forma-cli` build **only** if the script finishes cleanly and passes both Zod validation and `lint()`.
 * **Host-Side Lock Enforcement:** Check `lockedByHuman === true` and `mode === "passthrough"` on the **host side** of the QuickJS bridge before applying any mutation—preventing prompt-injected scripts from overwriting protected slides.
 * **Dual Entrypoint:** Expose the exact same engine over a thin ~150-line **stdio MCP server** (`mcp/src/mcp/server.ts`) and a direct **`forma` CLI** (`forma exec`, `forma build`, `forma import`, `forma lint`).
 
@@ -236,9 +235,9 @@ declare const forma: {
 
 ## 6. Cloud Rust Build Strategy (Protecting Your Laptop)
 
-1. **Fork** ArtCraft's DeckCraft repository into your own GitHub account so you own a permanent snapshot.
-2. **Download** the latest pre-built Windows release binary directly into `forma/engine/deckcraft-cli.exe` (and the DeckCraft desktop GUI binary) for immediate use.
-3. **Only when you want to customize the Rust app** (for example, rebranding the window title/icons to **Forma** or adding a missing CLI flag): edit files in your forked `deckcraft-src/` and trigger a GitHub Actions workflow (`windows-latest` runner) that compiles the binary in the cloud and uploads `deckcraft-cli.exe` as a downloadable artifact.
+1. **Cloud Rust Build** via `.github/workflows/build-engine.yml` compiles `engine/` on `windows-latest` and uploads `forma.exe` and `forma-cli.exe` as downloadable artifacts.
+2. **Download** the built Windows binaries directly into `forma/engine/` (`forma.exe` and `forma-cli.exe`) for immediate local use.
+3. **Whenever you customize the Rust app**, edit files in `engine/` and trigger the GitHub Actions workflow (`windows-latest` runner) — never run `cargo build` locally on 8 GB machines.
 
 ---
 
@@ -246,7 +245,7 @@ declare const forma: {
 
 ### Day 0: 30-Minute Local Sanity Check (Before Writing Any Code)
 
-1. Download pre-built `deckcraft-cli.exe` into `forma/engine/` and run its `--help` / command list to document which slide and animation commands it natively supports.
+1. Download pre-built `forma-cli.exe` into `forma/engine/` and run its `--help` / command list to document which slide and animation commands it natively supports.
 2. Create one real 1-slide deck in desktop Microsoft PowerPoint containing **Appear**, **Fade**, **Wipe**, **Fly In**, and **bullet-by-bullet reveal**. Rename `.pptx` to `.zip`, extract `ppt/slides/slide1.xml`, and save it in `assets/ground-truth/slide1.xml` as exact XML ground truth for your coding agent.
 3. Create the private GitHub repo `forma`, commit `FORMA_SPEC.md` and `AGENTS.md`, and connect two-way GitHub sync to Google AI Studio Build Mode (Neon).
 
@@ -259,7 +258,7 @@ declare const forma: {
   * `adapter.ts` + `ooxml-motion.ts` (with `p:cNvPr/@id` dedup and namespace-aware XML validation test).
   * `executor.ts` risk spike (confirm `module.stripTypeScriptTypes` + `quickjs-emscripten` 32 MB sync execution works cleanly on Windows Node 22.18+/24).
 
-* **Exit Gate:** Export a 5-slide animated `.pptx` deck that opens in desktop Microsoft PowerPoint and DeckCraft with **zero repair dialogs**, working animations, and zero clipped text.
+* **Exit Gate:** Export a 5-slide animated `.pptx` deck that opens in desktop Microsoft PowerPoint and Forma Desktop with **zero repair dialogs**, working animations, and zero clipped text.
 
 ### Week 2: Single-Tool MCP, Hybrid `.pptx` Splicer & Source Ingest
 
@@ -268,14 +267,14 @@ declare const forma: {
   * Complete `mcp/server.ts` (`execute(code)` stdio MCP server with inline `.d.ts`, atomic rollback, host-side `lockedByHuman` protection) + `forma` CLI.
   * `splicer.ts` (`theme1.xml` color/font extractor + `fflate` slide merger with `forma_` media prefixing, blank layout routing, and `p:sldId/@id` allocation).
   * `ingest.ts` (one-way `.md`, `.txt`, `.docx`, text `.pdf` context extractor via `officeparser`).
-  * Live binding to `forma/engine/deckcraft-cli.exe` (and `--connect` bridge to open DeckCraft desktop editor).
+  * Live binding to `forma/engine/forma-cli.exe` (and `--connect` bridge to open Forma Desktop editor).
 
 * **Exit Gate:** Connect Forma's local `stdio` MCP to Antigravity (`.agents/mcp_config.json`); import an existing corporate `.pptx` plus a `.pdf` brief, keep Slide 1 as `passthrough`, lock Slide 2, remaster Slide 3, add 4 new animated `native` slides, and verify zero corruption in desktop PowerPoint.
 
 ### Week 3: Inspector Studio & 50-Prompt Benchmark Proof
 
 * **Deliverables:**
-  * Lightweight `studio` UI (or DeckCraft live preview + compact web control panel): live slide preview, Linter Warning Inspector, structured side-panel slot editor, one-click `lockedByHuman` switches, and **"Remaster Slide"** button. (Strictly **no** freehand drag-and-drop canvas building in v1—DeckCraft handles full visual editing when needed.)
+  * Lightweight `studio` UI (or Forma Desktop live preview + compact web control panel): live slide preview, Linter Warning Inspector, structured side-panel slot editor, one-click `lockedByHuman` switches, and **"Remaster Slide"** button. (Strictly **no** freehand drag-and-drop canvas building in v1—Forma Desktop handles full visual editing when needed.)
   * Automated benchmark runner in `benchmarks/`.
 
 * **Exit Gate:** Run the 50-prompt messy-deck benchmark and log objective results against raw LLM `PptxGenJS` baselines.

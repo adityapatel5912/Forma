@@ -53,8 +53,8 @@ forma.addSlide({
       bullets: ["Single-tool execute(code) MCP", "3-tier auto-fit & WCAG checks", "OOXML timing & fflate splicer"]
     },
     right: {
-      title: "DeckCraft Body (Phase 2)",
-      bullets: ["Pre-built Rust desktop editor", "Cloud Windows build via GH Actions", "Rebranded to Forma"]
+      title: "Forma Engine (Rust)",
+      bullets: ["Native Rust desktop editor", "Cloud Windows build via GH Actions", "Live Forma AI side panel"]
     }
   },
   motion: {
@@ -88,7 +88,7 @@ forma.addSlide({
     milestones: [
       { date: "Phase 1", title: "TS Core & MCP", description: "8 archetypes, linter, studio, CLI" },
       { date: "Benchmark", title: "OpenCode Eval", description: "50-prompt moat verification" },
-      { date: "Phase 2", title: "DeckCraft Fork", description: "Cloud Rust build & desktop sync" }
+      { date: "Phase 2", title: "Rust Engine & AI UI", description: "Cloud Rust build & Forma AI panel" }
     ]
   },
   motion: {

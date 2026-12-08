@@ -2,11 +2,6 @@ name: Build Forma Engine (Cloud Rust Build)
 
 on:
   workflow_dispatch:
-    inputs:
-      deckcraft_ref:
-        description: "Branch or SHA of adityapatel5912/deckcraft to build"
-        required: true
-        default: "main"
 
 permissions:
   contents: read
@@ -19,12 +14,8 @@ jobs:
       CRAFT_FONTS_DIR: ${{ github.workspace }}\craft-fonts
       CRAFT_I18N_DIR: ${{ github.workspace }}\craft-i18n
     steps:
-      - name: Checkout Forma DeckCraft Fork
+      - name: Checkout Forma
         uses: actions/checkout@v4
-        with:
-          repository: adityapatel5912/deckcraft
-          ref: ${{ inputs.deckcraft_ref }}
-          path: deckcraft-src
 
       - name: Checkout craft-fonts
         uses: actions/checkout@v4
@@ -46,21 +37,20 @@ jobs:
       - name: Rust Cache
         uses: Swatinem/rust-cache@v2
         with:
-          workspaces: deckcraft-src
+          workspaces: engine
 
-      - name: Build forma.exe and deckcraft-cli.exe
-        working-directory: deckcraft-src
+      - name: Build forma.exe and forma-cli.exe
+        working-directory: engine
         run: |
           cargo build --release -p deckcraft -p deckcraft-cli
           New-Item -ItemType Directory -Force -Path ..\engine-out | Out-Null
           Copy-Item target\release\deckcraft.exe ..\engine-out\forma.exe
-          Copy-Item target\release\deckcraft-cli.exe ..\engine-out\deckcraft-cli.exe
+          Copy-Item target\release\deckcraft-cli.exe ..\engine-out\forma-cli.exe
           Copy-Item LICENSE-APACHE ..\engine-out\
           Copy-Item LICENSE-MIT ..\engine-out\
-          Copy-Item NOTICE ..\engine-out\
 
-      - name: Upload engine artifacts
+      - name: Upload Windows Engine Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: forma-engine-windows-x86_64
-          path: engine-out/
+          name: forma-windows-x86_64
+          path: engine-out/*
