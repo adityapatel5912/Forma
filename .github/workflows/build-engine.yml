@@ -35,6 +35,8 @@ jobs:
 
       - name: Checkout Forma
         uses: actions/checkout@v4
+        with:
+          ref: main
 
       - name: Checkout craft-fonts
         uses: actions/checkout@v4
