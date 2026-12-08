@@ -34,9 +34,8 @@ jobs:
           }
 
       - name: Checkout Forma
-        uses: actions/checkout@v4
-        with:
-          ref: main
+        run: |
+          git clone --depth 1 --branch main "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" .
 
       - name: Checkout craft-fonts
         uses: actions/checkout@v4
