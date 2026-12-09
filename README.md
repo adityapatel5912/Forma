@@ -10,13 +10,11 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/adityapatel5912/Forma/actions/workflows/build-engine.yml">
-    <img alt="Build Forma Engine" src="https://github.com/adityapatel5912/Forma/actions/workflows/build-engine.yml/badge.svg" />
-  </a>
-  <img alt="Version: v0.2" src="https://img.shields.io/badge/release-v0.2-E84D37" />
-  <img alt="Vitest: 20/20 passing" src="https://img.shields.io/badge/vitest-20%2F20%20passing-16A34A" />
-  <img alt="Node: >=22.18" src="https://img.shields.io/badge/node-%3E%3D22.18-339933" />
-  <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-111214" /></a>
+  <a href="https://github.com/adityapatel5912/Forma/actions/workflows/build-engine.yml"><img alt="Build Forma Engine" src="https://github.com/adityapatel5912/Forma/actions/workflows/build-engine.yml/badge.svg" /></a>
+  <img alt="Version v0.2" src="https://img.shields.io/badge/release-v0.2-E84D37" />
+  <img alt="Vitest 20/20 passing" src="https://img.shields.io/badge/vitest-20%2F20%20passing-16A34A" />
+  <img alt="Node 22.18+" src="https://img.shields.io/badge/node-22.18%2B-339933" />
+  <a href="LICENSE"><img alt="License MIT" src="https://img.shields.io/badge/license-MIT-111214" /></a>
 </p>
 
 <p align="center">
