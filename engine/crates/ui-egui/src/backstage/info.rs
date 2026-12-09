@@ -2,7 +2,7 @@ use super::{Backstage, Icon, Outcome, Page, SlideApp, Ui, Value, json};
 use crate::app::files::SaveOutcome;
 use craft::behavior::ColumnWidth;
 use craft::theme::variant::Tone;
-use craft::ui::buttons::{Arrangement, Button, Link};
+use craft::ui::buttons::{Arrangement, Button};
 use craft::ui::contract::{
     Bind, BodyCx, Entry, FieldLayout, Gap, LabelGap, LabelScheme, Props as _, Show as _, ShowContainer as _, Sizing, WrapWidth,
 };
@@ -211,31 +211,75 @@ pub(super) fn save_as(app: &mut SlideApp, ui: &mut Ui, _cx: &mut BodyCx<'_>, bs:
 
 /// Product information, project links, credits and appearance preferences.
 pub(super) fn about(app: &mut SlideApp, ui: &mut Ui, _cx: &mut BodyCx<'_>) {
-    Row::new().wrap(true).show(ui, |ui, _| {
-        Stack::new().wrap_width(WrapWidth::Column).show(ui, |ui, _| {
-            Text::new(tl!("Product Information")).role(TypeRole::Heading).show(ui);
-            Row::new().show(ui, |ui, _| {
-                Picture::svg(tl!("Forma"), include_bytes!("../../../../assets/app-icon/deckcraft-mark.svg")).show(ui);
-                Text::styled(vec![Span::new(tl!("Forma")).strong()]).role(TypeRole::Display).show(ui);
+    let t = crate::theme::Tokens::get(ui.ctx());
+    ui.horizontal_top(|ui| {
+        ui.spacing_mut().item_spacing.x = 16.0;
+        egui::Frame::new()
+            .fill(t.card)
+            .stroke(egui::Stroke::new(1.0, t.card_border))
+            .corner_radius(8.0)
+            .inner_margin(16.0)
+            .show(ui, |ui| {
+                ui.set_max_width(420.0);
+                Stack::new().wrap_width(WrapWidth::Column).gap(Gap::Section).show(ui, |ui, _| {
+                    Text::new(tl!("Product Information")).role(TypeRole::Heading).show(ui);
+                    Row::new().show(ui, |ui, _| {
+                        Picture::svg(
+                            tl!("Forma"),
+                            include_bytes!("../../../../assets/app-icon/forma-mark.svg"),
+                        )
+                        .show(ui);
+                        Text::styled(vec![Span::new(tl!("Forma")).strong()])
+                            .role(TypeRole::Display)
+                            .show(ui);
+                    });
+                    Text::new(crate::dialogs::version_line()).shade(Shade::Muted).show(ui);
+                    Text::new(tl!("Open source under MIT OR Apache-2.0. Not affiliated with Microsoft."))
+                        .shade(Shade::Muted)
+                        .show(ui);
+                    ui.horizontal(|ui| {
+                        Text::new(tl!("The people and models who built Forma."))
+                            .shade(Shade::Muted)
+                            .show(ui);
+                        if Button::new(tl!("Credits"))
+                            .variant(Variant::GHOST)
+                            .show(ui)
+                            .clicked()
+                        {
+                            let _ = app.run("app.about", json!({}));
+                        }
+                    });
+                    ui.horizontal(|ui| {
+                        for (label, url) in [
+                            ("Discussions on GitHub", deckcraft_engine::links::DISCORD),
+                            ("Source on GitHub", deckcraft_engine::links::GITHUB),
+                        ] {
+                            if Button::new(tl!(label)).show(ui).clicked() {
+                                app.open_url(url);
+                            }
+                        }
+                    });
+                });
             });
-            Text::new(crate::dialogs::version_line()).shade(Shade::Muted).show(ui);
-            Text::new(tl!("Open source under MIT OR Apache-2.0. Not affiliated with Microsoft.")).shade(Shade::Muted).show(ui);
-            if task_row(ui, Icon::Help, "Credits", "Credits", "The people and models who built Forma.", true) {
-                let _ = app.run("app.about", json!({}));
-            }
-            for (label, url) in
-                [("Discussions on GitHub", deckcraft_engine::links::DISCORD), ("Source on GitHub", deckcraft_engine::links::GITHUB)]
-            {
-                Link::new(tl!(label)).url(url).show(ui);
-            }
-        });
-        Stack::new().sizing(Sizing::Content).show(ui, |ui, _| {
-            Text::new(tl!("Appearance")).role(TypeRole::Heading).show(ui);
-            let dark = app.ui.brightness == crate::state::Brightness::Dark;
-            let entries = [Entry::new(false, "Light"), Entry::new(true, "Dark")];
-            if let Some(on) = Select::new(tl!("Appearance"), Bind::given(dark), &entries).show(ui).value() {
-                let _ = app.run("view.dark", json!({"on": on}));
-            }
-        });
+
+        egui::Frame::new()
+            .fill(t.card)
+            .stroke(egui::Stroke::new(1.0, t.card_border))
+            .corner_radius(8.0)
+            .inner_margin(16.0)
+            .show(ui, |ui| {
+                ui.set_min_width(220.0);
+                Stack::new().sizing(Sizing::Content).gap(Gap::Section).show(ui, |ui, _| {
+                    Text::new(tl!("Appearance")).role(TypeRole::Heading).show(ui);
+                    let dark = app.ui.brightness == crate::state::Brightness::Dark;
+                    let entries = [Entry::new(false, "Light"), Entry::new(true, "Dark")];
+                    if let Some(on) = Select::new(tl!("Appearance"), Bind::given(dark), &entries)
+                        .show(ui)
+                        .value()
+                    {
+                        let _ = app.run("view.dark", json!({"on": on}));
+                    }
+                });
+            });
     });
 }

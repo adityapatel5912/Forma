@@ -50,15 +50,15 @@ pub struct AiChatState {
     pub pending: Option<Receiver<AiReply>>,
 }
 
-const COMBO_OPTIONS: [(&str, &str); 8] = [
-    ("swiss-keynote", "Swiss Keynote"),
-    ("obsidian-architect", "Obsidian Architect"),
-    ("boardroom-editorial", "Boardroom Editorial"),
-    ("venture-pitch", "Venture Pitch"),
-    ("academic-clarity", "Academic Clarity"),
-    ("blueprint-spec", "Blueprint Spec"),
-    ("minimal-story", "Minimal Story"),
-    ("data-warroom", "Data Warroom"),
+const COMBO_OPTIONS: [(&str, &str, [u8; 3], [u8; 3]); 8] = [
+    ("swiss-keynote", "Swiss Keynote", [0xFA, 0xF9, 0xF6], [0xE8, 0x4D, 0x37]),
+    ("obsidian-architect", "Obsidian", [0x0E, 0x0E, 0x10], [0x00, 0xE5, 0xFF]),
+    ("boardroom-editorial", "Boardroom", [0xFF, 0xFF, 0xFF], [0x8A, 0x62, 0x1E]),
+    ("venture-pitch", "Venture Pitch", [0x11, 0x12, 0x14], [0x63, 0x66, 0xF1]),
+    ("academic-clarity", "Academic", [0xFC, 0xFC, 0xFA], [0x1D, 0x4E, 0xD8]),
+    ("blueprint-spec", "Blueprint", [0xF8, 0xFA, 0xFC], [0x02, 0x84, 0xC7]),
+    ("minimal-story", "Minimal Story", [0xFA, 0xFA, 0xF9], [0x27, 0x27, 0x2A]),
+    ("data-warroom", "Data Warroom", [0x0B, 0x12, 0x20], [0x10, 0xB9, 0x81]),
 ];
 
 impl Default for AiChatState {
@@ -79,13 +79,17 @@ impl Default for AiChatState {
 
 pub(crate) fn ai_chat(app: &mut SlideApp, ui: &mut Ui) {
     drain_reply(app);
-    render_header(app, ui);
-    Divider::horizontal().show(ui);
-    render_combo_bar(app, ui);
-    Divider::horizontal().show(ui);
-    render_action_feed(app, ui);
-    Divider::horizontal().show(ui);
-    render_composer(app, ui);
+    egui::Frame::new()
+        .inner_margin(12.0)
+        .show(ui, |ui| {
+            render_header(app, ui);
+            ui.add_space(10.0);
+            render_combo_bar(app, ui);
+            ui.add_space(10.0);
+            render_action_feed(app, ui);
+            ui.add_space(10.0);
+            render_composer(app, ui);
+        });
 }
 
 pub(crate) fn drain_reply(app: &mut SlideApp) {
@@ -118,86 +122,190 @@ pub(crate) fn drain_reply(app: &mut SlideApp) {
 }
 
 fn render_header(app: &mut SlideApp, ui: &mut Ui) {
-    ui.add_space(4.0);
-    ui.horizontal(|ui| {
-        ui.vertical(|ui| {
-            Text::new(Word::plain("Forma AI Director")).show(ui);
-            Text::new(Word::plain("Warm Daemon · 127.0.0.1:4173")).shade(Shade::Muted).show(ui);
-        });
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            let label = if app.ai_chat.show_settings { "Done" } else { "Bridge" };
-            if Button::new(Word::plain(label)).show(ui).response().clicked() {
-                app.ai_chat.show_settings = !app.ai_chat.show_settings;
-            }
-        });
-    });
-    if app.ai_chat.show_settings {
-        ui.add_space(4.0);
-        egui::Frame::new()
-            .fill(ui.visuals().window_fill)
-            .stroke(ui.visuals().window_stroke)
-            .corner_radius(8.0)
-            .inner_margin(8.0)
-            .show(ui, |ui| {
+    let t = crate::theme::Tokens::get(ui.ctx());
+    egui::Frame::new()
+        .fill(t.card)
+        .stroke(egui::Stroke::new(1.0, t.card_border))
+        .corner_radius(8.0)
+        .inner_margin(10.0)
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                ui.vertical(|ui| {
+                    Text::new(Word::plain("Forma AI Director")).show(ui);
+                    Text::new(Word::plain("Warm Daemon · 127.0.0.1:4173"))
+                        .shade(Shade::Muted)
+                        .show(ui);
+                });
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let label = if app.ai_chat.show_settings { "Done" } else { "Bridge" };
+                    if Button::new(Word::plain(label))
+                        .variant(Variant::GHOST)
+                        .show(ui)
+                        .response()
+                        .clicked()
+                    {
+                        app.ai_chat.show_settings = !app.ai_chat.show_settings;
+                    }
+                });
+            });
+            if app.ai_chat.show_settings {
+                ui.add_space(8.0);
+                Divider::horizontal().show(ui);
+                ui.add_space(8.0);
                 let ep_hint = Word::plain("Forma Daemon endpoint URL");
                 TextField::new(ep_hint, Bind::bound(&mut app.ai_chat.endpoint))
                     .placeholder(ep_hint)
                     .sizing(Sizing::FillWidth)
                     .show(ui);
-                ui.add_space(4.0);
+                ui.add_space(6.0);
                 let key_hint = Word::plain("API key (optional)");
                 TextField::new(key_hint, Bind::bound(&mut app.ai_chat.api_key))
                     .placeholder(key_hint)
                     .sizing(Sizing::FillWidth)
                     .show(ui);
-            });
-    }
-    ui.add_space(4.0);
+            }
+        });
 }
 
 fn render_combo_bar(app: &mut SlideApp, ui: &mut Ui) {
-    ui.add_space(4.0);
-    Text::new(Word::plain("4D Combo Preset")).shade(Shade::Muted).show(ui);
-    ui.add_space(2.0);
-    ui.horizontal_wrapped(|ui| {
-        for (id, label) in COMBO_OPTIONS {
-            let active = app.ai_chat.active_combo == id;
-            let btn = if active {
-                Button::new(Word::plain(label)).variant(Variant::PRIMARY)
-            } else {
-                Button::new(Word::plain(label))
-            };
-            if btn.show(ui).response().clicked() {
-                app.ai_chat.active_combo = id.to_string();
-                let is_dark = id == "obsidian-architect" || id == "venture-pitch";
-                run(app, "view.dark", json!({ "on": is_dark }));
-                submit_prompt(app, format!("Apply {label} combo preset"));
+    let t = crate::theme::Tokens::get(ui.ctx());
+    let coral = egui::Color32::from_rgb(0xE8, 0x4D, 0x37);
+
+    egui::Frame::new()
+        .fill(t.card)
+        .stroke(egui::Stroke::new(1.0, t.card_border))
+        .corner_radius(8.0)
+        .inner_margin(10.0)
+        .show(ui, |ui| {
+            let inner_w = ui.available_width();
+            Text::new(Word::plain("4D Combo Preset")).shade(Shade::Muted).show(ui);
+            ui.add_space(6.0);
+
+            let gap = 6.0;
+            let tile_w = ((inner_w - gap) / 2.0).max(96.0);
+            let tile_h = 30.0;
+
+            for pair in COMBO_OPTIONS.chunks(2) {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = gap;
+                    for (id, label, bg_rgb, accent_rgb) in pair {
+                        let active = app.ai_chat.active_combo == *id;
+                        let (rect, resp) = ui.allocate_exact_size(
+                            egui::vec2(tile_w, tile_h),
+                            egui::Sense::click(),
+                        );
+                        if resp.hovered() {
+                            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                        }
+                        let fill = if active {
+                            t.selected
+                        } else if resp.hovered() {
+                            t.hover
+                        } else {
+                            t.chrome
+                        };
+                        let stroke = if active {
+                            egui::Stroke::new(1.5, coral)
+                        } else {
+                            egui::Stroke::new(1.0, t.card_border)
+                        };
+                        ui.painter().rect_filled(rect, egui::CornerRadius::same(6), fill);
+                        ui.painter().rect_stroke(
+                            rect,
+                            egui::CornerRadius::same(6),
+                            stroke,
+                            egui::StrokeKind::Inside,
+                        );
+                        let c1 = egui::Color32::from_rgb(bg_rgb[0], bg_rgb[1], bg_rgb[2]);
+                        let c2 = egui::Color32::from_rgb(accent_rgb[0], accent_rgb[1], accent_rgb[2]);
+                        let cy = rect.center().y;
+                        ui.painter().circle_filled(egui::pos2(rect.min.x + 12.0, cy), 4.5, c1);
+                        ui.painter().circle_stroke(
+                            egui::pos2(rect.min.x + 12.0, cy),
+                            4.5,
+                            egui::Stroke::new(0.75, t.border),
+                        );
+                        ui.painter().circle_filled(egui::pos2(rect.min.x + 21.0, cy), 4.5, c2);
+                        ui.painter().text(
+                            egui::pos2(rect.min.x + 31.0, cy),
+                            egui::Align2::LEFT_CENTER,
+                            *label,
+                            egui::FontId::proportional(11.5),
+                            t.text,
+                        );
+
+                        if resp.clicked() {
+                            app.ai_chat.active_combo = (*id).to_string();
+                            let is_dark = *id == "obsidian-architect"
+                                || *id == "venture-pitch"
+                                || *id == "data-warroom";
+                            run(app, "view.dark", json!({ "on": is_dark }));
+                            submit_prompt(app, format!("Apply {label} combo preset"));
+                        }
+                    }
+                });
+                ui.add_space(4.0);
             }
-        }
-    });
-    ui.add_space(4.0);
+        });
 }
 
 fn render_action_feed(app: &mut SlideApp, ui: &mut Ui) {
-    let avail = (ui.available_height() - 116.0).max(140.0);
+    let t = crate::theme::Tokens::get(ui.ctx());
+    let coral = egui::Color32::from_rgb(0xE8, 0x4D, 0x37);
+    let avail = (ui.available_height() - 134.0).max(130.0);
     let mut trigger_prompt: Option<String> = None;
     let mut trigger_undo = false;
 
     egui::ScrollArea::vertical().max_height(avail).stick_to_bottom(true).show(ui, |ui| {
-        ui.add_space(6.0);
         if app.ai_chat.messages.is_empty() && app.ai_chat.pending.is_none() {
-            Text::new(Word::plain("Quick-Start Actions")).shade(Shade::Muted).show(ui);
-            ui.add_space(4.0);
-            for starter in [
-                "Add a 3-card KPI metric slide",
-                "Add a two-column comparison slide",
-                "Apply fade transition to this slide",
-            ] {
-                if Button::new(Word::plain(starter)).sizing(Sizing::FillWidth).show(ui).response().clicked() {
-                    trigger_prompt = Some(starter.to_string());
-                }
-                ui.add_space(4.0);
-            }
+            egui::Frame::new()
+                .fill(t.card)
+                .stroke(egui::Stroke::new(1.0, t.card_border))
+                .corner_radius(8.0)
+                .inner_margin(10.0)
+                .show(ui, |ui| {
+                    let row_w = ui.available_width();
+                    Text::new(Word::plain("Quick-Start Actions")).shade(Shade::Muted).show(ui);
+                    ui.add_space(6.0);
+                    for starter in [
+                        "Add a 3-card KPI metric slide",
+                        "Add a two-column comparison slide",
+                        "Apply fade transition to this slide",
+                    ] {
+                        let (rect, resp) = ui.allocate_exact_size(
+                            egui::vec2(row_w, 34.0),
+                            egui::Sense::click(),
+                        );
+                        if resp.hovered() {
+                            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                        }
+                        let fill = if resp.hovered() { t.hover } else { t.chrome };
+                        ui.painter().rect_filled(rect, egui::CornerRadius::same(8), fill);
+                        ui.painter().rect_stroke(
+                            rect,
+                            egui::CornerRadius::same(8),
+                            egui::Stroke::new(1.0, t.card_border),
+                            egui::StrokeKind::Inside,
+                        );
+                        ui.painter().circle_filled(
+                            egui::pos2(rect.min.x + 14.0, rect.center().y),
+                            3.0,
+                            coral,
+                        );
+                        ui.painter().text(
+                            egui::pos2(rect.min.x + 25.0, rect.center().y),
+                            egui::Align2::LEFT_CENTER,
+                            starter,
+                            egui::FontId::proportional(12.0),
+                            t.text,
+                        );
+                        if resp.clicked() {
+                            trigger_prompt = Some(starter.to_string());
+                        }
+                        ui.add_space(5.0);
+                    }
+                });
             return;
         }
 
@@ -206,7 +314,6 @@ fn render_action_feed(app: &mut SlideApp, ui: &mut Ui) {
             match msg.role {
                 AiRole::User => {
                     // Hairline user prompt header with 2px #E84D37 coral left bar (no bubbles)
-                    let coral = egui::Color32::from_rgb(0xE8, 0x4D, 0x37);
                     ui.horizontal(|ui| {
                         let (rect, _) = ui.allocate_exact_size(egui::vec2(2.5, 18.0), egui::Sense::hover());
                         ui.painter().rect_filled(rect, 1.0, coral);
@@ -218,9 +325,9 @@ fn render_action_feed(app: &mut SlideApp, ui: &mut Ui) {
                     // Structured Execution Card
                     let emerald = egui::Color32::from_rgb(0x16, 0xA3, 0x4A);
                     egui::Frame::new()
-                        .fill(ui.visuals().window_fill)
-                        .stroke(ui.visuals().window_stroke)
-                        .corner_radius(10.0)
+                        .fill(t.card)
+                        .stroke(egui::Stroke::new(1.0, t.card_border))
+                        .corner_radius(8.0)
                         .inner_margin(10.0)
                         .show(ui, |ui| {
                             ui.set_width(ui.available_width());
@@ -231,7 +338,12 @@ fn render_action_feed(app: &mut SlideApp, ui: &mut Ui) {
                                 }
                                 if idx + 1 == total && msg.can_revert {
                                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                        if Button::new(Word::plain("Revert")).show(ui).response().clicked() {
+                                        if Button::new(Word::plain("Revert"))
+                                            .variant(Variant::GHOST)
+                                            .show(ui)
+                                            .response()
+                                            .clicked()
+                                        {
                                             trigger_undo = true;
                                         }
                                     });
@@ -261,36 +373,57 @@ fn render_action_feed(app: &mut SlideApp, ui: &mut Ui) {
 }
 
 fn render_composer(app: &mut SlideApp, ui: &mut Ui) {
-    ui.add_space(4.0);
-    let hint = Word::plain("Direct slides, diagrams, or Morph…");
-    let field = TextField::new(hint, Bind::bound(&mut app.ai_chat.draft))
-        .placeholder(hint)
-        .sizing(Sizing::FillWidth)
-        .show(ui);
-    let enter_pressed = field.submitted;
-    let busy = app.ai_chat.pending.is_some();
-    let can_send = !busy && !app.ai_chat.draft.trim().is_empty();
-    ui.add_space(4.0);
-    ui.horizontal(|ui| {
-        let mode_label = if app.ai_chat.surgical_mode { "Mode: Surgical" } else { "Mode: Create" };
-        if Button::new(Word::plain(mode_label)).show(ui).response().clicked() {
-            app.ai_chat.surgical_mode = !app.ai_chat.surgical_mode;
-        }
-        if Button::new(Word::plain(if busy { "Running…" } else { "✦ Direct" }))
-            .variant(Variant::PRIMARY)
-            .enabled(can_send)
-            .show(ui)
-            .response()
-            .clicked()
-            || (can_send && enter_pressed)
-        {
-            let prompt = std::mem::take(&mut app.ai_chat.draft);
-            submit_prompt(app, prompt);
-        }
-        if Button::new(Word::plain("Clear")).enabled(!busy && !app.ai_chat.messages.is_empty()).show(ui).response().clicked() {
-            app.ai_chat.messages.clear();
-        }
-    });
+    let t = crate::theme::Tokens::get(ui.ctx());
+    egui::Frame::new()
+        .fill(t.card)
+        .stroke(egui::Stroke::new(1.0, t.card_border))
+        .corner_radius(8.0)
+        .inner_margin(10.0)
+        .show(ui, |ui| {
+            let hint = Word::plain("Direct slides, diagrams, or Morph…");
+            let field = TextField::new(hint, Bind::bound(&mut app.ai_chat.draft))
+                .placeholder(hint)
+                .sizing(Sizing::FillWidth)
+                .show(ui);
+            let enter_pressed = field.submitted;
+            let busy = app.ai_chat.pending.is_some();
+            let can_send = !busy && !app.ai_chat.draft.trim().is_empty();
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                let mode_label = if app.ai_chat.surgical_mode { "Surgical" } else { "Create" };
+                if Button::new(Word::plain(mode_label))
+                    .variant(Variant::GHOST)
+                    .show(ui)
+                    .response()
+                    .clicked()
+                {
+                    app.ai_chat.surgical_mode = !app.ai_chat.surgical_mode;
+                }
+                if !app.ai_chat.messages.is_empty()
+                    && Button::new(Word::plain("Clear"))
+                        .variant(Variant::GHOST)
+                        .enabled(!busy)
+                        .show(ui)
+                        .response()
+                        .clicked()
+                {
+                    app.ai_chat.messages.clear();
+                }
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if Button::new(Word::plain(if busy { "Running…" } else { "✦ Direct" }))
+                        .variant(Variant::PRIMARY)
+                        .enabled(can_send)
+                        .show(ui)
+                        .response()
+                        .clicked()
+                        || (can_send && enter_pressed)
+                    {
+                        let prompt = std::mem::take(&mut app.ai_chat.draft);
+                        submit_prompt(app, prompt);
+                    }
+                });
+            });
+        });
 }
 
 fn submit_prompt(app: &mut SlideApp, prompt: String) {

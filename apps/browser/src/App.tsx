@@ -300,24 +300,20 @@ export function App() {
       <header className="forma-header" style={{ position: "relative" }}>
         <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
           {/* Forma Mark */}
-          <div
-            style={{
-              width: 26,
-              height: 26,
-              borderRadius: 7,
-              background: "var(--accent-coral)",
-              color: "#FFF",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              fontWeight: 700,
-              fontSize: 13,
-              flexShrink: 0,
-            }}
-            title="Forma v0.2"
+          <svg
+            width={26}
+            height={26}
+            viewBox="0 0 64 64"
+            fill="none"
+            style={{ flexShrink: 0, display: "block" }}
+            aria-label="Forma v0.2"
           >
-            F
-          </div>
+            <rect width="64" height="64" rx="14" fill="#E84D37" />
+            <rect x="16" y="15" width="32" height="9" rx="3.5" fill="#FFFFFF" />
+            <rect x="16" y="28" width="24" height="9" rx="3.5" fill="#FAF9F6" fillOpacity="0.88" />
+            <rect x="16" y="41" width="11" height="9" rx="3.5" fill="#FFFFFF" />
+            <circle cx="43" cy="45.5" r="4.5" fill="#C9A961" />
+          </svg>
 
           {editingTitle ? (
             <input

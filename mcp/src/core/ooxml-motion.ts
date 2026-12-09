@@ -174,7 +174,7 @@ function resolveEffectSpec(
     case "fly_in":
       return {
         presetId: 2,
-        filter: `slide(${direction ? slideDirMap[direction] : "fromBottom"})`,
+        filter: "fade",
         presetClass: "entr",
       };
     case "float_in":
@@ -341,13 +341,26 @@ export function buildTimingXml(
       ? `<p:animEffect transition="in" filter="${escapeXmlAttr(filter)}"><p:cBhvr><p:cTn id="${allocId()}" dur="${durMs}" fill="hold"${decelAttr}/><p:tgtEl><p:spTgt spid="${shape.spid}"/></p:tgtEl></p:cBhvr></p:animEffect>`
       : "";
 
-    // Subtle Keynote-grade micro-lift on float_in & stagger_bullets text/cards (non-connector shapes)
-    const microMotion =
-      (preset === "float_in" || preset === "stagger_bullets") && !shape.name.includes("_edge_")
-        ? `<p:anim calcmode="lin" valueType="num"><p:cBhvr additive="base"><p:cTn id="${allocId()}" dur="${durMs}" fill="hold"${decelAttr}/><p:tgtEl><p:spTgt spid="${shape.spid}"/></p:tgtEl><p:attrNameLst><p:attrName>ppt_y</p:attrName></p:attrNameLst></p:cBhvr><p:tavLst><p:tav tm="0"><p:val><p:strVal val="#ppt_y+0.028"/></p:val></p:tav><p:tav tm="100000"><p:val><p:strVal val="#ppt_y"/></p:val></p:tav></p:tavLst></p:anim>`
-        : preset === "zoom" && !shape.name.includes("_edge_")
-          ? `<p:animScale><p:cBhvr><p:cTn id="${allocId()}" dur="${durMs}" fill="hold"${decelAttr}/><p:tgtEl><p:spTgt spid="${shape.spid}"/></p:tgtEl></p:cBhvr><p:from x="93000" y="93000"/><p:to x="100000" y="100000"/></p:animScale>`
-          : "";
+    // Subtle Keynote-grade micro-lift on float_in / fly_in / stagger_bullets text & cards (non-connector shapes)
+    const isMicroLift =
+      (preset === "float_in" || preset === "fly_in" || preset === "stagger_bullets") &&
+      !shape.name.includes("_edge_");
+    let microMotion = "";
+    if (isMicroLift) {
+      const horiz = dir === "from-left" || dir === "from-right";
+      const attr = horiz ? "ppt_x" : "ppt_y";
+      const delta =
+        preset === "fly_in"
+          ? dir === "from-left" || dir === "from-top"
+            ? "-0.04"
+            : "+0.04"
+          : dir === "from-top"
+            ? "-0.028"
+            : "+0.028";
+      microMotion = `<p:anim calcmode="lin" valueType="num"><p:cBhvr additive="base"><p:cTn id="${allocId()}" dur="${durMs}" fill="hold"${decelAttr}/><p:tgtEl><p:spTgt spid="${shape.spid}"/></p:tgtEl><p:attrNameLst><p:attrName>${attr}</p:attrName></p:attrNameLst></p:cBhvr><p:tavLst><p:tav tm="0"><p:val><p:strVal val="#${attr}${delta}"/></p:val></p:tav><p:tav tm="100000"><p:val><p:strVal val="#${attr}"/></p:val></p:tav></p:tavLst></p:anim>`;
+    } else if (preset === "zoom" && !shape.name.includes("_edge_")) {
+      microMotion = `<p:animScale><p:cBhvr><p:cTn id="${allocId()}" dur="${durMs}" fill="hold"${decelAttr}/><p:tgtEl><p:spTgt spid="${shape.spid}"/></p:tgtEl></p:cBhvr><p:from x="93000" y="93000"/><p:to x="100000" y="100000"/></p:animScale>`;
+    }
 
     const effectBlock =
       `<p:par><p:cTn id="${parInnerId}" presetID="${presetId}" presetClass="entr" presetSubtype="0" fill="hold"${decelAttr} grpId="0" nodeType="${nodeType}">` +
