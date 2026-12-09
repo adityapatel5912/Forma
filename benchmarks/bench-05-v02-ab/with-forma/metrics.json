@@ -1,0 +1,15 @@
+{
+  "arm": "with-forma-v0.2",
+  "startedAt": "2026-12-09T11:43:23+05:30",
+  "finishedAt": "2026-12-09T11:45:51+05:30",
+  "durationSeconds": 148,
+  "toolCalls": 2,
+  "retriesOrErrors": 1,
+  "slideCount": 10,
+  "lintErrors": 0,
+  "lintWarnings": 1,
+  "motionMatchedSteps": 10,
+  "motionMatchedShapes": 121,
+  "pptxBytes": 65863,
+  "notes": "One Forma MCP execute call built all 10 slides (createDeck with 9 slides + morphFrom('s03') inserting locked s04). The first execute attempt errored before reaching Forma (forma SDK is only available inside the forma.execute sandbox, not the harness runtime); retried with the script passed as code to forma.execute. Only lint warning: s06 hub label 'ApexCloud Core' auto-fitted 15pt -> 10pt. Export duration 282ms inside the successful call."
+}

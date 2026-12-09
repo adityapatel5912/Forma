@@ -1,0 +1,571 @@
+{
+  "version": "2.0",
+  "combo": "swiss-keynote",
+  "meta": {
+    "title": "ApexCloud v3.0: Autonomous Inference Platform",
+    "aspectRatio": "16:9"
+  },
+  "theme": {
+    "source": "combo:swiss-keynote",
+    "fontFamily": "Inter",
+    "colors": {
+      "background": "#FAF9F6",
+      "surface": "#FFFFFF",
+      "primary": "#B93220",
+      "accent": "#C83622",
+      "textPrimary": "#111214",
+      "textMuted": "#52555E"
+    },
+    "typeScalePt": {
+      "display": 36,
+      "heading": 24,
+      "body": 18,
+      "bodyMin": 14,
+      "caption": 12
+    }
+  },
+  "slides": [
+    {
+      "id": "s01",
+      "mode": "native",
+      "lockedByHuman": false,
+      "archetype": "title",
+      "slots": {
+        "title": "ApexCloud v3.0",
+        "subtitle": "Sub-40ms Distributed Inference & Deterministic Governance",
+        "footer": "Board & VP Engineering Review · Dec 2026"
+      },
+      "motion": {
+        "transition": "fade",
+        "steps": [
+          {
+            "target": "all",
+            "preset": "stagger_bullets",
+            "trigger": "after-previous",
+            "decel": 30000
+          }
+        ]
+      },
+      "combo": "swiss-keynote"
+    },
+    {
+      "id": "s02",
+      "mode": "native",
+      "lockedByHuman": false,
+      "archetype": "bento",
+      "slots": {
+        "heading": "Platform Momentum",
+        "blocks": [
+          {
+            "colSpan": 4,
+            "rowSpan": 1,
+            "kind": "metric",
+            "label": "P99 Latency",
+            "value": "38ms",
+            "delta": "-64% YoY",
+            "icon": "zap",
+            "morphKey": "kpi-latency"
+          },
+          {
+            "colSpan": 4,
+            "rowSpan": 1,
+            "kind": "metric",
+            "label": "GPU Utilization",
+            "value": "86%",
+            "delta": "+29 pts",
+            "icon": "cpu",
+            "morphKey": "kpi-gpu"
+          },
+          {
+            "colSpan": 4,
+            "rowSpan": 1,
+            "kind": "metric",
+            "label": "Annualized ARR",
+            "value": "$14.8M",
+            "delta": "+112% YoY",
+            "icon": "trending-up",
+            "morphKey": "kpi-arr"
+          },
+          {
+            "colSpan": 12,
+            "rowSpan": 1,
+            "kind": "chart",
+            "title": "Inference Volume (B tokens)",
+            "chart": {
+              "type": "bar",
+              "labels": [
+                "Q1",
+                "Q2",
+                "Q3",
+                "Q4"
+              ],
+              "series": [
+                {
+                  "name": "Tokens (B)",
+                  "values": [
+                    1.8,
+                    3.4,
+                    6.1,
+                    11.4
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "motion": {
+        "transition": "wipe",
+        "steps": [
+          {
+            "target": "all",
+            "preset": "float_in",
+            "trigger": "after-previous",
+            "decel": 30000
+          }
+        ]
+      },
+      "combo": "swiss-keynote"
+    },
+    {
+      "id": "s03",
+      "mode": "native",
+      "lockedByHuman": false,
+      "archetype": "diagram",
+      "slots": {
+        "heading": "System Architecture",
+        "diagramType": "architecture",
+        "nodes": [
+          {
+            "id": "edge",
+            "label": "Edge Router",
+            "sublabel": "Anycast ingress · 12 regions",
+            "icon": "globe",
+            "morphKey": "edge-router"
+          },
+          {
+            "id": "sched",
+            "label": "Warm Scheduler",
+            "sublabel": "Predictive hot-pool placement",
+            "icon": "cpu",
+            "highlight": true,
+            "morphKey": "warm-scheduler"
+          },
+          {
+            "id": "tensor",
+            "label": "Tensor Engine",
+            "sublabel": "Distributed inference",
+            "icon": "layers",
+            "morphKey": "tensor-engine"
+          },
+          {
+            "id": "tel",
+            "label": "Telemetry Store",
+            "sublabel": "Trace & audit stream",
+            "icon": "activity",
+            "morphKey": "telemetry"
+          }
+        ],
+        "edges": [
+          {
+            "from": "edge",
+            "to": "sched",
+            "label": "route"
+          },
+          {
+            "from": "sched",
+            "to": "tensor",
+            "label": "dispatch"
+          },
+          {
+            "from": "sched",
+            "to": "tel",
+            "label": "trace"
+          }
+        ],
+        "caption": "Glued connectors · zero manual arrow placement"
+      },
+      "motion": {
+        "transition": "fade",
+        "steps": [
+          {
+            "target": "all",
+            "preset": "fade",
+            "trigger": "after-previous",
+            "decel": 30000
+          }
+        ]
+      },
+      "combo": "swiss-keynote"
+    },
+    {
+      "id": "s04",
+      "mode": "native",
+      "lockedByHuman": true,
+      "archetype": "diagram",
+      "slots": {
+        "heading": "Zero-Cold-Start Routing",
+        "diagramType": "architecture",
+        "nodes": [
+          {
+            "id": "edge",
+            "label": "Edge Router",
+            "sublabel": "Anycast ingress · 12 regions",
+            "icon": "globe",
+            "morphKey": "edge-router"
+          },
+          {
+            "id": "sched",
+            "label": "Warm Scheduler",
+            "sublabel": "Predictive hot-pool placement",
+            "icon": "cpu",
+            "highlight": true,
+            "morphKey": "warm-scheduler"
+          },
+          {
+            "id": "pool",
+            "label": "Warm GPU Pool",
+            "sublabel": "92% hit rate · sub-40ms",
+            "icon": "zap",
+            "morphKey": "warm-pool"
+          }
+        ],
+        "edges": [
+          {
+            "from": "edge",
+            "to": "sched",
+            "label": "route"
+          },
+          {
+            "from": "sched",
+            "to": "pool",
+            "label": "dispatch"
+          }
+        ],
+        "caption": "Zoomed view · routing decision completes before the first token arrives"
+      },
+      "motion": {
+        "transition": "morph",
+        "steps": [
+          {
+            "target": "all",
+            "preset": "zoom",
+            "trigger": "after-previous",
+            "decel": 30000
+          }
+        ]
+      },
+      "morphFrom": "s03",
+      "combo": "swiss-keynote"
+    },
+    {
+      "id": "s05",
+      "mode": "native",
+      "lockedByHuman": false,
+      "archetype": "diagram",
+      "slots": {
+        "heading": "Request Pipeline",
+        "diagramType": "chevron-process",
+        "nodes": [
+          {
+            "id": "ingest",
+            "label": "Ingest",
+            "sublabel": "Auth & schema",
+            "icon": "inbox"
+          },
+          {
+            "id": "batch",
+            "label": "Batch",
+            "sublabel": "Token shaping",
+            "icon": "layers"
+          },
+          {
+            "id": "exec",
+            "label": "Execute",
+            "sublabel": "Tensor engine",
+            "icon": "cpu"
+          },
+          {
+            "id": "verify",
+            "label": "Verify",
+            "sublabel": "Policy & audit",
+            "icon": "check-circle"
+          }
+        ],
+        "edges": [
+          {
+            "from": "ingest",
+            "to": "batch"
+          },
+          {
+            "from": "batch",
+            "to": "exec"
+          },
+          {
+            "from": "exec",
+            "to": "verify"
+          }
+        ],
+        "caption": "Four deterministic stages · every request auditable"
+      },
+      "motion": {
+        "transition": "wipe",
+        "steps": [
+          {
+            "target": "all",
+            "preset": "wipe",
+            "trigger": "after-previous",
+            "decel": 30000
+          }
+        ]
+      },
+      "combo": "swiss-keynote"
+    },
+    {
+      "id": "s06",
+      "mode": "native",
+      "lockedByHuman": false,
+      "archetype": "diagram",
+      "slots": {
+        "heading": "Ecosystem Integration",
+        "diagramType": "hub-spoke",
+        "nodes": [
+          {
+            "id": "hub",
+            "label": "ApexCloud Core",
+            "sublabel": "Inference control plane",
+            "icon": "cloud",
+            "highlight": true,
+            "morphKey": "hub"
+          },
+          {
+            "id": "pytorch",
+            "label": "PyTorch",
+            "sublabel": "Model authoring",
+            "icon": "box",
+            "morphKey": "spoke-pytorch"
+          },
+          {
+            "id": "vllm",
+            "label": "vLLM",
+            "sublabel": "Kernel serving",
+            "icon": "zap",
+            "morphKey": "spoke-vllm"
+          },
+          {
+            "id": "k8s",
+            "label": "Kubernetes",
+            "sublabel": "Elastic substrate",
+            "icon": "rocket",
+            "morphKey": "spoke-k8s"
+          },
+          {
+            "id": "otel",
+            "label": "OpenTelemetry",
+            "sublabel": "Traces & metrics",
+            "icon": "activity",
+            "morphKey": "spoke-otel"
+          }
+        ],
+        "edges": [
+          {
+            "from": "hub",
+            "to": "pytorch"
+          },
+          {
+            "from": "hub",
+            "to": "vllm"
+          },
+          {
+            "from": "hub",
+            "to": "k8s"
+          },
+          {
+            "from": "hub",
+            "to": "otel"
+          }
+        ],
+        "caption": "One core · four first-class integrations"
+      },
+      "motion": {
+        "transition": "fade",
+        "steps": [
+          {
+            "target": "all",
+            "preset": "zoom",
+            "trigger": "after-previous",
+            "decel": 30000
+          }
+        ]
+      },
+      "combo": "swiss-keynote"
+    },
+    {
+      "id": "s07",
+      "mode": "native",
+      "lockedByHuman": false,
+      "archetype": "two-column",
+      "slots": {
+        "heading": "Operational Risk Posture",
+        "left": {
+          "title": "Legacy Inference Stack",
+          "bullets": [
+            "Cold starts of 2-8s on every scale-out",
+            "Single-tenant GPU silos idle 40%+",
+            "Manual rollback and opaque audit logs",
+            "Capacity planned per cluster by spreadsheet",
+            "Incident MTTR measured in hours"
+          ]
+        },
+        "right": {
+          "title": "ApexCloud v3.0",
+          "bullets": [
+            "Warm pools hold P99 at 38ms end-to-end",
+            "Multi-tenant scheduling lifts GPU use to 86%",
+            "Deterministic policy checks on every route",
+            "Autoscaled capacity with signed change logs",
+            "MTTR under 9 minutes with trace replay"
+          ]
+        }
+      },
+      "motion": {
+        "transition": "wipe",
+        "steps": [
+          {
+            "target": "all",
+            "preset": "stagger_bullets",
+            "trigger": "after-previous",
+            "decel": 30000
+          }
+        ]
+      },
+      "combo": "swiss-keynote"
+    },
+    {
+      "id": "s08",
+      "mode": "native",
+      "lockedByHuman": false,
+      "archetype": "comparison",
+      "slots": {
+        "heading": "Security & Compliance Matrix",
+        "columns": [
+          "Criteria",
+          "Legacy Cluster",
+          "ApexCloud v3.0"
+        ],
+        "rows": [
+          {
+            "label": "Cold Start",
+            "values": [
+              "2-8 s",
+              "< 40 ms warm"
+            ]
+          },
+          {
+            "label": "Tenant Isolation",
+            "values": [
+              "Namespace only",
+              "Hardware + policy"
+            ]
+          },
+          {
+            "label": "Audit Trail",
+            "values": [
+              "Sampled logs",
+              "Signed, complete"
+            ]
+          },
+          {
+            "label": "Cost / 1M Tok",
+            "values": [
+              "$4.20",
+              "$1.48"
+            ]
+          }
+        ]
+      },
+      "motion": {
+        "transition": "fade",
+        "steps": [
+          {
+            "target": "all",
+            "preset": "fade",
+            "trigger": "after-previous",
+            "decel": 30000
+          }
+        ]
+      },
+      "combo": "swiss-keynote"
+    },
+    {
+      "id": "s09",
+      "mode": "native",
+      "lockedByHuman": false,
+      "archetype": "chart-takeaway",
+      "slots": {
+        "heading": "Enterprise Adoption",
+        "chart": {
+          "type": "line",
+          "title": "Enterprise Tenants",
+          "labels": [
+            "Q1",
+            "Q2",
+            "Q3",
+            "Q4"
+          ],
+          "series": [
+            {
+              "name": "Tenants",
+              "values": [
+                18,
+                42,
+                89,
+                164
+              ]
+            }
+          ]
+        },
+        "takeaways": [
+          "Tenant count grew 9x in four quarters with no latency regression",
+          "89% of new tenants land on the warm-pool path on day one",
+          "Net revenue retention is 141% across the enterprise cohort"
+        ]
+      },
+      "motion": {
+        "transition": "wipe",
+        "steps": [
+          {
+            "target": "all",
+            "preset": "fade",
+            "trigger": "after-previous",
+            "decel": 30000
+          }
+        ]
+      },
+      "combo": "swiss-keynote"
+    },
+    {
+      "id": "s10",
+      "mode": "native",
+      "lockedByHuman": false,
+      "archetype": "quote",
+      "slots": {
+        "quote": "Latency is a feature; determinism is the moat.",
+        "attribution": "Elena Vance",
+        "role": "CTO"
+      },
+      "motion": {
+        "transition": "fade",
+        "steps": [
+          {
+            "target": "all",
+            "preset": "fade",
+            "trigger": "after-previous",
+            "decel": 30000
+          }
+        ]
+      },
+      "combo": "swiss-keynote"
+    }
+  ]
+}

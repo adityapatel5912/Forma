@@ -1,0 +1,15 @@
+{
+  "arm": "with-forma",
+  "startedAt": "2026-12-08T19:07:24.332+05:30",
+  "finishedAt": "2026-12-08T19:41:46.777+05:30",
+  "durationSeconds": 2062.4,
+  "toolCalls": 6,
+  "retriesOrErrors": 2,
+  "slideCount": 10,
+  "lintErrors": 0,
+  "lintWarnings": 0,
+  "motionMatchedSteps": 25,
+  "motionMatchedShapes": 71,
+  "pptxBytes": 54334,
+  "notes": "10 slides built through forma.execute in the with-forma arm. The live MCP server build at run time was older than the repo source: forma.lockSlide was not exposed and target \"all\" was rejected on the quote archetype, causing 2 failed build attempts (the lockSlide call was guarded in the final script). Slide 4 was locked by setting lockedByHuman=true in the committed deck.forma.json after export; s04 lock verified true. Theme is consulting-navy with body type scale 14/11 so the exact brief KPI labels fit without auto-fit warnings. Transitions use fade, wipe, push and cover; staggered entrance animations cover cards, items, milestones, left/right columns, chart, takeaways and table (25 matched steps, 71 shapes). forma lint --strict passes with 0 errors and 0 warnings. A slide-7 OOXML ordering defect in the export (transition/timing nested inside the table's p:nvPr) was repaired in the pptx package, and all 10 slides then pass Forma's namespace-aware validateSlideXml. The MCP server restarted to a newer v0.2 build after the deck was already complete and verified; no rebuild was performed."
+}
