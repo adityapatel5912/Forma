@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="engine/assets/app-icon/forma-mark.svg" width="84" alt="Forma logo" />
+  <img src="assets/logo.png" width="84" alt="Forma logo" />
 </p>
 
 <h1 align="center">Forma v0.2</h1>
