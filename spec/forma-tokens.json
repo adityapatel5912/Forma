@@ -1,0 +1,70 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "version": "0.2.0",
+  "typography": {
+    "sans": "Inter",
+    "mono": "JetBrains Mono",
+    "uiSizePx": 13,
+    "smallSizePx": 12,
+    "metricSizePx": 11
+  },
+  "radii": {
+    "panelPx": 8,
+    "cardPx": 10,
+    "composerPx": 12,
+    "buttonPx": 6,
+    "pillPx": 999
+  },
+  "layout": {
+    "headerHeightPx": 44,
+    "filmstripWidthPx": 204,
+    "inspectorWidthPx": 340,
+    "motionScrubberHeightPx": 48,
+    "dotGridSizePx": 16,
+    "quickPromptWidthPx": 360
+  },
+  "themes": {
+    "light": {
+      "name": "Warm Paper & Ink",
+      "stageBackdrop": "#F3F1EC",
+      "stageDotGrid": "#E2DFD7",
+      "chrome": "#FAF9F6",
+      "card": "#FFFFFF",
+      "cardBorder": "#E7E5DF",
+      "cardShadow": "0 8px 24px rgba(17, 18, 20, 0.06)",
+      "inkPrimary": "#111214",
+      "inkSecondary": "#52555E",
+      "inkMuted": "#858894",
+      "accentCoral": "#E84D37",
+      "accentCoralSoft": "rgba(232, 77, 55, 0.12)",
+      "accentCoralGlow": "rgba(232, 77, 55, 0.25)",
+      "lockGold": "#C9A961",
+      "lockGoldSoft": "rgba(201, 169, 97, 0.16)",
+      "healthEmerald": "#16A34A",
+      "healthEmeraldSoft": "rgba(22, 163, 74, 0.12)",
+      "controlFill": "#EFECE4",
+      "controlHover": "#E5E2D9"
+    },
+    "dark": {
+      "name": "Obsidian Studio",
+      "stageBackdrop": "#09090B",
+      "stageDotGrid": "#1F1F23",
+      "chrome": "#0E0E10",
+      "card": "#18181B",
+      "cardBorder": "#27272A",
+      "cardShadow": "0 8px 24px rgba(0, 0, 0, 0.45)",
+      "inkPrimary": "#F4F4F5",
+      "inkSecondary": "#A1A1AA",
+      "inkMuted": "#71717A",
+      "accentCoral": "#E84D37",
+      "accentCoralSoft": "rgba(232, 77, 55, 0.16)",
+      "accentCoralGlow": "rgba(232, 77, 55, 0.30)",
+      "lockGold": "#C9A961",
+      "lockGoldSoft": "rgba(201, 169, 97, 0.20)",
+      "healthEmerald": "#22C55E",
+      "healthEmeraldSoft": "rgba(34, 197, 94, 0.15)",
+      "controlFill": "#222226",
+      "controlHover": "#2E2E34"
+    }
+  }
+}

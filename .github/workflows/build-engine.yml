@@ -59,7 +59,7 @@ jobs:
         with:
           workspaces: engine
 
-      - name: Build forma.exe
+      - name: Build forma-slides.exe
         working-directory: engine
         run: |
           if ("${{ inputs.build_cli }}" -eq "true") {
@@ -68,6 +68,7 @@ jobs:
             cargo build --release -p deckcraft
           }
           New-Item -ItemType Directory -Force -Path ..\engine-out | Out-Null
+          Copy-Item target\release\deckcraft.exe ..\engine-out\forma-slides.exe
           Copy-Item target\release\deckcraft.exe ..\engine-out\forma.exe
           if (Test-Path target\release\deckcraft-cli.exe) {
             Copy-Item target\release\deckcraft-cli.exe ..\engine-out\forma-cli.exe

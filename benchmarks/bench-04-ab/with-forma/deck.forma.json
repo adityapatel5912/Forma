@@ -1,0 +1,508 @@
+{
+  "version": "1.0",
+  "meta": {
+    "title": "Forma Presentation",
+    "aspectRatio": "16:9"
+  },
+  "theme": {
+    "source": "preset:consulting-navy",
+    "fontFamily": "Carlito",
+    "colors": {
+      "background": "#0F172A",
+      "surface": "#1E293B",
+      "primary": "#38BDF8",
+      "accent": "#FBBF24",
+      "textPrimary": "#F8FAFC",
+      "textMuted": "#CBD5E1"
+    },
+    "typeScalePt": {
+      "display": 36,
+      "heading": 24,
+      "body": 14,
+      "bodyMin": 11,
+      "caption": 14
+    }
+  },
+  "slides": [
+    {
+      "id": "s01",
+      "mode": "native",
+      "lockedByHuman": false,
+      "archetype": "title",
+      "slots": {
+        "title": "2026 Enterprise AI Security & FinOps Strategy",
+        "subtitle": "Meridian Bank · Global Infrastructure & Risk Engineering",
+        "footer": "Board Technology Committee · Q1 2026"
+      },
+      "motion": {
+        "transition": "fade",
+        "steps": [
+          {
+            "target": "title",
+            "preset": "fade",
+            "trigger": "after-previous",
+            "direction": "from-bottom",
+            "durationMs": 600
+          },
+          {
+            "target": "subtitle",
+            "preset": "fade",
+            "trigger": "after-previous",
+            "durationMs": 400
+          },
+          {
+            "target": "footer",
+            "preset": "fade",
+            "trigger": "after-previous",
+            "durationMs": 400
+          }
+        ]
+      }
+    },
+    {
+      "id": "s02",
+      "mode": "native",
+      "lockedByHuman": false,
+      "archetype": "agenda",
+      "slots": {
+        "heading": "Agenda",
+        "items": [
+          {
+            "title": "Baseline Audit & Spend",
+            "description": "$4.8M annual GPU spend and 14 shadow AI tools"
+          },
+          {
+            "title": "Zero-Trust AI Gateway",
+            "description": "Centralized PII redaction and token rate-limiting"
+          },
+          {
+            "title": "FinOps Model Routing",
+            "description": "Routing 68% of simple prompts → compact models"
+          },
+          {
+            "title": "2026 Rollout & Sign-Off",
+            "description": "Quarterly compliance milestones and budget lock"
+          }
+        ]
+      },
+      "motion": {
+        "transition": "wipe",
+        "steps": [
+          {
+            "target": "heading",
+            "preset": "wipe",
+            "trigger": "with-previous",
+            "direction": "from-left",
+            "durationMs": 450
+          },
+          {
+            "target": "items",
+            "preset": "fly_in",
+            "trigger": "stagger",
+            "direction": "from-right",
+            "durationMs": 400,
+            "delayMs": 300
+          }
+        ]
+      }
+    },
+    {
+      "id": "s03",
+      "mode": "native",
+      "lockedByHuman": false,
+      "archetype": "quote",
+      "slots": {
+        "quote": "AI velocity without FinOps and zero-trust guardrails is just unpriced operational risk.",
+        "attribution": "Elena Rostova",
+        "role": "Chief Information Security Officer · Meridian Bank"
+      },
+      "motion": {
+        "transition": "cover",
+        "steps": [
+          {
+            "target": "quote",
+            "preset": "fade",
+            "trigger": "with-previous",
+            "durationMs": 700
+          },
+          {
+            "target": "attribution",
+            "preset": "fade",
+            "trigger": "after-previous",
+            "durationMs": 400
+          }
+        ]
+      }
+    },
+    {
+      "id": "s04",
+      "mode": "native",
+      "lockedByHuman": true,
+      "archetype": "metric-cards",
+      "slots": {
+        "heading": "Baseline Metrics",
+        "cards": [
+          {
+            "label": "Annualized AI Inference Spend",
+            "value": "$4.80M",
+            "delta": "+62% YoY growth"
+          },
+          {
+            "label": "Unsanctioned Shadow AI Apps",
+            "value": "14",
+            "delta": "Found in Q4 audit"
+          },
+          {
+            "label": "Gateway Policy Overhead",
+            "value": "118 ms",
+            "delta": "Target: < 25 ms"
+          },
+          {
+            "label": "Audit Log Completeness",
+            "value": "99.95%",
+            "delta": "SOC2 & PCI-DSS"
+          }
+        ]
+      },
+      "motion": {
+        "transition": "push",
+        "steps": [
+          {
+            "target": "heading",
+            "preset": "fade",
+            "trigger": "with-previous",
+            "direction": "from-top",
+            "durationMs": 400
+          },
+          {
+            "target": "cards",
+            "preset": "zoom",
+            "trigger": "stagger",
+            "durationMs": 450,
+            "delayMs": 200
+          }
+        ]
+      }
+    },
+    {
+      "id": "s05",
+      "mode": "native",
+      "lockedByHuman": false,
+      "archetype": "two-column",
+      "slots": {
+        "heading": "Gateway Architecture",
+        "left": {
+          "title": "Legacy Direct API Calls",
+          "bullets": [
+            "Unaudited team API keys",
+            "Zero prompt PII scrubbing",
+            "Duplicate model subscriptions",
+            "No per-desk cost attribution"
+          ]
+        },
+        "right": {
+          "title": "Meridian Zero-Trust Gateway",
+          "bullets": [
+            "Short-lived OIDC workload tokens",
+            "Real-time regex + NER redaction",
+            "Unified chargeback per cost center",
+            "Deterministic failover across regions"
+          ]
+        }
+      },
+      "motion": {
+        "transition": "fade",
+        "steps": [
+          {
+            "target": "heading",
+            "preset": "wipe",
+            "trigger": "with-previous",
+            "direction": "from-left",
+            "durationMs": 450
+          },
+          {
+            "target": "left",
+            "preset": "fly_in",
+            "trigger": "after-previous",
+            "direction": "from-left",
+            "durationMs": 500
+          },
+          {
+            "target": "right",
+            "preset": "fly_in",
+            "trigger": "after-previous",
+            "direction": "from-right",
+            "durationMs": 500
+          }
+        ]
+      }
+    },
+    {
+      "id": "s06",
+      "mode": "native",
+      "lockedByHuman": false,
+      "archetype": "chart-takeaway",
+      "slots": {
+        "heading": "Model Tiering Economics",
+        "chart": {
+          "type": "bar",
+          "title": "Monthly Inference Cost ($k) by Routing Tier",
+          "labels": [
+            "Q1 Baseline",
+            "Q2 Gateway",
+            "Q3 Tiered",
+            "Q4 Target"
+          ],
+          "series": [
+            {
+              "name": "Frontier Models",
+              "values": [
+                410,
+                340,
+                195,
+                140
+              ]
+            },
+            {
+              "name": "Compact Models",
+              "values": [
+                35,
+                85,
+                130,
+                145
+              ]
+            }
+          ]
+        },
+        "takeaways": [
+          "68% of classification & summary traffic shifts to compact models",
+          "Net monthly inference bill drops from $445k → $285k (-36%)",
+          "Zero degradation on internal accuracy evals (97.4% pass rate)"
+        ]
+      },
+      "motion": {
+        "transition": "wipe",
+        "steps": [
+          {
+            "target": "heading",
+            "preset": "fade",
+            "trigger": "with-previous",
+            "durationMs": 400
+          },
+          {
+            "target": "chart",
+            "preset": "zoom",
+            "trigger": "after-previous",
+            "durationMs": 550
+          },
+          {
+            "target": "takeaways",
+            "preset": "fly_in",
+            "trigger": "stagger",
+            "direction": "from-right",
+            "durationMs": 400,
+            "delayMs": 1050
+          }
+        ]
+      }
+    },
+    {
+      "id": "s07",
+      "mode": "native",
+      "lockedByHuman": false,
+      "archetype": "comparison",
+      "slots": {
+        "heading": "Vendor & Control Comparison",
+        "columns": [
+          "Uncontrolled SaaS",
+          "Meridian AI Gateway"
+        ],
+        "rows": [
+          {
+            "label": "Data Residency",
+            "values": [
+              "US Multi-Tenant",
+              "EU/US Dedicated VPC"
+            ]
+          },
+          {
+            "label": "PII Redaction",
+            "values": [
+              "Manual / None",
+              "Inline < 15 ms"
+            ]
+          },
+          {
+            "label": "Cost Attribution",
+            "values": [
+              "Monthly Invoice",
+              "Real-Time Per-Team"
+            ]
+          },
+          {
+            "label": "Model Lock-In",
+            "values": [
+              "Single Vendor",
+              "Multi-Provider Failover"
+            ]
+          }
+        ]
+      },
+      "motion": {
+        "transition": "push",
+        "steps": [
+          {
+            "target": "heading",
+            "preset": "fade",
+            "trigger": "with-previous",
+            "durationMs": 400
+          },
+          {
+            "target": "table",
+            "preset": "wipe",
+            "trigger": "after-previous",
+            "direction": "from-top",
+            "durationMs": 600
+          }
+        ]
+      }
+    },
+    {
+      "id": "s08",
+      "mode": "native",
+      "lockedByHuman": false,
+      "archetype": "timeline",
+      "slots": {
+        "heading": "2026 Rollout Timeline",
+        "milestones": [
+          {
+            "date": "Feb 2026",
+            "title": "Gateway Shadow Mode",
+            "description": "Observe 100% of egress LLM traffic"
+          },
+          {
+            "date": "Apr 2026",
+            "title": "PII Redaction Enforced",
+            "description": "Block raw PAN/SSN payloads at proxy"
+          },
+          {
+            "date": "Jul 2026",
+            "title": "FinOps Auto-Routing",
+            "description": "Tiered compact model routing live"
+          },
+          {
+            "date": "Oct 2026",
+            "title": "Full Regulatory Audit",
+            "description": "SOC2 Type II & DORA attestation"
+          }
+        ]
+      },
+      "motion": {
+        "transition": "cover",
+        "steps": [
+          {
+            "target": "heading",
+            "preset": "fade",
+            "trigger": "with-previous",
+            "durationMs": 400
+          },
+          {
+            "target": "milestones",
+            "preset": "float_in",
+            "trigger": "stagger",
+            "direction": "from-bottom",
+            "durationMs": 450,
+            "delayMs": 200
+          }
+        ]
+      }
+    },
+    {
+      "id": "s09",
+      "mode": "native",
+      "lockedByHuman": false,
+      "archetype": "two-column",
+      "slots": {
+        "heading": "Governance & Developer Experience",
+        "left": {
+          "title": "Security Guardrails",
+          "bullets": [
+            "Automated prompt-injection scoring",
+            "Immutable WORM audit logs",
+            "Strict allowlist for external MCP tools",
+            "Instant kill-switch per API key"
+          ]
+        },
+        "right": {
+          "title": "Developer Productivity",
+          "bullets": [
+            "Drop-in OpenAI-compatible base URL",
+            "Sub-25 ms P95 proxy latency",
+            "Self-serve sandbox quota dashboard",
+            "Zero ticket wait for approved models"
+          ]
+        }
+      },
+      "motion": {
+        "transition": "fade",
+        "steps": [
+          {
+            "target": "heading",
+            "preset": "fade",
+            "trigger": "with-previous",
+            "durationMs": 400
+          },
+          {
+            "target": "left",
+            "preset": "fade",
+            "trigger": "after-previous",
+            "direction": "from-left",
+            "durationMs": 450
+          },
+          {
+            "target": "right",
+            "preset": "fade",
+            "trigger": "after-previous",
+            "direction": "from-right",
+            "durationMs": 450
+          }
+        ]
+      }
+    },
+    {
+      "id": "s10",
+      "mode": "native",
+      "lockedByHuman": false,
+      "archetype": "title",
+      "slots": {
+        "title": "Approve Phase 1 Gateway Rollout",
+        "subtitle": "$620k capex request · Projected $1.92M annual FinOps savings",
+        "footer": "Contact: ai-platform@meridianbank.example · Board Packet v1.0"
+      },
+      "motion": {
+        "transition": "fade",
+        "steps": [
+          {
+            "target": "title",
+            "preset": "fade",
+            "trigger": "after-previous",
+            "direction": "from-bottom",
+            "durationMs": 600
+          },
+          {
+            "target": "subtitle",
+            "preset": "fade",
+            "trigger": "after-previous",
+            "durationMs": 400
+          },
+          {
+            "target": "footer",
+            "preset": "fade",
+            "trigger": "after-previous",
+            "durationMs": 400
+          }
+        ]
+      }
+    }
+  ]
+}

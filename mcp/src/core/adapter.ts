@@ -11,6 +11,7 @@ import {
   type CompiledSlide,
 } from "./archetypes.js";
 import { lintDeck, type LintResult } from "./linter.js";
+import { resolveMorphNameMap, resolveSlideMotionDefaults } from "./motion/index.js";
 import { applySlideMotion, encodeNonAsciiXml, validateSlideXml } from "./ooxml-motion.js";
 import type { DeckDocument, NativeSlide } from "./schema.js";
 import { spliceDeck } from "./splicer.js";
@@ -66,7 +67,13 @@ function renderCompiledElement(
   el: CompiledElement,
 ): void {
   if (el.kind === "rect") {
-    const shapeType = el.radiusIn ? pptx.ShapeType.roundRect : pptx.ShapeType.rect;
+    const shapesMap = pptx.ShapeType as Record<string, string>;
+    const shapeType =
+      el.shapePreset && shapesMap[el.shapePreset]
+        ? shapesMap[el.shapePreset]
+        : el.radiusIn
+          ? pptx.ShapeType.roundRect
+          : pptx.ShapeType.rect;
     slide.addShape(shapeType, {
       objectName: el.name,
       x: el.x,
@@ -79,6 +86,11 @@ function renderCompiledElement(
         : { type: "none" },
       rectRadius: el.radiusIn ?? 0,
     });
+    return;
+  }
+
+  if (el.kind === "svg" || el.kind === "connector") {
+    // Injected directly as native <a:custGeom> vectors and glued <p:cxnSp> connectors in applySlideMotion()
     return;
   }
 
@@ -193,8 +205,17 @@ function createPptxInstance(title: string): PptxInstance {
 function postProcessSlideXml(
   rawXml: string,
   slide: NativeSlide,
+  compiled: CompiledSlide,
+  deck: DeckDocument,
 ): { xml: string; matchedSteps: number; matchedShapes: number } {
-  const updated = applySlideMotion(rawXml, slide.id, slide.motion);
+  const morphNameMap = resolveMorphNameMap(slide, compiled.elements, deck);
+  const motionDefaults = resolveSlideMotionDefaults(slide, deck);
+  const updated = applySlideMotion(rawXml, slide.id, slide.motion, {
+    compiledElements: compiled.elements,
+    morphNameMap,
+    decel: motionDefaults.decel,
+    chartBuild: motionDefaults.chartBuild,
+  });
   const validation = validateSlideXml(updated.xml);
   if (!validation.ok) {
     throw new Error(
@@ -239,7 +260,7 @@ export class PureTsPptxAdapter implements DeckEngineAdapter {
         const files = unzipSync(rawBuf);
         const slideKey = "ppt/slides/slide1.xml";
         const xml = new TextDecoder("utf-8").decode(files[slideKey]);
-        const patched = postProcessSlideXml(xml, slide);
+        const patched = postProcessSlideXml(xml, slide, compiled, deck);
         files[slideKey] = new TextEncoder().encode(patched.xml);
         motionMatchedSteps += patched.matchedSteps;
         motionMatchedShapes += patched.matchedShapes;
@@ -279,8 +300,9 @@ export class PureTsPptxAdapter implements DeckEngineAdapter {
     nativeSlides.forEach((slide, idx) => {
       const slideKey = `ppt/slides/slide${idx + 1}.xml`;
       if (files[slideKey]) {
+        const compiled = lint.compiledSlides.get(slide.id) as CompiledSlide;
         const xml = new TextDecoder("utf-8").decode(files[slideKey]);
-        const patched = postProcessSlideXml(xml, slide);
+        const patched = postProcessSlideXml(xml, slide, compiled, deck);
         files[slideKey] = new TextEncoder().encode(patched.xml);
         motionMatchedSteps += patched.matchedSteps;
         motionMatchedShapes += patched.matchedShapes;
@@ -320,8 +342,10 @@ export function resolveDesktopEngineBinary(repoRoot = process.cwd()): string | u
  */
 export function resolveCliEngineBinary(repoRoot = process.cwd()): string | undefined {
   const candidates = [
+    path.resolve(repoRoot, "engine/forma-slides.exe"),
     path.resolve(repoRoot, "engine/forma-cli.exe"),
     path.resolve(repoRoot, "engine/deckcraft-cli.exe"),
+    path.resolve(repoRoot, "../engine/forma-slides.exe"),
     path.resolve(repoRoot, "../engine/forma-cli.exe"),
     path.resolve(repoRoot, "../engine/deckcraft-cli.exe"),
   ];

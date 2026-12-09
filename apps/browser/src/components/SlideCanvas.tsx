@@ -1,0 +1,450 @@
+import { useState } from "react";
+import type { CompiledElement, CompiledSlide, SlideModel } from "../types.js";
+
+const SCALE = 72; // 13.333 * 72 = 960, 7.5 * 72 = 540
+
+interface SlideCanvasProps {
+  compiled?: CompiledSlide;
+  sourceCompiled?: CompiledSlide;
+  slide?: SlideModel;
+  interactive?: boolean;
+  scrubberProgress?: number; // 0..1 (1 = fully revealed)
+  selectedElementName?: string | null;
+  onSelectElement?: (el: CompiledElement, clientRect: { x: number; y: number }) => void;
+  onRemaster?: () => void;
+}
+
+function lerp(a: number, b: number, t: number): number {
+  return a + (b - a) * t;
+}
+
+export function SlideCanvas({
+  compiled,
+  sourceCompiled,
+  slide,
+  interactive = false,
+  scrubberProgress = 1,
+  selectedElementName,
+  onSelectElement,
+  onRemaster,
+}: SlideCanvasProps) {
+  const [hoveredName, setHoveredName] = useState<string | null>(null);
+  const [hoverStage, setHoverStage] = useState(false);
+
+  if (!compiled) {
+    if (slide?.mode === "passthrough") {
+      return (
+        <div
+          style={{
+            width: "100%",
+            height: "100%",
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 10,
+            padding: 24,
+            background: "var(--card-bg)",
+            color: "var(--ink-primary)",
+            textAlign: "center",
+          }}
+        >
+          <span className="forma-pill" style={{ borderColor: "var(--lock-gold)", color: "var(--lock-gold)" }}>
+            Passthrough · {slide.id}
+          </span>
+          <div style={{ fontSize: 15, fontWeight: 600 }}>Original Corporate Slide Preserved 100%</div>
+          <div style={{ fontSize: 12, color: "var(--ink-secondary)" }}>
+            {slide.sourceSlidePath ?? "ppt/slides/slide.xml"}
+          </div>
+          {onRemaster && (
+            <button
+              className="forma-btn"
+              onClick={onRemaster}
+              style={{
+                marginTop: 6,
+                background: "var(--lock-gold)",
+                borderColor: "var(--lock-gold)",
+                color: "#111214",
+                fontWeight: 600,
+              }}
+            >
+              Remaster to Native Archetype
+            </button>
+          )}
+        </div>
+      );
+    }
+    return (
+      <div
+        style={{
+          width: "100%",
+          height: "100%",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          background: "var(--card-bg)",
+          color: "var(--ink-muted)",
+        }}
+      >
+        Select or create a slide
+      </div>
+    );
+  }
+
+  // Build morph source lookup if morphFrom is active & scrubbing
+  const sourceByMorphKey = new Map<string, CompiledElement>();
+  if (sourceCompiled && slide?.morphFrom && scrubberProgress < 1) {
+    for (const se of sourceCompiled.elements) {
+      if (se.morphKey) sourceByMorphKey.set(se.morphKey, se);
+    }
+  }
+
+  const totalNonChrome = Math.max(
+    1,
+    compiled.elements.filter((e) => e.targetGroup !== "chrome").length,
+  );
+  let revealCounter = 0;
+
+  return (
+    <svg
+      viewBox="0 0 960 540"
+      style={{
+        width: "100%",
+        height: "100%",
+        display: "block",
+        background: compiled.background,
+      }}
+      onMouseEnter={() => interactive && setHoverStage(true)}
+      onMouseLeave={() => {
+        setHoverStage(false);
+        setHoveredName(null);
+      }}
+    >
+      <defs>
+        <marker
+          id={`arrow-${compiled.slideId}`}
+          markerWidth="8"
+          markerHeight="8"
+          refX="6"
+          refY="4"
+          orient="auto"
+        >
+          <path d="M0,1 L7,4 L0,7 Z" fill={compiled.elements.find((e) => e.kind === "connector")?.stroke ?? "#111214"} />
+        </marker>
+      </defs>
+
+      {compiled.elements.map((el) => {
+        // Motion scrubber interpolation
+        let xIn = el.x;
+        let yIn = el.y;
+        let wIn = el.w;
+        let hIn = el.h;
+        let opacity = 1;
+        let translateY = 0;
+
+        if (scrubberProgress < 1) {
+          const morphSrc = el.morphKey ? sourceByMorphKey.get(el.morphKey) : undefined;
+          if (morphSrc) {
+            const mt = Math.min(1, scrubberProgress * 1.15);
+            const eased = 1 - Math.pow(1 - mt, 3);
+            xIn = lerp(morphSrc.x, el.x, eased);
+            yIn = lerp(morphSrc.y, el.y, eased);
+            wIn = lerp(morphSrc.w, el.w, eased);
+            hIn = lerp(morphSrc.h, el.h, eased);
+          } else if (el.targetGroup !== "chrome") {
+            const idx = revealCounter++;
+            const stepStart = (idx / totalNonChrome) * 0.65;
+            const localT = Math.max(0, Math.min(1, (scrubberProgress - stepStart) / 0.35));
+            const eased = 1 - Math.pow(1 - localT, 3);
+            opacity = eased;
+            translateY = (1 - eased) * 14;
+          }
+        }
+
+        const x = xIn * SCALE;
+        const y = yIn * SCALE + translateY;
+        const w = wIn * SCALE;
+        const h = hIn * SCALE;
+        const isSelected = interactive && selectedElementName === el.name;
+        const isHovered = interactive && hoveredName === el.name;
+
+        const handleClick = (evt: React.MouseEvent<SVGElement>) => {
+          if (!interactive || !onSelectElement) return;
+          evt.stopPropagation();
+          onSelectElement(el, { x: evt.clientX, y: evt.clientY });
+        };
+
+        let rendered: React.ReactNode = null;
+
+        if (el.kind === "rect") {
+          if (el.shapePreset === "chevron") {
+            const tip = Math.min(22, w * 0.16);
+            const pts = `${x},${y} ${x + w - tip},${y} ${x + w},${y + h / 2} ${x + w - tip},${y + h} ${x},${y + h} ${x + tip},${y + h / 2}`;
+            rendered = (
+              <polygon
+                points={pts}
+                fill={el.fill}
+                stroke={el.stroke ?? "none"}
+                strokeWidth={el.strokeWidthPt ?? 0}
+              />
+            );
+          } else {
+            rendered = (
+              <rect
+                x={x}
+                y={y}
+                width={w}
+                height={h}
+                rx={(el.radiusIn ?? 0) * SCALE}
+                fill={el.fill}
+                stroke={el.stroke ?? "none"}
+                strokeWidth={el.strokeWidthPt ?? 0}
+              />
+            );
+          }
+        } else if (el.kind === "svg") {
+          const vb = el.viewBox || 24;
+          const sx = w / vb;
+          const sy = h / vb;
+          rendered = (
+            <g transform={`translate(${x}, ${y}) scale(${sx}, ${sy})`}>
+              {(el.paths ?? []).map((d, pIdx) => (
+                <path
+                  key={pIdx}
+                  d={d}
+                  fill="none"
+                  stroke={el.color ?? "#111214"}
+                  strokeWidth={2}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              ))}
+            </g>
+          );
+        } else if (el.kind === "connector") {
+          const x1 = x;
+          const y1 = y + h / 2;
+          const x2 = x + w;
+          const y2 = y + h / 2;
+          const vertical = h > w * 1.4;
+          rendered = (
+            <line
+              x1={vertical ? x + w / 2 : x1}
+              y1={vertical ? y : y1}
+              x2={vertical ? x + w / 2 : x2}
+              y2={vertical ? y + h : y2}
+              stroke={el.stroke ?? "#111214"}
+              strokeWidth={(el.strokeWidthPt ?? 1.5) * 1.15}
+              markerEnd={el.arrowEnd !== false ? `url(#arrow-${compiled.slideId})` : undefined}
+            />
+          );
+        } else if (el.kind === "text") {
+          const pxFont = Math.round((el.fontSizePt ?? 16) * 1.25);
+          rendered = (
+            <foreignObject x={x} y={y} width={w} height={h}>
+              <div
+                style={{
+                  width: "100%",
+                  height: "100%",
+                  padding: "5px 7px",
+                  color: el.color,
+                  fontFamily: `"${el.fontFace ?? "Inter"}", var(--font-sans)`,
+                  fontSize: `${pxFont}px`,
+                  fontWeight: el.bold ? 700 : 400,
+                  fontStyle: el.italic ? "italic" : "normal",
+                  textAlign: el.align ?? "left",
+                  display: "flex",
+                  flexDirection: "column",
+                  justifyContent:
+                    el.valign === "middle"
+                      ? "center"
+                      : el.valign === "bottom"
+                        ? "flex-end"
+                        : "flex-start",
+                  lineHeight: el.lineSpacingMultiple ?? 1.18,
+                  overflow: "hidden",
+                }}
+              >
+                {(el.runs ?? []).map((r, i) => (
+                  <div
+                    key={i}
+                    style={{
+                      color: r.color ?? el.color,
+                      fontWeight: r.bold ? 700 : undefined,
+                      whiteSpace: "pre-wrap",
+                    }}
+                  >
+                    {r.bullet ? `• ${r.text}` : r.text}
+                  </div>
+                ))}
+              </div>
+            </foreignObject>
+          );
+        } else if (el.kind === "table") {
+          rendered = (
+            <foreignObject x={x} y={y} width={w} height={h}>
+              <table
+                style={{
+                  width: "100%",
+                  borderCollapse: "collapse",
+                  fontSize: `${Math.round((el.fontSizePt ?? 14) * 1.12)}px`,
+                  color: el.textColor,
+                  fontFamily: `"${el.fontFace ?? "Inter"}", var(--font-sans)`,
+                }}
+              >
+                <thead>
+                  <tr>
+                    {(el.headers ?? []).map((hdr, idx) => (
+                      <th
+                        key={idx}
+                        style={{
+                          background: el.headerBg,
+                          color: el.headerColor,
+                          padding: "7px 10px",
+                          textAlign: "left",
+                          border: `1px solid ${el.borderColor}`,
+                        }}
+                      >
+                        {hdr}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {(el.rows ?? []).map((row, rIdx) => (
+                    <tr key={rIdx}>
+                      {row.map((cell, cIdx) => (
+                        <td
+                          key={cIdx}
+                          style={{
+                            background: rIdx % 2 === 0 ? el.rowBg : el.altRowBg,
+                            padding: "7px 10px",
+                            border: `1px solid ${el.borderColor}`,
+                            fontWeight: cIdx === 0 ? 700 : 400,
+                          }}
+                        >
+                          {cell}
+                        </td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </foreignObject>
+          );
+        } else if (el.kind === "chart") {
+          const labels = el.labels ?? [];
+          const series = el.series ?? [];
+          const maxVal = Math.max(1, ...series.flatMap((s) => s.values));
+          const colors = el.colors ?? ["#E84D37", "#111214"];
+          const plotX = x + 32;
+          const plotW = Math.max(40, w - 56);
+          const plotH = Math.max(40, h - 82);
+          const baseY = y + h - 32;
+
+          rendered = (
+            <g>
+              <rect x={x} y={y} width={w} height={h} rx={8} fill={el.bgColor ?? "#FFFFFF"} />
+              <text x={x + 16} y={y + 26} fill={el.textColor} fontSize={14} fontWeight={700}>
+                {el.title ?? "Chart"}
+              </text>
+              {el.chartType === "line" && series[0] ? (
+                <g>
+                  {series.map((ser, sIdx) => {
+                    const pts = labels
+                      .map((_, idx) => {
+                        const px = plotX + (idx / Math.max(1, labels.length - 1)) * plotW;
+                        const val = ser.values[idx] ?? 0;
+                        const py = baseY - (val / maxVal) * plotH;
+                        return `${px},${py}`;
+                      })
+                      .join(" ");
+                    return (
+                      <g key={ser.name}>
+                        <polyline
+                          fill="none"
+                          stroke={colors[sIdx % colors.length]}
+                          strokeWidth={3}
+                          points={pts}
+                        />
+                        {labels.map((lbl, idx) => {
+                          const px = plotX + (idx / Math.max(1, labels.length - 1)) * plotW;
+                          const val = ser.values[idx] ?? 0;
+                          const py = baseY - (val / maxVal) * plotH;
+                          return (
+                            <g key={lbl}>
+                              <circle cx={px} cy={py} r={4} fill={colors[sIdx % colors.length]} />
+                              {sIdx === 0 && (
+                                <text x={px} y={y + h - 12} fill={el.textColor} fontSize={11} textAnchor="middle">
+                                  {lbl}
+                                </text>
+                              )}
+                            </g>
+                          );
+                        })}
+                      </g>
+                    );
+                  })}
+                </g>
+              ) : (
+                labels.map((lbl, idx) => {
+                  const val = series[0]?.values[idx] ?? 0;
+                  const slotW = plotW / Math.max(1, labels.length);
+                  const barW = Math.max(14, slotW - 14);
+                  const barH = (plotH * val) / maxVal;
+                  const bx = plotX + idx * slotW + 7;
+                  const by = baseY - barH;
+                  return (
+                    <g key={lbl}>
+                      <rect
+                        x={bx}
+                        y={by}
+                        width={barW}
+                        height={barH}
+                        fill={colors[idx % Math.min(2, colors.length)]}
+                        rx={4}
+                      />
+                      <text x={bx + barW / 2} y={y + h - 12} fill={el.textColor} fontSize={11} textAnchor="middle">
+                        {lbl}
+                      </text>
+                    </g>
+                  );
+                })
+              )}
+            </g>
+          );
+        }
+
+        const showHoverGuide =
+          interactive &&
+          el.targetGroup !== "chrome" &&
+          (isSelected || isHovered || (hoverStage && el.kind === "rect" && el.name.includes("bento_card")));
+
+        return (
+          <g
+            key={el.name}
+            style={{ opacity, cursor: interactive ? "pointer" : "default" }}
+            onMouseEnter={() => interactive && setHoveredName(el.name)}
+            onClick={handleClick}
+          >
+            {rendered}
+            {showHoverGuide && (
+              <rect
+                x={x}
+                y={y}
+                width={w}
+                height={h}
+                rx={4}
+                fill="none"
+                stroke="#E84D37"
+                strokeWidth={isSelected ? 2 : 1}
+                strokeDasharray={isSelected ? undefined : "4 3"}
+                pointerEvents="none"
+              />
+            )}
+          </g>
+        );
+      })}
+    </svg>
+  );
+}

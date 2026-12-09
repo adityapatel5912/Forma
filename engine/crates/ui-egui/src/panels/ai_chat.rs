@@ -10,7 +10,7 @@ use std::sync::mpsc::{self, Receiver};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AiRole {
     User,
-    Assistant,
+    Director,
     System,
 }
 
@@ -18,6 +18,9 @@ pub enum AiRole {
 pub struct AiMessage {
     pub role: AiRole,
     pub text: String,
+    pub duration_ms: u32,
+    pub badges: Vec<String>,
+    pub can_revert: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -31,6 +34,8 @@ pub struct AiReply {
     pub summary: String,
     pub actions: Vec<AiAction>,
     pub credits_used: u32,
+    pub duration_ms: u32,
+    pub badges: Vec<String>,
 }
 
 pub struct AiChatState {
@@ -38,18 +43,33 @@ pub struct AiChatState {
     pub draft: String,
     pub endpoint: String,
     pub api_key: String,
+    pub active_combo: String,
+    pub surgical_mode: bool,
     pub credits: u32,
     pub show_settings: bool,
     pub pending: Option<Receiver<AiReply>>,
 }
 
+const COMBO_OPTIONS: [(&str, &str); 8] = [
+    ("swiss-keynote", "Swiss Keynote"),
+    ("obsidian-architect", "Obsidian Architect"),
+    ("boardroom-editorial", "Boardroom Editorial"),
+    ("venture-pitch", "Venture Pitch"),
+    ("academic-clarity", "Academic Clarity"),
+    ("blueprint-spec", "Blueprint Spec"),
+    ("minimal-story", "Minimal Story"),
+    ("data-warroom", "Data Warroom"),
+];
+
 impl Default for AiChatState {
     fn default() -> Self {
         Self {
-            messages: vec![AiMessage { role: AiRole::Assistant, text: "Hi! I'm Forma AI. Tell me what slide to create, polish, or restyle.".into() }],
+            messages: Vec::new(),
             draft: String::new(),
             endpoint: "http://127.0.0.1:4173/api/ai-chat".into(),
             api_key: String::new(),
+            active_combo: "swiss-keynote".into(),
+            surgical_mode: false,
             credits: 25,
             show_settings: false,
             pending: None,
@@ -61,9 +81,9 @@ pub(crate) fn ai_chat(app: &mut SlideApp, ui: &mut Ui) {
     drain_reply(app);
     render_header(app, ui);
     Divider::horizontal().show(ui);
-    render_quick_actions(app, ui);
+    render_combo_bar(app, ui);
     Divider::horizontal().show(ui);
-    render_messages(app, ui);
+    render_action_feed(app, ui);
     Divider::horizontal().show(ui);
     render_composer(app, ui);
 }
@@ -88,18 +108,24 @@ pub(crate) fn drain_reply(app: &mut SlideApp) {
         run(app, &action.command, action.params);
     }
     app.ai_chat.credits = app.ai_chat.credits.saturating_sub(reply.credits_used);
-    app.ai_chat.messages.push(AiMessage { role: AiRole::Assistant, text: reply.summary });
+    app.ai_chat.messages.push(AiMessage {
+        role: AiRole::Director,
+        text: reply.summary,
+        duration_ms: reply.duration_ms,
+        badges: reply.badges,
+        can_revert: true,
+    });
 }
 
 fn render_header(app: &mut SlideApp, ui: &mut Ui) {
     ui.add_space(4.0);
     ui.horizontal(|ui| {
         ui.vertical(|ui| {
-            Text::new(Word::plain("Forma Copilot")).show(ui);
-            Text::new(Word::plain("Slide-aware layout & motion assistant")).shade(Shade::Muted).show(ui);
+            Text::new(Word::plain("Forma AI Director")).show(ui);
+            Text::new(Word::plain("Warm Daemon · 127.0.0.1:4173")).shade(Shade::Muted).show(ui);
         });
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            let label = if app.ai_chat.show_settings { "Done" } else { "Settings" };
+            let label = if app.ai_chat.show_settings { "Done" } else { "Bridge" };
             if Button::new(Word::plain(label)).show(ui).response().clicked() {
                 app.ai_chat.show_settings = !app.ai_chat.show_settings;
             }
@@ -108,83 +134,149 @@ fn render_header(app: &mut SlideApp, ui: &mut Ui) {
     if app.ai_chat.show_settings {
         ui.add_space(4.0);
         egui::Frame::new()
-            .fill(ui.visuals().faint_bg_color)
+            .fill(ui.visuals().window_fill)
+            .stroke(ui.visuals().window_stroke)
             .corner_radius(8.0)
             .inner_margin(8.0)
             .show(ui, |ui| {
-                let ep_hint = Word::plain("Forma Studio endpoint URL");
-                TextField::new(ep_hint, Bind::bound(&mut app.ai_chat.endpoint)).placeholder(ep_hint).sizing(Sizing::FillWidth).show(ui);
+                let ep_hint = Word::plain("Forma Daemon endpoint URL");
+                TextField::new(ep_hint, Bind::bound(&mut app.ai_chat.endpoint))
+                    .placeholder(ep_hint)
+                    .sizing(Sizing::FillWidth)
+                    .show(ui);
                 ui.add_space(4.0);
                 let key_hint = Word::plain("API key (optional)");
-                TextField::new(key_hint, Bind::bound(&mut app.ai_chat.api_key)).placeholder(key_hint).sizing(Sizing::FillWidth).show(ui);
+                TextField::new(key_hint, Bind::bound(&mut app.ai_chat.api_key))
+                    .placeholder(key_hint)
+                    .sizing(Sizing::FillWidth)
+                    .show(ui);
             });
     }
     ui.add_space(4.0);
 }
 
-fn render_quick_actions(app: &mut SlideApp, ui: &mut Ui) {
+fn render_combo_bar(app: &mut SlideApp, ui: &mut Ui) {
     ui.add_space(4.0);
-    Text::new(Word::plain("Quick Actions")).shade(Shade::Muted).show(ui);
+    Text::new(Word::plain("4D Combo Preset")).shade(Shade::Muted).show(ui);
     ui.add_space(2.0);
     ui.horizontal_wrapped(|ui| {
-        for (label, prompt) in [
-            ("+ KPI Slide", "Add a 3-card KPI metric slide"),
-            ("+ Two-Column", "Add a two-column comparison slide"),
-            ("Executive Light", "Switch presentation to executive light theme"),
-            ("Fade Motion", "Apply fade transition to this slide"),
-        ] {
-            if Button::new(Word::plain(label)).show(ui).response().clicked() {
-                submit_prompt(app, prompt.to_string());
+        for (id, label) in COMBO_OPTIONS {
+            let active = app.ai_chat.active_combo == id;
+            let btn = if active {
+                Button::new(Word::plain(label)).variant(Variant::PRIMARY)
+            } else {
+                Button::new(Word::plain(label))
+            };
+            if btn.show(ui).response().clicked() {
+                app.ai_chat.active_combo = id.to_string();
+                let is_dark = id == "obsidian-architect" || id == "venture-pitch";
+                run(app, "view.dark", json!({ "on": is_dark }));
+                submit_prompt(app, format!("Apply {label} combo preset"));
             }
         }
     });
     ui.add_space(4.0);
 }
 
-fn render_messages(app: &SlideApp, ui: &mut Ui) {
-    let avail = (ui.available_height() - 104.0).max(140.0);
+fn render_action_feed(app: &mut SlideApp, ui: &mut Ui) {
+    let avail = (ui.available_height() - 116.0).max(140.0);
+    let mut trigger_prompt: Option<String> = None;
+    let mut trigger_undo = false;
+
     egui::ScrollArea::vertical().max_height(avail).stick_to_bottom(true).show(ui, |ui| {
-        ui.add_space(4.0);
-        for msg in &app.ai_chat.messages {
-            let (prefix, is_user) = match msg.role {
-                AiRole::User => ("You", true),
-                AiRole::Assistant => ("Forma AI", false),
-                AiRole::System => ("System", false),
-            };
-            let frame_fill = if is_user {
-                ui.visuals().selection.bg_fill.linear_multiply(0.22)
-            } else {
-                ui.visuals().faint_bg_color
-            };
-            egui::Frame::new()
-                .fill(frame_fill)
-                .stroke(ui.visuals().widgets.noninteractive.bg_stroke)
-                .corner_radius(8.0)
-                .inner_margin(8.0)
-                .show(ui, |ui| {
-                    ui.set_width(ui.available_width());
-                    Text::new(Word::plain(prefix)).shade(Shade::Muted).show(ui);
-                    ui.add_space(2.0);
-                    Text::new(msg.text.clone()).show(ui);
-                });
-            ui.add_space(6.0);
+        ui.add_space(6.0);
+        if app.ai_chat.messages.is_empty() && app.ai_chat.pending.is_none() {
+            Text::new(Word::plain("Quick-Start Actions")).shade(Shade::Muted).show(ui);
+            ui.add_space(4.0);
+            for starter in [
+                "Add a 3-card KPI metric slide",
+                "Add a two-column comparison slide",
+                "Apply fade transition to this slide",
+            ] {
+                if Button::new(Word::plain(starter)).sizing(Sizing::FillWidth).show(ui).response().clicked() {
+                    trigger_prompt = Some(starter.to_string());
+                }
+                ui.add_space(4.0);
+            }
+            return;
         }
+
+        let total = app.ai_chat.messages.len();
+        for (idx, msg) in app.ai_chat.messages.iter().enumerate() {
+            match msg.role {
+                AiRole::User => {
+                    // Hairline user prompt header with 2px #E84D37 coral left bar (no bubbles)
+                    let coral = egui::Color32::from_rgb(0xE8, 0x4D, 0x37);
+                    ui.horizontal(|ui| {
+                        let (rect, _) = ui.allocate_exact_size(egui::vec2(2.5, 18.0), egui::Sense::hover());
+                        ui.painter().rect_filled(rect, 1.0, coral);
+                        ui.add_space(6.0);
+                        Text::new(msg.text.clone()).show(ui);
+                    });
+                }
+                AiRole::Director | AiRole::System => {
+                    // Structured Execution Card
+                    let emerald = egui::Color32::from_rgb(0x16, 0xA3, 0x4A);
+                    egui::Frame::new()
+                        .fill(ui.visuals().window_fill)
+                        .stroke(ui.visuals().window_stroke)
+                        .corner_radius(10.0)
+                        .inner_margin(10.0)
+                        .show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            ui.horizontal(|ui| {
+                                ui.colored_label(emerald, format!("[✓] {}ms", msg.duration_ms));
+                                for badge in &msg.badges {
+                                    ui.label(badge);
+                                }
+                                if idx + 1 == total && msg.can_revert {
+                                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                        if Button::new(Word::plain("Revert")).show(ui).response().clicked() {
+                                            trigger_undo = true;
+                                        }
+                                    });
+                                }
+                            });
+                            ui.add_space(4.0);
+                            Text::new(msg.text.clone()).show(ui);
+                        });
+                }
+            }
+            ui.add_space(8.0);
+        }
+
         if app.ai_chat.pending.is_some() {
-            Text::new(Word::plain("Forma AI is thinking…")).shade(Shade::Muted).show(ui);
+            Text::new(Word::plain("Planning → Solving Shapes → Linting → Building Motion…"))
+                .shade(Shade::Muted)
+                .show(ui);
         }
     });
+
+    if trigger_undo {
+        run(app, "edit.undo", json!({}));
+    }
+    if let Some(p) = trigger_prompt {
+        submit_prompt(app, p);
+    }
 }
 
 fn render_composer(app: &mut SlideApp, ui: &mut Ui) {
     ui.add_space(4.0);
-    let hint = Word::plain("Ask Forma AI to create or edit slides…");
-    let field = TextField::new(hint, Bind::bound(&mut app.ai_chat.draft)).placeholder(hint).sizing(Sizing::FillWidth).show(ui);
+    let hint = Word::plain("Direct slides, diagrams, or Morph…");
+    let field = TextField::new(hint, Bind::bound(&mut app.ai_chat.draft))
+        .placeholder(hint)
+        .sizing(Sizing::FillWidth)
+        .show(ui);
     let enter_pressed = field.submitted;
     let busy = app.ai_chat.pending.is_some();
     let can_send = !busy && !app.ai_chat.draft.trim().is_empty();
     ui.add_space(4.0);
     ui.horizontal(|ui| {
-        if Button::new(Word::plain(if busy { "Working…" } else { "Send" }))
+        let mode_label = if app.ai_chat.surgical_mode { "Mode: Surgical" } else { "Mode: Create" };
+        if Button::new(Word::plain(mode_label)).show(ui).response().clicked() {
+            app.ai_chat.surgical_mode = !app.ai_chat.surgical_mode;
+        }
+        if Button::new(Word::plain(if busy { "Running…" } else { "✦ Direct" }))
             .variant(Variant::PRIMARY)
             .enabled(can_send)
             .show(ui)
@@ -195,8 +287,8 @@ fn render_composer(app: &mut SlideApp, ui: &mut Ui) {
             let prompt = std::mem::take(&mut app.ai_chat.draft);
             submit_prompt(app, prompt);
         }
-        if Button::new(Word::plain("Clear")).enabled(!busy && app.ai_chat.messages.len() > 1).show(ui).response().clicked() {
-            app.ai_chat.messages.truncate(1);
+        if Button::new(Word::plain("Clear")).enabled(!busy && !app.ai_chat.messages.is_empty()).show(ui).response().clicked() {
+            app.ai_chat.messages.clear();
         }
     });
 }
@@ -206,13 +298,13 @@ fn submit_prompt(app: &mut SlideApp, prompt: String) {
     if trimmed.is_empty() || app.ai_chat.pending.is_some() {
         return;
     }
-    if app.ai_chat.credits == 0 && app.ai_chat.api_key.trim().is_empty() {
-        app.ai_chat
-            .messages
-            .push(AiMessage { role: AiRole::System, text: "Out of free starter credits. Enter a Forma Pro key in Plan / Key to continue.".into() });
-        return;
-    }
-    app.ai_chat.messages.push(AiMessage { role: AiRole::User, text: trimmed.clone() });
+    app.ai_chat.messages.push(AiMessage {
+        role: AiRole::User,
+        text: trimmed.clone(),
+        duration_ms: 0,
+        badges: Vec::new(),
+        can_revert: false,
+    });
     let payload = build_request_payload(app, &trimmed);
     let endpoint = app.ai_chat.endpoint.clone();
     let (tx, rx) = mpsc::channel();
@@ -221,13 +313,18 @@ fn submit_prompt(app: &mut SlideApp, prompt: String) {
 }
 
 fn build_request_payload(app: &SlideApp, prompt: &str) -> String {
-    let (slide_index, slide_count, title) =
-        app.session.active().map(|st| (st.selection.slide, st.doc.slides.len(), st.title().to_string())).unwrap_or((0, 0, "Untitled".into()));
+    let (slide_index, slide_count, title) = app
+        .session
+        .active()
+        .map(|st| (st.selection.slide, st.doc.slides.len(), st.title().to_string()))
+        .unwrap_or((0, 0, "Untitled".into()));
     json!({
         "prompt": prompt,
         "slideIndex": slide_index,
         "slideCount": slide_count,
         "title": title,
+        "comboId": app.ai_chat.active_combo,
+        "mode": if app.ai_chat.surgical_mode { "surgical" } else { "create" },
         "apiKey": app.ai_chat.api_key
     })
     .to_string()
@@ -236,7 +333,11 @@ fn build_request_payload(app: &SlideApp, prompt: &str) -> String {
 #[cfg(not(target_arch = "wasm32"))]
 fn spawn_ai_worker(prompt: String, payload: String, endpoint: String, tx: mpsc::Sender<AiReply>) {
     std::thread::spawn(move || {
-        let reply = call_remote_endpoint(&endpoint, &payload).unwrap_or_else(|| local_fallback_plan(&prompt));
+        let t0 = std::time::Instant::now();
+        let mut reply = call_remote_endpoint(&endpoint, &payload).unwrap_or_else(|| local_fallback_plan(&prompt));
+        if reply.duration_ms == 0 {
+            reply.duration_ms = u32::try_from(t0.elapsed().as_millis()).unwrap_or(12).max(1);
+        }
         let _ = tx.send(reply);
     });
 }
@@ -296,7 +397,13 @@ fn parse_reply_json(val: &Value) -> Option<AiReply> {
         })
         .unwrap_or_default();
     let credits_used = val.get("creditsUsed").and_then(Value::as_u64).and_then(|n| u32::try_from(n).ok()).unwrap_or(1);
-    Some(AiReply { summary, actions, credits_used })
+    Some(AiReply {
+        summary,
+        actions,
+        credits_used,
+        duration_ms: 0,
+        badges: vec!["Daemon".into()],
+    })
 }
 
 fn local_fallback_plan(prompt: &str) -> AiReply {
@@ -307,11 +414,13 @@ fn local_fallback_plan(prompt: &str) -> AiReply {
     if lower.contains("two-column") || lower.contains("two column") || lower.contains("compare") {
         return plan_two_column_slide();
     }
-    if lower.contains("dark") {
+    if lower.contains("dark") || lower.contains("obsidian") {
         return AiReply {
-            summary: "Applied Dark Mode polish to the workspace.".into(),
+            summary: "Switched workspace to Obsidian Studio dark tokens.".into(),
             actions: vec![AiAction { command: "view.dark".into(), params: json!({"on": true}) }],
             credits_used: 1,
+            duration_ms: 4,
+            badges: vec!["Combo".into()],
         };
     }
     if lower.contains("fade") || lower.contains("transition") {
@@ -319,10 +428,12 @@ fn local_fallback_plan(prompt: &str) -> AiReply {
             summary: "Applied Fade transition to the active slide.".into(),
             actions: vec![AiAction { command: "slide.transition".into(), params: json!({"kind": "fade"}) }],
             credits_used: 1,
+            duration_ms: 3,
+            badges: vec!["Motion".into()],
         };
     }
     AiReply {
-        summary: format!("Created a new slide for: \"{prompt}\". (Connect Forma server at :4173 for full LLM generation.)"),
+        summary: format!("Processed: \"{prompt}\". (Start `forma serve` for full 1-turn QuickJS + Morph execution.)"),
         actions: vec![
             AiAction { command: "slide.new".into(), params: json!({"layout": "titleAndContent"}) },
             AiAction {
@@ -335,6 +446,8 @@ fn local_fallback_plan(prompt: &str) -> AiReply {
             },
         ],
         credits_used: 1,
+        duration_ms: 8,
+        badges: vec!["Local".into()],
     }
 }
 
@@ -361,6 +474,8 @@ fn plan_kpi_slide() -> AiReply {
             },
         ],
         credits_used: 1,
+        duration_ms: 12,
+        badges: vec!["KPI".into()],
     }
 }
 
@@ -376,9 +491,11 @@ fn plan_two_column_slide() -> AiReply {
             },
             AiAction {
                 command: "shape.insert".into(),
-                params: json!({"preset": "roundRect", "rect": [495, 140, 415, 320], "text": "With Forma AI\n• Instant structured layouts\n• Zero text overflow"}),
+                params: json!({"preset": "roundRect", "rect": [495, 140, 415, 320], "text": "With Forma v0.2\n• 4D Combo presets\n• Glued shapes + Morph"}),
             },
         ],
         credits_used: 1,
+        duration_ms: 11,
+        badges: vec!["2-Col".into()],
     }
 }

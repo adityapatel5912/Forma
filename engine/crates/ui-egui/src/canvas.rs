@@ -84,6 +84,28 @@ pub(crate) fn show(app: &mut SlideApp, ui: &mut Ui) {
         let mut view = space.target();
         let pages = if empty { Vec::new() } else { vec![PageFrame::new(document)] };
         Pasteboard::new(Word::plain("Slide pasteboard"), &pages).border(PageBorder::Line).show_at(ui, body.rect);
+        // Forma v0.2 16px editorial dot-grid stage backdrop
+        {
+            let dark_mode = ui.visuals().dark_mode;
+            let dot_color = if dark_mode {
+                egui::Color32::from_rgb(0x1F, 0x1F, 0x23)
+            } else {
+                egui::Color32::from_rgb(0xE2, 0xDF, 0xD7)
+            };
+            let painter = ui.painter_at(body.rect);
+            let step = 16.0_f32;
+            let x0 = (body.rect.left() / step).ceil() * step;
+            let y0 = (body.rect.top() / step).ceil() * step;
+            let mut y = y0;
+            while y < body.rect.bottom() {
+                let mut x = x0;
+                while x < body.rect.right() {
+                    painter.circle_filled(egui::pos2(x, y), 1.0, dot_color);
+                    x += step;
+                }
+                y += step;
+            }
+        }
         if empty {
             let mut prompt = Text::new(Word::plain("Click to add first slide")).role(TypeRole::Heading).shade(Shade::Muted);
             let extent = prompt.measure_in(ui, Proposal::Width(body.rect.width()));

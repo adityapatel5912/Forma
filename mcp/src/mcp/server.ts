@@ -5,62 +5,61 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
 import { PureTsPptxAdapter } from "../core/adapter.js";
+import { warmUpFormaRuntime } from "../core/daemon.js";
 import { loadCachedSourcesSync } from "../core/ingest.js";
 import { createDefaultDeck, DeckDocumentSchema } from "../core/schema.js";
 import { executeFormaScript } from "../sandbox/executor.js";
 
 const FORMA_SDK_CONTRACT = `
-1-SHOT WORKFLOW: Call execute() directly on turn 1 with projectDir + exportPptx: true. It auto-creates deck.forma.json, lints font-metric fit + WCAG contrast + ECMA-376 OOXML, and exports deck.pptx in ONE call (no init/schema/build CLI needed).
-Top-level \`return\` populates \`returnValue\`; \`console.log()\` populates \`logs\`.
-RULE: Synchronous erasable TypeScript only — no enum, namespace, parameter properties, or import/export.
-
-QUICK EXAMPLE:
-forma.setThemePreset("consulting-navy");
-const s1 = forma.addSlide({ archetype: "title", slots: { title: "Title", subtitle: "Sub" }, motion: { transition: "fade", steps: [{ target: "all", preset: "fade", trigger: "stagger" }] } });
-forma.lockSlide(s1);
-return { count: forma.getOutline().length };
-
-type ArchetypeSlotsMap = {
-  "title": { title: string; subtitle?: string; footer?: string }; // targets: title | subtitle | footer | chrome
-  "agenda": { heading: string; items: Array<{ number?: string; title: string; description?: string }> /* 2-6 */ }; // targets: heading | items | chrome
-  "two-column": { heading: string; left: { title?: string; body?: string; bullets?: string[] }; right: { title?: string; body?: string; bullets?: string[] } }; // each col needs body OR >=1 bullet; targets: heading | left | right | chrome
-  "metric-cards": { heading: string; cards: Array<{ label: string; value: string; delta?: string }> /* 2-4 */ }; // targets: heading | cards | chrome
-  "comparison": { heading: string; columns: string[] /* 2-5 */; rows: Array<{ label: string; values: string[] /* >=2 */ }> /* 1-8 */ }; // targets: heading | table | chrome
-  "timeline": { heading: string; milestones: Array<{ date: string; title: string; description?: string }> /* 3-5 */ }; // targets: heading | milestones | chrome
-  "chart-takeaway": { heading: string; chart: { type: "bar" | "line"; title?: string; labels: string[] /* >=2 */; series: Array<{ name: string; values: number[] }> /* 1-4 */ }; takeaways: string[] /* 1-5 */ }; // targets: heading | chart | takeaways | chrome
-  "quote": { quote: string; attribution: string; role?: string }; // targets: quote | attribution | chrome
-};
-
-type SlideMotion = {
-  transition?: "none" | "fade" | "wipe" | "push" | "split" | "cover" | "uncover" | "zoom";
-  steps: Array<{
-    target: string; // MUST match a valid target above for that archetype or "all" (lint errors if 0 shapes match)
-    preset: "appear" | "fade" | "wipe" | "fly_in" | "zoom" | "split" | "float_in" | "wheel" | "bounce" | "stagger_bullets";
-    trigger?: "on-click" | "with-previous" | "after-previous" | "stagger";
-    direction?: "from-bottom" | "from-left" | "from-right" | "from-top";
-    durationMs?: number;
-    delayMs?: number;
-  }>;
-};
-
+// Sync erasable TS only (no enum/namespace/import/export). Call ONCE on Turn 1 with projectDir+exportPptx:true.
 declare const forma: {
-  getOutline(): Array<{ id: string; mode: "passthrough" | "native"; lockedByHuman: boolean; archetype?: string; heading?: string }>;
-  getTheme(): { fontFamily: "Carlito" | "Arimo"; colors: { background: string; surface: string; primary: string; accent: string; textPrimary: string; textMuted: string }; typeScalePt: { display: number; heading: number; body: number; bodyMin: number; caption: number } };
-  setTheme(patch: Partial<ReturnType<typeof forma.getTheme>>): void;
-  setThemePreset(preset: "executive-light" | "consulting-navy" | "editorial-warm" | "slate-minimal" | "forest-sage"): ReturnType<typeof forma.getTheme>;
-  addSlide<A extends keyof ArchetypeSlotsMap>(input: { id?: string; afterSlideId?: string; archetype: A; slots: ArchetypeSlotsMap[A]; motion?: SlideMotion; dryRun?: boolean }): string;
-  updateSlide(slideId: string, patch: { slots?: Record<string, unknown>; motion?: SlideMotion }): void;
-  remasterSlide<A extends keyof ArchetypeSlotsMap>(passthroughSlideId: string, targetArchetype: A, slots: ArchetypeSlotsMap[A], motion?: SlideMotion): void;
-  reorderSlides(orderedIds: string[]): void;
+  createDeck(spec: {
+    title: string;
+    combo?: "swiss-keynote"|"obsidian-architect"|"boardroom-editorial"|"venture-pitch"|"academic-clarity"|"blueprint-spec"|"minimal-story"|"data-warroom";
+    themeOverrides?: Record<string, unknown>;
+    slides: Array<{ id?: string; archetype: "title"|"agenda"|"two-column"|"metric-cards"|"comparison"|"timeline"|"chart-takeaway"|"quote"|"bento"|"diagram"; slots: Record<string, unknown>; motion?: { transition?: string; steps: Array<{ target: string; preset: string; trigger?: string }> }; morphFrom?: string }>;
+  }): { ok: boolean; combo: string; slideCount: number; autoHeals: number; warnings: unknown[]; slideIds: string[]; durationMs: number };
+  applyCombo(comboId: string): { ok: boolean; combo: string; slideCount: number };
+  getOutline(): Array<{ id: string; mode: "passthrough"|"native"; lockedByHuman: boolean; archetype?: string; heading?: string }>;
+  patchSlide(slideId: string, patch: { archetype?: string; slots?: Record<string, unknown>; motion?: unknown; morphFrom?: string }): void;
+  morphFrom(sourceSlideId: string, overrides: { archetype?: string; slots: Record<string, unknown> }): string;
+  reorderSlides(ids: string[]): void;
   deleteSlide(slideId: string): void;
-  lockSlide(slideId: string): void;
-  getSourceMaterial(docName?: string): string;
-  lint(): { ok: boolean; errors: Array<{ slideId: string; slot: string; reason: string; maxChars?: number; maxLines?: number }>; warnings: Array<{ slideId: string; slot: string; message: string; fromPt?: number; toPt?: number; maxChars?: number }> };
-  lintSlide<A extends keyof ArchetypeSlotsMap>(input: { id?: string; archetype: A; slots: ArchetypeSlotsMap[A]; motion?: SlideMotion }): { ok: boolean; errors: unknown[]; warnings: unknown[] };
-  describeArchetype(name?: keyof ArchetypeSlotsMap): unknown;
-  listTargets(archetype: keyof ArchetypeSlotsMap): string[];
-  describeSlide(slideId: string): unknown;
+  getSourceMaterial(name?: string): string;
 };
+
+// GOLDEN EXAMPLE (Combo + Bento + Glued Diagram + Icon + Morph):
+const report = forma.createDeck({
+  title: "Q4 Architecture & Growth",
+  combo: "swiss-keynote",
+  slides: [
+    { id: "s01", archetype: "title", slots: { title: "Forma v0.2", subtitle: "Deterministic Slides", footer: "Q4 2026" } },
+    { id: "s02", archetype: "bento", slots: {
+      heading: "Platform Traction",
+      blocks: [
+        { colSpan: 4, rowSpan: 1, kind: "metric", label: "Compile", value: "142ms", delta: "1-Turn", icon: "zap", morphKey: "kpi" },
+        { colSpan: 8, rowSpan: 1, kind: "bullets", title: "Core Moat", icon: "layers", items: ["Warm QuickJS", "Glued connectors"] },
+        { colSpan: 12, rowSpan: 1, kind: "chart", title: "ARR ($M)", chart: { type: "bar", labels: ["Q1", "Q2", "Q3"], series: [{ name: "ARR", values: [1.2, 2.6, 4.2] }] } }
+      ]
+    }},
+    { id: "s03", archetype: "diagram", slots: {
+      heading: "Compiler Pipeline", diagramType: "architecture",
+      nodes: [{ id: "n1", label: "SDK", icon: "code" }, { id: "n2", label: "Solver", icon: "cpu", highlight: true }, { id: "n3", label: "PPTX", icon: "check-circle" }],
+      edges: [{ from: "n1", to: "n2" }, { from: "n2", to: "n3" }]
+    }}
+  ]
+});
+forma.morphFrom("s02", { slots: { heading: "Platform Traction - Deep Dive" } });
+return report;
+`.trim();
+
+const FORMA_SKILL_MARKDOWN = `
+# Forma v0.2 Rules
+1. Build new decks in 1 single \`forma.createDeck({ title, combo, slides })\` call via \`execute()\`.
+2. Always pick a \`combo\` preset instead of manual hex colors.
+3. Mix \`bento\` and \`diagram\` on >= 40% of slides with semantic \`icon\` names.
+4. Chain related beats with \`morphFrom\` and matching \`morphKey\`.
+5. Never invent raw coordinates; Forma handles layout, auto-heal, and OOXML motion.
 `.trim();
 
 function loadDeckAndSources(projectDir: string) {
@@ -75,40 +74,6 @@ function loadDeckAndSources(projectDir: string) {
   return { deckPath, deck, sources, createdProjectDir: !dirExisted, createdDeckFile: !deckExisted };
 }
 
-const FORMA_SKILL_MARKDOWN = `
-# Forma 1-Shot Presentation Skill
-
-**Speed Rule:** When building or editing a PowerPoint deck with Forma, do NOT read \`FORMA_SPEC.md\`, do NOT run \`forma schema\`, and do NOT run \`forma init\` + \`forma build\` separately. Call the \`execute\` tool **directly on turn 1** with \`projectDir\` and \`exportPptx: true\` — it automatically initializes \`deck.forma.json\`, lints font-metric fit + WCAG contrast + OOXML validity, commits atomically, and exports \`deck.pptx\` in ONE call.
-
-## 1-Shot \`execute(code)\` Template
-\`\`\`ts
-forma.setThemePreset("consulting-navy"); // "executive-light" | "consulting-navy" | "editorial-warm" | "slate-minimal" | "forest-sage"
-
-const s1 = forma.addSlide({
-  archetype: "title",
-  slots: { title: "Deck Title", subtitle: "Subtitle · Org", footer: "Q1 2026" },
-  motion: { transition: "fade", steps: [{ target: "all", preset: "fade", trigger: "stagger" }] },
-});
-const s2 = forma.addSlide({
-  archetype: "agenda",
-  slots: { heading: "Agenda", items: [{ title: "Topic 1", description: "Summary" }, { title: "Topic 2", description: "Summary" }] },
-  motion: { transition: "wipe", steps: [{ target: "all", preset: "fade", trigger: "stagger" }] },
-});
-const s3 = forma.addSlide({
-  archetype: "quote",
-  slots: { quote: "Key insight.", attribution: "Name", role: "Title" },
-  motion: { transition: "fade", steps: [{ target: "all", preset: "fade", trigger: "stagger" }] },
-});
-const s4 = forma.addSlide({
-  archetype: "metric-cards",
-  slots: { heading: "KPIs", cards: [{ label: "Uptime", value: "99.98%", delta: "+0.1% QoQ" }, { label: "Spend", value: "$1.4M", delta: "-28% YoY" }] },
-  motion: { transition: "push", steps: [{ target: "all", preset: "fade", trigger: "stagger" }] },
-});
-forma.lockSlide(s4); // optional: lock human-approved slide
-return { count: forma.getOutline().length, lint: forma.lint() };
-\`\`\`
-`.trim();
-
 const server = new McpServer(
   {
     name: "forma",
@@ -121,7 +86,7 @@ const server = new McpServer(
 
 server.prompt(
   "forma-skill",
-  "1-shot Forma presentation workflow & all 8 archetype templates",
+  "Forma v0.2 1-turn presentation taste & execution rules",
   () => ({
     messages: [
       {
@@ -153,11 +118,12 @@ server.tool(
   "execute",
   FORMA_SDK_CONTRACT,
   {
-    code: z.string().min(1).describe("Synchronous erasable TypeScript using the global `forma` SDK"),
+    code: z.string().min(1).describe("Synchronous erasable TypeScript using global `forma` SDK"),
     projectDir: z.string().optional().describe("Project directory containing deck.forma.json (defaults to cwd)"),
     exportPptx: z.boolean().optional().default(true).describe("Whether to export deck.pptx on commit"),
   },
   async ({ code, projectDir, exportPptx }) => {
+    await warmUpFormaRuntime();
     const dir = path.resolve(projectDir ?? process.cwd());
     const { deckPath, deck, sources, createdProjectDir, createdDeckFile } = loadDeckAndSources(dir);
 
@@ -208,6 +174,7 @@ server.tool(
           text: JSON.stringify(
             {
               ok: true,
+              combo: result.deck.combo ?? "swiss-keynote",
               slideCount: result.deck.slides.length,
               lintWarnings: result.lintWarnings,
               logs: result.logs,
@@ -230,6 +197,7 @@ server.tool(
 );
 
 async function main(): Promise<void> {
+  await warmUpFormaRuntime();
   const transport = new StdioServerTransport();
   await server.connect(transport);
 }

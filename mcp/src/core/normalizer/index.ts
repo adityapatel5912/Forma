@@ -1,0 +1,577 @@
+import { getComboPreset } from "../combos/index.js";
+import { lintSlide, type LintError, type LintResult, type LintWarning } from "../linter.js";
+import { resolveLucideIcon } from "../shapes/lucide.js";
+import {
+  ArchetypeSchema,
+  DiagramTypeSchema,
+  type Archetype,
+  type DeckDocument,
+  type NativeSlide,
+} from "../schema.js";
+import type { CompiledSlide } from "../archetypes.js";
+
+const DIAGRAM_TYPE_SET = new Set<string>(DiagramTypeSchema.options);
+
+function isRecord(v: unknown): v is Record<string, unknown> {
+  return typeof v === "object" && v !== null && !Array.isArray(v);
+}
+
+/**
+ * Normalizes common LLM alias drift (e.g. title/header -> heading, bullets/points -> items,
+ * kpi -> cards, layout -> archetype, fuzzy icon names) before Zod validation.
+ */
+export function normalizeSlideInput(raw: Record<string, unknown>): {
+  archetype: Archetype;
+  slots: Record<string, unknown>;
+  motion?: Record<string, unknown>;
+  morphFrom?: string;
+  id?: string;
+  afterSlideId?: string;
+  dryRun?: boolean;
+} {
+  const input = { ...raw };
+  let rawArch =
+    typeof input.archetype === "string"
+      ? input.archetype
+      : typeof input.layout === "string"
+        ? input.layout
+        : "two-column";
+
+  const rawSlots: Record<string, unknown> = isRecord(input.slots)
+    ? { ...input.slots }
+    : {};
+
+  // Allow flat slide inputs where fields were placed at top-level instead of inside `slots`
+  for (const key of [
+    "heading",
+    "title",
+    "header",
+    "subtitle",
+    "footer",
+    "items",
+    "bullets",
+    "points",
+    "left",
+    "right",
+    "cards",
+    "kpi",
+    "kpis",
+    "metrics",
+    "columns",
+    "rows",
+    "milestones",
+    "steps",
+    "phases",
+    "chart",
+    "takeaways",
+    "quote",
+    "attribution",
+    "role",
+    "blocks",
+    "diagramType",
+    "nodes",
+    "edges",
+    "caption",
+  ]) {
+    if (key in input && !(key in rawSlots)) {
+      rawSlots[key] = input[key];
+    }
+  }
+
+  const lowerArch = rawArch.trim().toLowerCase();
+  if (DIAGRAM_TYPE_SET.has(lowerArch)) {
+    rawArch = "diagram";
+    if (!rawSlots.diagramType) rawSlots.diagramType = lowerArch;
+  } else if (lowerArch === "bento-grid" || lowerArch === "grid") {
+    rawArch = "bento";
+  } else if (lowerArch === "kpi" || lowerArch === "kpis" || lowerArch === "metrics") {
+    rawArch = "metric-cards";
+  } else if (lowerArch === "bullets" || lowerArch === "split") {
+    rawArch = "two-column";
+  }
+
+  const archetype = ArchetypeSchema.parse(rawArch);
+
+  // Heading / title alias normalization
+  if (archetype !== "title" && archetype !== "quote") {
+    if (!rawSlots.heading) {
+      if (typeof rawSlots.title === "string") {
+        rawSlots.heading = rawSlots.title;
+        delete rawSlots.title;
+      } else if (typeof rawSlots.header === "string") {
+        rawSlots.heading = rawSlots.header;
+        delete rawSlots.header;
+      } else {
+        rawSlots.heading = "Slide Overview";
+      }
+    }
+  }
+
+  if (archetype === "title") {
+    if (!rawSlots.title && typeof rawSlots.heading === "string") {
+      rawSlots.title = rawSlots.heading;
+      delete rawSlots.heading;
+    }
+  }
+
+  if (archetype === "agenda") {
+    const srcItems = rawSlots.items ?? rawSlots.bullets ?? rawSlots.points;
+    if (Array.isArray(srcItems)) {
+      rawSlots.items = srcItems.map((it) => {
+        if (typeof it === "string") return { title: it };
+        if (isRecord(it)) {
+          return {
+            ...(typeof it.number === "string" ? { number: it.number } : {}),
+            title: String(it.title ?? it.label ?? it.name ?? "Item"),
+            ...(it.description || it.body ? { description: String(it.description ?? it.body) } : {}),
+          };
+        }
+        return { title: String(it) };
+      });
+      delete rawSlots.bullets;
+      delete rawSlots.points;
+    }
+  }
+
+  if (archetype === "two-column") {
+    if (!rawSlots.left && !rawSlots.right && Array.isArray(rawSlots.bullets ?? rawSlots.points)) {
+      const all = (rawSlots.bullets ?? rawSlots.points) as string[];
+      const mid = Math.ceil(all.length / 2);
+      rawSlots.left = { bullets: all.slice(0, mid) };
+      rawSlots.right = { bullets: all.slice(mid) };
+    }
+    for (const side of ["left", "right"] as const) {
+      const col = rawSlots[side];
+      if (typeof col === "string") {
+        rawSlots[side] = { body: col };
+      } else if (isRecord(col)) {
+        const next = { ...col };
+        if (!next.title && typeof next.header === "string") next.title = next.header;
+        if (!next.bullets && Array.isArray(next.points)) next.bullets = next.points;
+        if (!next.bullets && Array.isArray(next.items)) next.bullets = next.items;
+        delete next.header;
+        delete next.points;
+        delete next.items;
+        rawSlots[side] = next;
+      }
+    }
+  }
+
+  if (archetype === "metric-cards") {
+    const srcCards = rawSlots.cards ?? rawSlots.kpi ?? rawSlots.kpis ?? rawSlots.metrics;
+    if (Array.isArray(srcCards)) {
+      rawSlots.cards = srcCards.map((c) => {
+        if (!isRecord(c)) return { label: "Metric", value: String(c) };
+        return {
+          label: String(c.label ?? c.name ?? c.title ?? "Metric"),
+          value: String(c.value ?? c.metric ?? c.stat ?? "—"),
+          ...(c.delta ?? c.change ? { delta: String(c.delta ?? c.change) } : {}),
+        };
+      });
+      delete rawSlots.kpi;
+      delete rawSlots.kpis;
+      delete rawSlots.metrics;
+    }
+  }
+
+  if (archetype === "timeline") {
+    const src = rawSlots.milestones ?? rawSlots.steps ?? rawSlots.phases ?? rawSlots.items;
+    if (Array.isArray(src)) {
+      rawSlots.milestones = src.map((m, idx) => {
+        if (typeof m === "string") return { date: `Step ${idx + 1}`, title: m };
+        if (!isRecord(m)) return { date: `Step ${idx + 1}`, title: String(m) };
+        return {
+          date: String(m.date ?? m.phase ?? m.when ?? `Step ${idx + 1}`),
+          title: String(m.title ?? m.label ?? m.name ?? "Milestone"),
+          ...(m.description ?? m.body ? { description: String(m.description ?? m.body) } : {}),
+        };
+      });
+      delete rawSlots.steps;
+      delete rawSlots.phases;
+    }
+  }
+
+  if (archetype === "chart-takeaway") {
+    if (!rawSlots.takeaways && Array.isArray(rawSlots.bullets ?? rawSlots.points)) {
+      rawSlots.takeaways = rawSlots.bullets ?? rawSlots.points;
+      delete rawSlots.bullets;
+      delete rawSlots.points;
+    }
+  }
+
+  if (archetype === "diagram") {
+    if (!rawSlots.diagramType && typeof rawSlots.type === "string") {
+      rawSlots.diagramType = rawSlots.type;
+      delete rawSlots.type;
+    }
+    const rawNodes = rawSlots.nodes ?? rawSlots.steps ?? rawSlots.items;
+    if (Array.isArray(rawNodes)) {
+      rawSlots.nodes = rawNodes.map((n, idx) => {
+        if (typeof n === "string") {
+          return { id: `n${idx + 1}`, label: n };
+        }
+        if (!isRecord(n)) return { id: `n${idx + 1}`, label: String(n) };
+        return {
+          ...n,
+          id: String(n.id ?? `n${idx + 1}`),
+          label: String(n.label ?? n.title ?? n.name ?? `Node ${idx + 1}`),
+          ...(n.sublabel || n.description ? { sublabel: String(n.sublabel ?? n.description) } : {}),
+          ...(typeof n.icon === "string" ? { icon: resolveLucideIcon(n.icon).name } : {}),
+        };
+      });
+      delete rawSlots.steps;
+    }
+    const rawEdges = rawSlots.edges ?? rawSlots.connections ?? rawSlots.links;
+    if (Array.isArray(rawEdges)) {
+      rawSlots.edges = rawEdges;
+      delete rawSlots.connections;
+      delete rawSlots.links;
+    } else if (Array.isArray(rawSlots.nodes) && rawSlots.nodes.length >= 2) {
+      const nodes = rawSlots.nodes as Array<{ id: string }>;
+      const dtype = String(rawSlots.diagramType ?? "flow");
+      if (dtype === "hub-spoke") {
+        rawSlots.edges = nodes.slice(1).map((n) => ({ from: nodes[0].id, to: n.id }));
+      } else {
+        const edges = nodes.slice(0, -1).map((n, idx) => ({ from: n.id, to: nodes[idx + 1].id }));
+        if (dtype === "cycle" && nodes.length > 2) {
+          edges.push({ from: nodes[nodes.length - 1].id, to: nodes[0].id });
+        }
+        rawSlots.edges = edges;
+      }
+    }
+  }
+
+  if (archetype === "bento") {
+    const rawBlocks = rawSlots.blocks ?? rawSlots.cards ?? rawSlots.items;
+    if (Array.isArray(rawBlocks)) {
+      rawSlots.blocks = rawBlocks.map((b) => {
+        if (!isRecord(b)) return { colSpan: 6, rowSpan: 1, kind: "callout", body: String(b) };
+        const next: Record<string, unknown> = { ...b };
+        if (!next.kind && typeof next.type === "string") next.kind = next.type;
+        if (!next.colSpan && typeof next.span === "number") next.colSpan = next.span;
+        if (!next.items && Array.isArray(next.bullets)) next.items = next.bullets;
+        if (!next.items && Array.isArray(next.points)) next.items = next.points;
+        if (!next.title && typeof next.heading === "string") next.title = next.heading;
+        if (typeof next.icon === "string") next.icon = resolveLucideIcon(next.icon).name;
+        if (Array.isArray(next.nodes)) {
+          next.nodes = (next.nodes as Array<Record<string, unknown>>).map((n, idx) => ({
+            ...n,
+            id: String(n.id ?? `bn${idx + 1}`),
+            label: String(n.label ?? n.title ?? `Step ${idx + 1}`),
+            ...(typeof n.icon === "string" ? { icon: resolveLucideIcon(n.icon).name } : {}),
+          }));
+        }
+        delete next.type;
+        delete next.span;
+        delete next.bullets;
+        delete next.points;
+        return next;
+      });
+    }
+  }
+
+  let normalizedMotion: Record<string, unknown> | undefined;
+  if (isRecord(input.motion)) {
+    normalizedMotion = { ...input.motion };
+    if (Array.isArray(normalizedMotion.steps)) {
+      normalizedMotion.steps = normalizedMotion.steps.map((s) => {
+        if (!isRecord(s)) return s;
+        const copy = { ...s };
+        if (copy.preset === "dim_others") copy.preset = "dim-others";
+        return copy;
+      });
+    }
+  }
+
+  return {
+    archetype,
+    slots: rawSlots,
+    ...(normalizedMotion ? { motion: normalizedMotion } : {}),
+    ...(typeof input.morphFrom === "string" ? { morphFrom: input.morphFrom } : {}),
+    ...(typeof input.id === "string" ? { id: input.id } : {}),
+    ...(typeof input.afterSlideId === "string" ? { afterSlideId: input.afterSlideId } : {}),
+    ...(typeof input.dryRun === "boolean" ? { dryRun: input.dryRun } : {}),
+  };
+}
+
+function splitOverflowingSlide(
+  slide: NativeSlide,
+  deck: DeckDocument,
+): { continuation?: NativeSlide; reason?: string } {
+  const contId = `${slide.id}b`;
+  if (deck.slides.some((s) => s.id === contId)) return {};
+
+  if (slide.archetype === "two-column") {
+    const slots = slide.slots as {
+      heading: string;
+      left: { title?: string; body?: string; bullets?: string[] };
+      right: { title?: string; body?: string; bullets?: string[] };
+    };
+    const leftBullets = slots.left.bullets ?? (slots.left.body ? splitSentences(slots.left.body) : []);
+    const rightBullets = slots.right.bullets ?? (slots.right.body ? splitSentences(slots.right.body) : []);
+    if (leftBullets.length <= 2 && rightBullets.length <= 2) return {};
+
+    const keepLeft = Math.max(1, Math.ceil(leftBullets.length / 2));
+    const keepRight = Math.max(1, Math.ceil(rightBullets.length / 2));
+    const overflowLeft = leftBullets.slice(keepLeft);
+    const overflowRight = rightBullets.slice(keepRight);
+    if (overflowLeft.length === 0 && overflowRight.length === 0) return {};
+
+    slide.slots = {
+      heading: slots.heading,
+      left: {
+        ...(slots.left.title ? { title: slots.left.title } : {}),
+        ...(slots.left.bullets ? { bullets: leftBullets.slice(0, keepLeft) } : { body: leftBullets.slice(0, keepLeft).join(" ") }),
+      },
+      right: {
+        ...(slots.right.title ? { title: slots.right.title } : {}),
+        ...(slots.right.bullets ? { bullets: rightBullets.slice(0, keepRight) } : { body: rightBullets.slice(0, keepRight).join(" ") }),
+      },
+    };
+
+    const continuation: NativeSlide = {
+      id: contId,
+      mode: "native",
+      lockedByHuman: false,
+      archetype: "two-column",
+      combo: slide.combo,
+      autoHealedFrom: slide.id,
+      layoutHints: slide.layoutHints ? { ...slide.layoutHints } : undefined,
+      slots: {
+        heading: `${slots.heading} (cont.)`,
+        left: {
+          ...(slots.left.title ? { title: slots.left.title } : {}),
+          ...(overflowLeft.length > 0
+            ? slots.left.bullets
+              ? { bullets: overflowLeft }
+              : { body: overflowLeft.join(" ") }
+            : { body: "Continued from previous slide." }),
+        },
+        right: {
+          ...(slots.right.title ? { title: slots.right.title } : {}),
+          ...(overflowRight.length > 0
+            ? slots.right.bullets
+              ? { bullets: overflowRight }
+              : { body: overflowRight.join(" ") }
+            : { body: "Continued from previous slide." }),
+        },
+      },
+    };
+    return { continuation, reason: `Auto-healed >35% overflow by splitting onto ${contId}` };
+  }
+
+  if (slide.archetype === "agenda") {
+    const slots = slide.slots as { heading: string; items: Array<{ number?: string; title: string; description?: string }> };
+    if (slots.items.length < 4) return {};
+    const mid = Math.ceil(slots.items.length / 2);
+    const tail = slots.items.slice(mid);
+    if (tail.length < 2) return {};
+    slide.slots = { heading: slots.heading, items: slots.items.slice(0, mid) };
+    return {
+      continuation: {
+        id: contId,
+        mode: "native",
+        lockedByHuman: false,
+        archetype: "agenda",
+        combo: slide.combo,
+        autoHealedFrom: slide.id,
+        slots: { heading: `${slots.heading} (cont.)`, items: tail },
+      },
+      reason: `Auto-healed overflow by splitting agenda items onto ${contId}`,
+    };
+  }
+
+  if (slide.archetype === "bento") {
+    const slots = slide.slots as { heading: string; blocks: Array<Record<string, unknown>> };
+    if (slots.blocks.length < 3) return {};
+    const mid = Math.ceil(slots.blocks.length / 2);
+    const tail = slots.blocks.slice(mid);
+    slide.slots = { heading: slots.heading, blocks: slots.blocks.slice(0, mid) };
+    return {
+      continuation: {
+        id: contId,
+        mode: "native",
+        lockedByHuman: false,
+        archetype: "bento",
+        combo: slide.combo,
+        autoHealedFrom: slide.id,
+        slots: { heading: `${slots.heading} (cont.)`, blocks: tail },
+      },
+      reason: `Auto-healed overflow by splitting Bento blocks onto ${contId}`,
+    };
+  }
+
+  return {};
+}
+
+function splitSentences(text: string): string[] {
+  const parts = text
+    .split(/(?<=[.!?])\s+/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+  if (parts.length >= 2) return parts;
+  const words = text.split(/\s+/).filter(Boolean);
+  const mid = Math.ceil(words.length / 2);
+  return [words.slice(0, mid).join(" "), words.slice(mid).join(" ")].filter(Boolean);
+}
+
+/**
+ * Deterministic 4-Stage Auto-Heal across unlocked native slides (< 30 ms):
+ * Stage 1: Step font down to `bodyMin` + tighten line spacing
+ * Stage 2: Tighten internal card/text padding
+ * Stage 3: Rebalance column/bento spans
+ * Stage 4: Split >35% overflow onto `sXXb` continuation slide with a non-blocking warning
+ */
+export function autoHealDeck(
+  deck: DeckDocument,
+  options?: { fontsDir?: string },
+): { healCount: number; warnings: LintWarning[]; lint: LintResult } {
+  const warnings: LintWarning[] = [];
+  const finalErrors: LintError[] = [];
+  const compiledSlides = new Map<string, CompiledSlide>();
+  let healCount = 0;
+  const combo = getComboPreset(deck.combo);
+  const bodyMin = Math.max(12, deck.theme.typeScalePt.bodyMin ?? combo.theme.typeScalePt.bodyMin);
+
+  let idx = 0;
+  while (idx < deck.slides.length) {
+    const slideIndex = idx;
+    const slide = deck.slides[idx];
+    idx++;
+    if (slide.mode !== "native") continue;
+    if (slide.lockedByHuman) {
+      const lockedRes = lintSlide(slide, deck, { ...options, slideIndex });
+      finalErrors.push(...lockedRes.errors);
+      warnings.push(...lockedRes.warnings);
+      compiledSlides.set(slide.id, lockedRes.compiled);
+      continue;
+    }
+
+    let res = lintSlide(slide, deck, { ...options, slideIndex });
+    const hasOverflow = () =>
+      res.errors.some((e) => e.maxLines !== undefined || e.reason.includes("overflow"));
+
+    if (!hasOverflow()) {
+      finalErrors.push(...res.errors);
+      warnings.push(...res.warnings);
+      compiledSlides.set(slide.id, res.compiled);
+      continue;
+    }
+
+    // Stage 1: step font down to bodyMin & tighten line spacing
+    slide.layoutHints = {
+      ...(slide.layoutHints ?? {}),
+      fontPt: Math.min(bodyMin, Math.max(12, deck.theme.typeScalePt.bodyMin - 2)),
+      lineSpacing: 1.06,
+    };
+    res = lintSlide(slide, deck, { ...options, slideIndex });
+    if (!hasOverflow()) {
+      healCount++;
+      warnings.push({
+        slideId: slide.id,
+        slot: "auto-heal",
+        message: `Stage 1 Auto-Heal: stepped body font to ${slide.layoutHints.fontPt}pt`,
+      });
+      finalErrors.push(...res.errors);
+      warnings.push(...res.warnings);
+      compiledSlides.set(slide.id, res.compiled);
+      continue;
+    }
+
+    // Stage 2: tighten internal padding
+    slide.layoutHints = {
+      ...slide.layoutHints,
+      padTight: true,
+      fontPt: Math.max(11, (slide.layoutHints.fontPt ?? bodyMin) - 1),
+      lineSpacing: 1.02,
+    };
+    res = lintSlide(slide, deck, { ...options, slideIndex });
+    if (!hasOverflow()) {
+      healCount++;
+      warnings.push({
+        slideId: slide.id,
+        slot: "auto-heal",
+        message: "Stage 2 Auto-Heal: tightened card padding and line height",
+      });
+      finalErrors.push(...res.errors);
+      warnings.push(...res.warnings);
+      compiledSlides.set(slide.id, res.compiled);
+      continue;
+    }
+
+    // Stage 3: rebalance column/bento spans
+    if (slide.archetype === "two-column") {
+      const leftErr = res.errors.find((e) => e.slot.startsWith("left"));
+      const rightErr = res.errors.find((e) => e.slot.startsWith("right"));
+      if (leftErr && !rightErr) {
+        slide.layoutHints.leftWidthRatio = 0.65;
+      } else if (rightErr && !leftErr) {
+        slide.layoutHints.leftWidthRatio = 0.35;
+      }
+      res = lintSlide(slide, deck, { ...options, slideIndex });
+      if (!hasOverflow()) {
+        healCount++;
+        warnings.push({
+          slideId: slide.id,
+          slot: "auto-heal",
+          message: `Stage 3 Auto-Heal: rebalanced column ratio to ${Math.round((slide.layoutHints.leftWidthRatio ?? 0.5) * 100)}/${Math.round((1 - (slide.layoutHints.leftWidthRatio ?? 0.5)) * 100)}`,
+        });
+        finalErrors.push(...res.errors);
+        warnings.push(...res.warnings);
+        compiledSlides.set(slide.id, res.compiled);
+        continue;
+      }
+    } else if (slide.archetype === "bento") {
+      const slots = slide.slots as { heading: string; blocks: Array<Record<string, unknown>> };
+      let expanded = false;
+      for (const blk of slots.blocks) {
+        const span = Number(blk.colSpan ?? 6);
+        if (span < 12) {
+          blk.colSpan = span <= 4 ? 6 : span === 6 ? 8 : 12;
+          blk.rowSpan = 2;
+          expanded = true;
+        }
+      }
+      if (expanded) {
+        res = lintSlide(slide, deck, { ...options, slideIndex });
+        if (!hasOverflow()) {
+          healCount++;
+          warnings.push({
+            slideId: slide.id,
+            slot: "auto-heal",
+            message: "Stage 3 Auto-Heal: expanded Bento block spans",
+          });
+          finalErrors.push(...res.errors);
+          warnings.push(...res.warnings);
+          compiledSlides.set(slide.id, res.compiled);
+          continue;
+        }
+      }
+    }
+
+    // Stage 4: split >35% overflow onto continuation slide sXXb
+    const split = splitOverflowingSlide(slide, deck);
+    if (split.continuation) {
+      deck.slides.splice(idx, 0, split.continuation);
+      healCount++;
+      warnings.push({
+        slideId: slide.id,
+        slot: "auto-heal",
+        message: split.reason ?? `Stage 4 Auto-Heal: split overflow onto ${split.continuation.id}`,
+      });
+      res = lintSlide(slide, deck, { ...options, slideIndex });
+    }
+    finalErrors.push(...res.errors);
+    warnings.push(...res.warnings);
+    compiledSlides.set(slide.id, res.compiled);
+  }
+
+  const lint: LintResult = {
+    ok: finalErrors.length === 0,
+    errors: finalErrors,
+    warnings,
+    compiledSlides,
+  };
+
+  return { healCount, warnings, lint };
+}

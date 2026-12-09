@@ -1,5 +1,12 @@
 import { compileNativeSlide, type CompiledSlide } from "./archetypes.js";
-import { lintDeck, lintSlide, type LintError, type LintWarning } from "./linter.js";
+import {
+  applyComboToDeck,
+  buildComboMotionForSlide,
+  enforceDeckVariety,
+  getComboPreset,
+} from "./combos/index.js";
+import { lintDeck, lintSlide, type LintError, type LintResult, type LintWarning } from "./linter.js";
+import { autoHealDeck, normalizeSlideInput } from "./normalizer/index.js";
 import {
   ARCHETYPE_DESCRIPTIONS,
   ArchetypeSchema,
@@ -16,6 +23,7 @@ import {
   type ThemePresetName,
   type ThemeTokens,
 } from "./schema.js";
+import { resolveLucideIcon } from "./shapes/lucide.js";
 
 export interface OutlineItem {
   id: string;
@@ -23,15 +31,39 @@ export interface OutlineItem {
   lockedByHuman: boolean;
   archetype?: string;
   heading?: string;
+  morphFrom?: string;
 }
 
 export interface AddSlideInput {
   id?: string;
   afterSlideId?: string;
-  archetype: Archetype;
-  slots: Record<string, unknown>;
+  archetype?: Archetype | string;
+  layout?: string;
+  slots?: Record<string, unknown>;
   motion?: SlideMotion;
+  morphFrom?: string;
   dryRun?: boolean;
+  [key: string]: unknown;
+}
+
+export interface DeckBuildReport {
+  ok: boolean;
+  combo: string;
+  slideCount: number;
+  skippedLocked: number;
+  varietyUpgrades: Array<{ slideId: string; from: string; to: string }>;
+  autoHeals: number;
+  warnings: LintWarning[];
+  errors: LintError[];
+  slideIds: string[];
+  durationMs: number;
+}
+
+export interface CreateDeckSpec {
+  title?: string;
+  combo?: string;
+  themeOverrides?: Partial<ThemeTokens>;
+  slides: AddSlideInput[];
 }
 
 export interface SlideLintOutcome {
@@ -41,6 +73,8 @@ export interface SlideLintOutcome {
 }
 
 export interface FormaSdk {
+  createDeck(spec: CreateDeckSpec): DeckBuildReport;
+  applyCombo(comboId: string): DeckBuildReport;
   getOutline(): OutlineItem[];
   getTheme(): ThemeTokens;
   setTheme(patch: Partial<ThemeTokens>): void;
@@ -50,6 +84,8 @@ export interface FormaSdk {
     slideId: string,
     patch: { slots?: Record<string, unknown>; motion?: SlideMotion },
   ): void;
+  patchSlide(slideId: string, patch: Partial<AddSlideInput>): void;
+  morphFrom(sourceSlideId: string, overrides: AddSlideInput): string;
   remasterSlide(
     passthroughSlideId: string,
     targetArchetype: Archetype,
@@ -59,6 +95,7 @@ export interface FormaSdk {
   reorderSlides(orderedIds: string[]): void;
   deleteSlide(slideId: string): void;
   lockSlide(slideId: string): void;
+  icon(name: string): { kind: "svg"; name: string; paths: string[] };
   getSourceMaterial(docName?: string): string;
   lint(): { ok: boolean; errors: LintError[]; warnings: LintWarning[] };
   lintSlide(input: {
@@ -96,8 +133,11 @@ function generateSlideId(deck: DeckDocument): string {
 export function createHostSdk(
   deck: DeckDocument,
   sources: Record<string, string>,
-  options?: { fontsDir?: string },
+  options?: { fontsDir?: string; onCleanLint?: (res: LintResult | null) => void },
 ): FormaSdk {
+  const markDirty = (): void => {
+    options?.onCleanLint?.(null);
+  };
   const findSlideIndex = (slideId: string): number => {
     const idx = deck.slides.findIndex((s) => s.id === slideId);
     if (idx === -1) {
@@ -106,7 +146,119 @@ export function createHostSdk(
     return idx;
   };
 
+  const addNormalizedSlide = (rawInput: AddSlideInput): string => {
+    const norm = normalizeSlideInput(rawInput as Record<string, unknown>);
+    const slotCheck = validateArchetypeSlots(norm.archetype, norm.slots);
+    if (!slotCheck.ok) {
+      throw new Error(`Invalid slots for archetype "${norm.archetype}": ${slotCheck.error}`);
+    }
+
+    const id = norm.id ?? generateSlideId(deck);
+    if (!norm.dryRun && deck.slides.some((s) => s.id === id)) {
+      throw new Error(`Slide id "${id}" already exists`);
+    }
+
+    const activeCombo = deck.combo ? getComboPreset(deck.combo) : undefined;
+    const motion = norm.motion ? SlideMotionSchema.parse(norm.motion) : undefined;
+    const newSlide: NativeSlide = {
+      id,
+      mode: "native",
+      lockedByHuman: false,
+      archetype: norm.archetype,
+      slots: slotCheck.data,
+      ...(norm.morphFrom ? { morphFrom: norm.morphFrom } : {}),
+      ...(activeCombo ? { combo: activeCombo.id } : {}),
+      ...(motion ? { motion } : {}),
+    };
+
+    if (!newSlide.motion && activeCombo) {
+      newSlide.motion = buildComboMotionForSlide(newSlide, activeCombo);
+    }
+
+    if (norm.dryRun) {
+      const res = lintSlide(newSlide, deck, { fontsDir: options?.fontsDir });
+      if (res.errors.length > 0) {
+        throw new Error(
+          `Dry-run lint failed for "${id}": ${res.errors.map((e) => e.reason).join("; ")}`,
+        );
+      }
+      return id;
+    }
+
+    if (norm.afterSlideId) {
+      const idx = findSlideIndex(norm.afterSlideId);
+      deck.slides.splice(idx + 1, 0, newSlide);
+    } else {
+      deck.slides.push(newSlide);
+    }
+    markDirty();
+    return id;
+  };
+
   return {
+    createDeck(spec: CreateDeckSpec): DeckBuildReport {
+      const t0 = performance.now();
+      const combo = getComboPreset(spec.combo ?? "swiss-keynote");
+      deck.version = "2.0";
+      deck.combo = combo.id;
+      if (spec.title) {
+        deck.meta.title = spec.title;
+      }
+
+      const protectedSlides = deck.slides.filter((s) => s.lockedByHuman || s.mode === "passthrough");
+      deck.slides = [...protectedSlides];
+
+      applyComboToDeck(deck, combo.id, { themeOverrides: spec.themeOverrides });
+
+      for (const slideInput of spec.slides) {
+        addNormalizedSlide(slideInput);
+      }
+
+      const varietyUpgrades = enforceDeckVariety(deck, combo);
+      const healRes = autoHealDeck(deck, options);
+      const lintRes = healRes.lint;
+      options?.onCleanLint?.(lintRes);
+
+      return {
+        ok: lintRes.ok,
+        combo: combo.id,
+        slideCount: deck.slides.length,
+        skippedLocked: protectedSlides.length,
+        varietyUpgrades,
+        autoHeals: healRes.healCount,
+        warnings: lintRes.warnings,
+        errors: lintRes.errors,
+        slideIds: deck.slides.map((s) => s.id),
+        durationMs: Math.round((performance.now() - t0) * 100) / 100,
+      };
+    },
+
+    applyCombo(comboId: string): DeckBuildReport {
+      const t0 = performance.now();
+      const { updatedSlides, skippedLocked, combo } = applyComboToDeck(deck, comboId);
+      const healRes = autoHealDeck(deck, options);
+      const lintRes = healRes.lint;
+      options?.onCleanLint?.(lintRes);
+
+      return {
+        ok: lintRes.ok,
+        combo: combo.id,
+        slideCount: deck.slides.length,
+        skippedLocked,
+        varietyUpgrades: [],
+        autoHeals: healRes.healCount,
+        warnings: [
+          ...lintRes.warnings,
+          ...(updatedSlides > 0
+            ? [{ slideId: "deck", slot: "combo", message: `Applied combo "${combo.id}" to ${updatedSlides} unlocked native slide(s)` }]
+            : []),
+        ],
+        errors: lintRes.errors,
+        slideIds: deck.slides.map((s) => s.id),
+        durationMs: Math.round((performance.now() - t0) * 100) / 100,
+      };
+    },
+
     getOutline(): OutlineItem[] {
       return deck.slides.map((s) =>
         s.mode === "passthrough"
@@ -121,6 +273,7 @@ export function createHostSdk(
               lockedByHuman: s.lockedByHuman,
               archetype: s.archetype,
               heading: extractHeading(s),
+              ...(s.morphFrom ? { morphFrom: s.morphFrom } : {}),
             },
       );
     },
@@ -137,53 +290,18 @@ export function createHostSdk(
         typeScalePt: { ...deck.theme.typeScalePt, ...(patch.typeScalePt ?? {}) },
       });
       deck.theme = merged;
+      markDirty();
     },
 
     setThemePreset(preset: ThemePresetName): ThemeTokens {
       const parsed = ThemePresetNameSchema.parse(preset);
       deck.theme = structuredClone(THEME_PRESETS[parsed]);
+      markDirty();
       return structuredClone(deck.theme);
     },
 
     addSlide(input: AddSlideInput): string {
-      const archetype = ArchetypeSchema.parse(input.archetype);
-      const slotCheck = validateArchetypeSlots(archetype, input.slots);
-      if (!slotCheck.ok) {
-        throw new Error(`Invalid slots for archetype "${archetype}": ${slotCheck.error}`);
-      }
-
-      const id = input.id ?? generateSlideId(deck);
-      if (!input.dryRun && deck.slides.some((s) => s.id === id)) {
-        throw new Error(`Slide id "${id}" already exists`);
-      }
-
-      const motion = input.motion ? SlideMotionSchema.parse(input.motion) : undefined;
-      const newSlide: NativeSlide = {
-        id,
-        mode: "native",
-        lockedByHuman: false,
-        archetype,
-        slots: slotCheck.data,
-        ...(motion ? { motion } : {}),
-      };
-
-      if (input.dryRun) {
-        const res = lintSlide(newSlide, deck, { fontsDir: options?.fontsDir });
-        if (res.errors.length > 0) {
-          throw new Error(
-            `Dry-run lint failed for "${id}": ${res.errors.map((e) => e.reason).join("; ")}`,
-          );
-        }
-        return id;
-      }
-
-      if (input.afterSlideId) {
-        const idx = findSlideIndex(input.afterSlideId);
-        deck.slides.splice(idx + 1, 0, newSlide);
-      } else {
-        deck.slides.push(newSlide);
-      }
-      return id;
+      return addNormalizedSlide(input);
     },
 
     updateSlide(
@@ -204,7 +322,8 @@ export function createHostSdk(
 
       if (patch.slots) {
         const mergedSlots = { ...target.slots, ...patch.slots };
-        const slotCheck = validateArchetypeSlots(target.archetype, mergedSlots);
+        const norm = normalizeSlideInput({ archetype: target.archetype, slots: mergedSlots });
+        const slotCheck = validateArchetypeSlots(target.archetype, norm.slots);
         if (!slotCheck.ok) {
           throw new Error(`Invalid slots for slide "${slideId}": ${slotCheck.error}`);
         }
@@ -214,11 +333,82 @@ export function createHostSdk(
       if (patch.motion) {
         target.motion = SlideMotionSchema.parse(patch.motion);
       }
+      markDirty();
+    },
+
+    patchSlide(slideId: string, patch: Partial<AddSlideInput>): void {
+      const idx = findSlideIndex(slideId);
+      const target = deck.slides[idx];
+
+      if (target.lockedByHuman) {
+        throw new Error(`Slide "${slideId}" is lockedByHuman and cannot be patched`);
+      }
+      if (target.mode === "passthrough") {
+        throw new Error(
+          `Slide "${slideId}" is in passthrough mode; use remasterSlide() to convert it`,
+        );
+      }
+
+      const mergedRaw: Record<string, unknown> = {
+        archetype: patch.archetype ?? patch.layout ?? target.archetype,
+        slots: { ...target.slots, ...(patch.slots ?? {}) },
+      };
+      for (const [k, v] of Object.entries(patch)) {
+        if (k !== "archetype" && k !== "layout" && k !== "slots" && k !== "motion" && k !== "morphFrom") {
+          (mergedRaw.slots as Record<string, unknown>)[k] = v;
+        }
+      }
+      if (patch.motion) mergedRaw.motion = patch.motion;
+      if (patch.morphFrom) mergedRaw.morphFrom = patch.morphFrom;
+
+      const norm = normalizeSlideInput(mergedRaw);
+      const slotCheck = validateArchetypeSlots(norm.archetype, norm.slots);
+      if (!slotCheck.ok) {
+        throw new Error(`Invalid patch for slide "${slideId}": ${slotCheck.error}`);
+      }
+      const prevArchetype = target.archetype;
+      target.archetype = norm.archetype;
+      target.slots = slotCheck.data;
+      if (norm.motion) {
+        target.motion = SlideMotionSchema.parse(norm.motion);
+      } else if (norm.archetype !== prevArchetype && target.motion) {
+        target.motion = buildComboMotionForSlide(target, getComboPreset(target.combo ?? deck.combo));
+      }
+      if (norm.morphFrom) {
+        target.morphFrom = norm.morphFrom;
+      }
+      markDirty();
+    },
+
+    morphFrom(sourceSlideId: string, overrides: AddSlideInput): string {
+      const srcIdx = findSlideIndex(sourceSlideId);
+      const srcSlide = deck.slides[srcIdx];
+      const baseSlots = srcSlide.mode === "native" ? structuredClone(srcSlide.slots) : {};
+      const mergedSlots = {
+        ...baseSlots,
+        ...(overrides.slots ?? {}),
+      };
+      const nextInput: AddSlideInput = {
+        ...overrides,
+        archetype: overrides.archetype ?? overrides.layout ?? (srcSlide.mode === "native" ? srcSlide.archetype : "bento"),
+        slots: mergedSlots,
+        morphFrom: sourceSlideId,
+        afterSlideId: overrides.afterSlideId ?? sourceSlideId,
+        motion: overrides.motion ?? {
+          transition: "morph",
+          steps: [],
+        },
+      };
+      if (nextInput.motion && nextInput.motion.transition === "none") {
+        nextInput.motion.transition = "morph";
+      }
+      return addNormalizedSlide(nextInput);
     },
 
     lockSlide(slideId: string): void {
       const idx = findSlideIndex(slideId);
       deck.slides[idx].lockedByHuman = true;
+      markDirty();
     },
 
     remasterSlide(
@@ -234,8 +424,8 @@ export function createHostSdk(
         throw new Error(`Slide "${passthroughSlideId}" is lockedByHuman and cannot be remastered`);
       }
 
-      const archetype = ArchetypeSchema.parse(targetArchetype);
-      const slotCheck = validateArchetypeSlots(archetype, slots);
+      const norm = normalizeSlideInput({ archetype: targetArchetype, slots });
+      const slotCheck = validateArchetypeSlots(norm.archetype, norm.slots);
       if (!slotCheck.ok) {
         throw new Error(`Invalid slots for remasterSlide: ${slotCheck.error}`);
       }
@@ -245,10 +435,12 @@ export function createHostSdk(
         id: target.id,
         mode: "native",
         lockedByHuman: false,
-        archetype,
+        archetype: norm.archetype,
         slots: slotCheck.data,
+        ...(deck.combo ? { combo: deck.combo } : {}),
         ...(parsedMotion ? { motion: parsedMotion } : {}),
       };
+      markDirty();
     },
 
     reorderSlides(orderedIds: string[]): void {
@@ -262,6 +454,7 @@ export function createHostSdk(
         return s;
       });
       deck.slides = reordered;
+      markDirty();
     },
 
     deleteSlide(slideId: string): void {
@@ -271,6 +464,12 @@ export function createHostSdk(
         throw new Error(`Slide "${slideId}" is lockedByHuman and cannot be deleted`);
       }
       deck.slides.splice(idx, 1);
+      markDirty();
+    },
+
+    icon(name: string) {
+      const ico = resolveLucideIcon(name);
+      return { kind: "svg" as const, name: ico.name, paths: ico.paths };
     },
 
     getSourceMaterial(docName?: string): string {
@@ -288,8 +487,8 @@ export function createHostSdk(
     },
 
     lintSlide(input) {
-      const archetype = ArchetypeSchema.parse(input.archetype);
-      const slotCheck = validateArchetypeSlots(archetype, input.slots);
+      const norm = normalizeSlideInput(input as Record<string, unknown>);
+      const slotCheck = validateArchetypeSlots(norm.archetype, norm.slots);
       if (!slotCheck.ok) {
         return {
           ok: false,
@@ -302,7 +501,7 @@ export function createHostSdk(
         id: input.id ?? "dry-run",
         mode: "native",
         lockedByHuman: false,
-        archetype,
+        archetype: norm.archetype,
         slots: slotCheck.data,
         ...(motion ? { motion } : {}),
       };
@@ -329,7 +528,7 @@ export function createHostSdk(
       if (slide.mode === "passthrough") {
         throw new Error(`Slide "${slideId}" is in passthrough mode and has no native layout IR`);
       }
-      return compileNativeSlide(slide, deck.theme);
+      return compileNativeSlide(slide, deck.theme, { comboId: slide.combo ?? deck.combo, slideIndex: idx });
     },
   };
 }

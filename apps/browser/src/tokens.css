@@ -1,0 +1,263 @@
+:root {
+  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Consolas, monospace;
+
+  --stage-bg: #F3F1EC;
+  --stage-dot: #E2DFD7;
+  --chrome-bg: #FAF9F6;
+  --card-bg: #FFFFFF;
+  --card-border: #E7E5DF;
+  --card-shadow: 0 8px 24px rgba(17, 18, 20, 0.06);
+
+  --ink-primary: #111214;
+  --ink-secondary: #52555E;
+  --ink-muted: #858894;
+
+  --accent-coral: #E84D37;
+  --accent-coral-soft: rgba(232, 77, 55, 0.12);
+  --accent-coral-glow: rgba(232, 77, 55, 0.25);
+
+  --lock-gold: #C9A961;
+  --lock-gold-soft: rgba(201, 169, 97, 0.16);
+
+  --health-emerald: #16A34A;
+  --health-emerald-soft: rgba(22, 163, 74, 0.12);
+
+  --control-fill: #EFECE4;
+  --control-hover: #E5E2D9;
+
+  --radius-panel: 8px;
+  --radius-card: 10px;
+  --radius-composer: 12px;
+  --radius-btn: 6px;
+  --radius-pill: 999px;
+}
+
+[data-theme="dark"] {
+  --stage-bg: #09090B;
+  --stage-dot: #1F1F23;
+  --chrome-bg: #0E0E10;
+  --card-bg: #18181B;
+  --card-border: #27272A;
+  --card-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+
+  --ink-primary: #F4F4F5;
+  --ink-secondary: #A1A1AA;
+  --ink-muted: #71717A;
+
+  --accent-coral: #E84D37;
+  --accent-coral-soft: rgba(232, 77, 55, 0.18);
+  --accent-coral-glow: rgba(232, 77, 55, 0.30);
+
+  --lock-gold: #C9A961;
+  --lock-gold-soft: rgba(201, 169, 97, 0.22);
+
+  --health-emerald: #22C55E;
+  --health-emerald-soft: rgba(34, 197, 94, 0.15);
+
+  --control-fill: #222226;
+  --control-hover: #2E2E34;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  font-family: var(--font-sans);
+  font-size: 13px;
+  color: var(--ink-primary);
+  background: var(--chrome-bg);
+  -webkit-font-smoothing: antialiased;
+}
+
+.forma-studio {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  overflow: hidden;
+  background: var(--chrome-bg);
+}
+
+.forma-header {
+  height: 44px;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--card-border);
+  background: var(--chrome-bg);
+  gap: 10px;
+  z-index: 30;
+}
+
+.forma-workspace {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 204px 1fr 340px;
+}
+
+.forma-workspace.filmstrip-collapsed {
+  grid-template-columns: 38px 1fr 340px;
+}
+
+.forma-filmstrip {
+  border-right: 1px solid var(--card-border);
+  background: var(--chrome-bg);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.forma-stage-col {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  position: relative;
+}
+
+.forma-stage {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 28px;
+  position: relative;
+  overflow: auto;
+  background-color: var(--stage-bg);
+  background-image: radial-gradient(var(--stage-dot) 1.25px, transparent 1.25px);
+  background-size: 16px 16px;
+}
+
+.forma-slide-board {
+  width: 100%;
+  max-width: 920px;
+  aspect-ratio: 16 / 9;
+  border-radius: 10px;
+  box-shadow: var(--card-shadow);
+  border: 1px solid var(--card-border);
+  overflow: hidden;
+  position: relative;
+  transition: transform 0.2s ease, opacity 0.2s ease;
+}
+
+.forma-inspector {
+  border-left: 1px solid var(--card-border);
+  background: var(--chrome-bg);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.forma-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--card-border);
+  background: var(--card-bg);
+  color: var(--ink-primary);
+  border-radius: var(--radius-btn);
+  padding: 5px 10px;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+
+.forma-btn:hover:not(:disabled) {
+  background: var(--control-hover);
+}
+
+.forma-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.forma-btn-coral {
+  background: var(--accent-coral);
+  color: #FFFFFF;
+  border-color: var(--accent-coral);
+  font-weight: 600;
+}
+
+.forma-btn-coral:hover:not(:disabled) {
+  background: #D33F2A;
+  border-color: #D33F2A;
+}
+
+.forma-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border-radius: var(--radius-pill);
+  padding: 3px 9px;
+  font-size: 11px;
+  font-weight: 500;
+  border: 1px solid var(--card-border);
+  background: var(--card-bg);
+  color: var(--ink-secondary);
+}
+
+.forma-mono {
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.forma-segmented {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  background: var(--control-fill);
+  padding: 3px;
+  border-radius: var(--radius-panel);
+  gap: 2px;
+}
+
+.forma-segmented button {
+  border: none;
+  background: transparent;
+  color: var(--ink-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  padding: 5px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.forma-segmented button.active {
+  background: var(--card-bg);
+  color: var(--ink-primary);
+  font-weight: 600;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+}
+
+.thumb-hover-actions {
+  opacity: 0;
+  transition: opacity 0.14s ease;
+}
+
+.thumb-card:hover .thumb-hover-actions {
+  opacity: 1;
+}
+
+.composer-box {
+  background: var(--card-bg);
+  border: 1px solid var(--card-border);
+  border-radius: var(--radius-composer);
+  padding: 10px;
+  box-shadow: var(--card-shadow);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.composer-box:focus-within {
+  border-color: var(--accent-coral);
+  box-shadow: 0 0 0 3px var(--accent-coral-glow);
+}

@@ -32,3 +32,6 @@ Thumbs.db
 
 *.exe
 *.dll
+backups/
+.forma-bench-cache/
+.playwright-mcp/

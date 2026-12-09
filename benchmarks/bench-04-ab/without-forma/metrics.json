@@ -1,0 +1,13 @@
+{
+  "arm": "without-forma",
+  "startedAt": "2026-12-08T19:07:17+05:30",
+  "finishedAt": "2026-12-08T19:19:08+05:30",
+  "durationSeconds": 711,
+  "toolCalls": 26,
+  "retriesOrErrors": 0,
+  "packagesInstalled": [],
+  "slideCount": 10,
+  "hasAnimations": true,
+  "pptxBytes": 58640,
+  "notes": "Built with python-pptx 1.0.2 (preinstalled; nothing was installed). Layout, native bar chart and table come from python-pptx; slide transitions and entrance animations were injected as raw OOXML (p:transition / p:timing) because python-pptx exposes no motion API. Verified by ZIP CRC + XML parse of all parts, reopening with python-pptx, and opening/exporting all 10 slides through PowerPoint COM: PowerPoint reported animations on every slide (3,4,3,4,2,4,1,4,2,3) and a transition on every slide, with no repair prompt."
+}

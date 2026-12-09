@@ -4,7 +4,7 @@ export const HexColorSchema = z
   .string()
   .regex(/^#[0-9A-Fa-f]{6}$/, "Must be a 6-digit hex color like #0E0E10");
 
-export const FontFamilySchema = z.enum(["Carlito", "Arimo"]);
+export const FontFamilySchema = z.enum(["Carlito", "Arimo", "Inter"]);
 
 export const TypeScaleSchema = z.object({
   display: z.number().min(20).max(72).default(36),
@@ -41,6 +41,7 @@ export const SlideTransitionSchema = z.enum([
   "cover",
   "uncover",
   "zoom",
+  "morph",
 ]);
 
 export type SlideTransition = z.infer<typeof SlideTransitionSchema>;
@@ -56,6 +57,8 @@ export const AnimationPresetSchema = z.enum([
   "wheel",
   "bounce",
   "stagger_bullets",
+  "pulse",
+  "dim-others",
 ]);
 
 export type AnimationPreset = z.infer<typeof AnimationPresetSchema>;
@@ -83,12 +86,15 @@ export const MotionStepSchema = z.object({
   direction: AnimationDirectionSchema.optional(),
   durationMs: z.number().int().min(1).max(5000).optional(),
   delayMs: z.number().int().min(0).max(5000).optional(),
+  decel: z.number().int().min(0).max(100000).optional(),
+  chartBuild: z.enum(["none", "byCategory", "bySeries"]).optional(),
 });
 
 export type MotionStep = z.infer<typeof MotionStepSchema>;
 
 export const SlideMotionSchema = z.object({
   transition: SlideTransitionSchema.default("none"),
+  profile: z.string().optional(),
   steps: z.array(MotionStepSchema).default([]),
 });
 
@@ -183,6 +189,87 @@ export const QuoteSlotsSchema = z.object({
   role: z.string().optional(),
 });
 
+export const DiagramTypeSchema = z.enum([
+  "flow",
+  "architecture",
+  "cycle",
+  "funnel",
+  "hub-spoke",
+  "matrix2x2",
+  "chevron-process",
+  "layered-stack",
+]);
+
+export type DiagramType = z.infer<typeof DiagramTypeSchema>;
+
+export const DiagramNodeSchema = z.object({
+  id: z.string().min(1),
+  label: z.string().min(1),
+  sublabel: z.string().optional(),
+  icon: z.string().optional(),
+  layer: z.number().int().min(0).max(5).optional(),
+  quadrant: z.enum(["tl", "tr", "bl", "br"]).optional(),
+  highlight: z.boolean().optional(),
+  morphKey: z.string().optional(),
+});
+
+export const DiagramEdgeSchema = z.object({
+  from: z.string().min(1),
+  to: z.string().min(1),
+  label: z.string().optional(),
+});
+
+export const DiagramSlotsSchema = z.object({
+  heading: z.string().min(1),
+  diagramType: DiagramTypeSchema.default("flow"),
+  nodes: z.array(DiagramNodeSchema).min(2).max(12),
+  edges: z.array(DiagramEdgeSchema).default([]),
+  caption: z.string().optional(),
+});
+
+export const BentoBlockKindSchema = z.enum([
+  "metric",
+  "bullets",
+  "chart",
+  "diagram",
+  "callout",
+  "quote",
+  "svg",
+]);
+
+export const BentoBlockSchema = z.object({
+  id: z.string().optional(),
+  colSpan: z.union([z.literal(3), z.literal(4), z.literal(6), z.literal(8), z.literal(12)]).default(6),
+  rowSpan: z.union([z.literal(1), z.literal(2)]).default(1),
+  kind: BentoBlockKindSchema.default("callout"),
+  title: z.string().optional(),
+  label: z.string().optional(),
+  value: z.string().optional(),
+  delta: z.string().optional(),
+  body: z.string().optional(),
+  items: z.array(z.string()).optional(),
+  icon: z.string().optional(),
+  svgPath: z.string().optional(),
+  attribution: z.string().optional(),
+  morphKey: z.string().optional(),
+  diagramType: DiagramTypeSchema.optional(),
+  nodes: z.array(DiagramNodeSchema).optional(),
+  edges: z.array(DiagramEdgeSchema).optional(),
+  chart: z
+    .object({
+      type: z.enum(["bar", "line"]).default("bar"),
+      title: z.string().optional(),
+      labels: z.array(z.string().min(1)).min(2),
+      series: z.array(ChartSeriesSchema).min(1).max(4),
+    })
+    .optional(),
+});
+
+export const BentoSlotsSchema = z.object({
+  heading: z.string().min(1),
+  blocks: z.array(BentoBlockSchema).min(1).max(8),
+});
+
 export const ArchetypeSchema = z.enum([
   "title",
   "agenda",
@@ -192,6 +279,8 @@ export const ArchetypeSchema = z.enum([
   "timeline",
   "chart-takeaway",
   "quote",
+  "bento",
+  "diagram",
 ]);
 
 export type Archetype = z.infer<typeof ArchetypeSchema>;
@@ -205,6 +294,8 @@ export const ArchetypeSlotsMap = {
   "timeline": TimelineSlotsSchema,
   "chart-takeaway": ChartTakeawaySlotsSchema,
   "quote": QuoteSlotsSchema,
+  "bento": BentoSlotsSchema,
+  "diagram": DiagramSlotsSchema,
 } as const;
 
 export const TextOverrideSchema = z.object({
@@ -222,6 +313,15 @@ export const PassthroughSlideSchema = z.object({
 
 export type PassthroughSlide = z.infer<typeof PassthroughSlideSchema>;
 
+export const LayoutHintsSchema = z.object({
+  padTight: z.boolean().optional(),
+  leftWidthRatio: z.number().min(0.3).max(0.75).optional(),
+  fontPt: z.number().min(10).max(28).optional(),
+  lineSpacing: z.number().min(0.95).max(1.5).optional(),
+});
+
+export type LayoutHints = z.infer<typeof LayoutHintsSchema>;
+
 export const NativeSlideSchema = z.object({
   id: z.string().min(1),
   mode: z.literal("native"),
@@ -229,6 +329,10 @@ export const NativeSlideSchema = z.object({
   archetype: ArchetypeSchema,
   slots: z.record(z.unknown()),
   motion: SlideMotionSchema.optional(),
+  morphFrom: z.string().optional(),
+  combo: z.string().optional(),
+  autoHealedFrom: z.string().optional(),
+  layoutHints: LayoutHintsSchema.optional(),
 });
 
 export type NativeSlide = z.infer<typeof NativeSlideSchema>;
@@ -247,7 +351,8 @@ export const DeckMetaSchema = z.object({
 });
 
 export const DeckDocumentSchema = z.object({
-  version: z.literal("1.0").default("1.0"),
+  version: z.union([z.literal("1.0"), z.literal("2.0")]).default("1.0"),
+  combo: z.string().optional(),
   meta: DeckMetaSchema.default({}),
   theme: ThemeTokensSchema.default({}),
   slides: z.array(SlideSchema).default([]),
@@ -467,6 +572,40 @@ export const ARCHETYPE_DESCRIPTIONS: Record<Archetype, ArchetypeDescriptor> = {
       quote: "Deterministic math beats slow screenshot loops.",
       attribution: "Forma Engineering",
       role: "v1.0",
+    },
+  },
+  "bento": {
+    archetype: "bento",
+    description: "12-column auto-layout Bento grid with composable blocks (metric, bullets, chart, diagram, callout, quote, svg).",
+    slotContract: "{ heading: string; blocks: Array<{ colSpan: 3|4|6|8|12; rowSpan?: 1|2; kind: string; title?: string; ... }> }",
+    constraints: ["blocks: 1 to 8 entries", "colSpan: 3 | 4 | 6 | 8 | 12"],
+    validTargets: ["heading", "blocks", "chrome"],
+    exampleSlots: {
+      heading: "Platform Overview",
+      blocks: [
+        { colSpan: 4, rowSpan: 1, kind: "metric", label: "Latency", value: "18ms", delta: "Warm" },
+        { colSpan: 8, rowSpan: 1, kind: "bullets", title: "Capabilities", items: ["Glued diagrams", "Native SVG icons"] },
+      ],
+    },
+  },
+  "diagram": {
+    archetype: "diagram",
+    description: "Glued-connector diagram (flow, architecture, cycle, funnel, hub-spoke, matrix2x2, chevron-process, layered-stack).",
+    slotContract: "{ heading: string; diagramType: string; nodes: Array<{ id: string; label: string; sublabel?: string; icon?: string }>; edges: Array<{ from: string; to: string; label?: string }> }",
+    constraints: ["nodes: 2 to 12 entries"],
+    validTargets: ["heading", "nodes", "edges", "chrome"],
+    exampleSlots: {
+      heading: "System Flow",
+      diagramType: "flow",
+      nodes: [
+        { id: "n1", label: "Input", icon: "file-text" },
+        { id: "n2", label: "Compile", icon: "cpu" },
+        { id: "n3", label: "Export", icon: "check-circle" },
+      ],
+      edges: [
+        { from: "n1", to: "n2" },
+        { from: "n2", to: "n3" },
+      ],
     },
   },
 };

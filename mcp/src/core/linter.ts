@@ -42,6 +42,17 @@ const CELL_PAD_V_IN = 0.12;
 const VERTICAL_SAFETY_BUFFER = 1.14; // 14% safety buffer
 
 const fontCache = new Map<string, OpentypeFont>();
+const wordWidthCache = new Map<string, number>();
+
+function getWordWidthIn(font: OpentypeFont, fontKey: string, word: string, fontSizePt: number): number {
+  const key = `${fontKey}:${fontSizePt}:${word}`;
+  const cached = wordWidthCache.get(key);
+  if (cached !== undefined) return cached;
+  const w = font.getAdvanceWidth(word, fontSizePt) * PT_TO_IN;
+  if (wordWidthCache.size > 8000) wordWidthCache.clear();
+  wordWidthCache.set(key, w);
+  return w;
+}
 
 function resolveDefaultFontsDir(): string {
   const here = path.dirname(fileURLToPath(import.meta.url));
@@ -56,18 +67,46 @@ function resolveDefaultFontsDir(): string {
   return candidates[0];
 }
 
-function getFont(fontFace: "Carlito" | "Arimo", bold: boolean, fontsDir?: string): OpentypeFont {
+function getFont(fontFace: string, bold: boolean, fontsDir?: string): OpentypeFont {
   const dir = fontsDir ?? resolveDefaultFontsDir();
-  const fileName = `${fontFace}-${bold ? "Bold" : "Regular"}.ttf`;
-  const fullPath = path.join(dir, fileName);
-  const cached = fontCache.get(fullPath);
-  if (cached) return cached;
+  const tryOrder =
+    fontFace === "Inter"
+      ? ["Inter", "Arimo", "Carlito"]
+      : fontFace === "Arimo"
+        ? ["Arimo", "Carlito"]
+        : ["Carlito", "Arimo"];
 
-  const buf = fs.readFileSync(fullPath);
+  for (const face of tryOrder) {
+    const fileName = `${face}-${bold ? "Bold" : "Regular"}.ttf`;
+    const fullPath = path.join(dir, fileName);
+    const cached = fontCache.get(fullPath);
+    if (cached) return cached;
+    if (fs.existsSync(fullPath)) {
+      const buf = fs.readFileSync(fullPath);
+      const arrayBuf = buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
+      const font = opentype.parse(arrayBuf);
+      fontCache.set(fullPath, font);
+      return font;
+    }
+  }
+
+  const fallbackPath = path.join(dir, `Carlito-${bold ? "Bold" : "Regular"}.ttf`);
+  const buf = fs.readFileSync(fallbackPath);
   const arrayBuf = buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
   const font = opentype.parse(arrayBuf);
-  fontCache.set(fullPath, font);
+  fontCache.set(fallbackPath, font);
   return font;
+}
+
+export function preloadLinterFonts(fontsDir?: string): string[] {
+  const loaded: string[] = [];
+  for (const face of ["Carlito", "Arimo", "Inter"] as const) {
+    for (const bold of [false, true]) {
+      getFont(face, bold, fontsDir);
+      loaded.push(`${face}-${bold ? "Bold" : "Regular"}`);
+    }
+  }
+  return loaded;
 }
 
 function hexToRgb(hex: string): [number, number, number] {
@@ -109,7 +148,7 @@ function measureTextHeightIn(
   availH: number,
   fontsDir?: string,
 ): TextMeasurement {
-  const fontFace = el.fontFace === "Arimo" ? "Arimo" : "Carlito";
+  const fontFace = el.fontFace === "Arimo" ? "Arimo" : el.fontFace === "Inter" ? "Inter" : "Carlito";
   const availW = Math.max(0.4, el.w - CELL_PAD_H_IN);
   const lineHeightIn = fontSizePt * PT_TO_IN * lineSpacing * VERTICAL_SAFETY_BUFFER;
   const maxLinesFit = Math.max(1, Math.floor(availH / Math.max(0.01, lineHeightIn)));
@@ -119,8 +158,10 @@ function measureTextHeightIn(
 
   for (const run of el.runs) {
     totalChars += run.text.length;
-    const font = getFont(fontFace, Boolean(run.bold ?? el.bold), fontsDir);
-    const spaceWidthIn = font.getAdvanceWidth(" ", fontSizePt) * PT_TO_IN;
+    const isBold = Boolean(run.bold ?? el.bold);
+    const font = getFont(fontFace, isBold, fontsDir);
+    const fontKey = `${fontFace}-${isBold ? "B" : "R"}`;
+    const spaceWidthIn = getWordWidthIn(font, fontKey, " ", fontSizePt);
     const paragraphs = run.text.split("\n");
 
     for (const para of paragraphs) {
@@ -137,7 +178,7 @@ function measureTextHeightIn(
       let currentLineWords: string[] = [];
 
       for (const word of words) {
-        const wordW = font.getAdvanceWidth(word, fontSizePt) * PT_TO_IN;
+        const wordW = getWordWidthIn(font, fontKey, word, fontSizePt);
         if (currentW === 0) {
           if (wordW > maxLineW) {
             const extraLines = Math.floor(wordW / maxLineW);
@@ -191,6 +232,9 @@ function countMatchingElements(compiled: CompiledSlide, target: string): number 
     if (target === "left" && el.name.startsWith(`forma_${slideId}_left`)) return true;
     if (target === "right" && el.name.startsWith(`forma_${slideId}_right`)) return true;
     if (target === "takeaways" && el.name.startsWith(`forma_${slideId}_takeaways`)) return true;
+    if (target === "blocks" && el.name.startsWith(`forma_${slideId}_bento_`)) return true;
+    if (target === "nodes" && (el.name.startsWith(`forma_${slideId}_node_`) || el.targetGroup === "nodes")) return true;
+    if (target === "edges" && (el.name.startsWith(`forma_${slideId}_edge_`) || el.targetGroup === "edges")) return true;
     return false;
   }).length;
 }
@@ -198,13 +242,16 @@ function countMatchingElements(compiled: CompiledSlide, target: string): number 
 export function lintSlide(
   slide: NativeSlide,
   deck: DeckDocument,
-  options?: { fontsDir?: string },
+  options?: { fontsDir?: string; slideIndex?: number },
 ): {
   errors: LintError[];
   warnings: LintWarning[];
   compiled: CompiledSlide;
 } {
-  const compiled = compileNativeSlide(slide, deck.theme);
+  const compiled = compileNativeSlide(slide, deck.theme, {
+    comboId: slide.combo ?? deck.combo,
+    slideIndex: options?.slideIndex,
+  });
   const errors: LintError[] = [];
   const warnings: LintWarning[] = [];
 
@@ -223,8 +270,9 @@ export function lintSlide(
     }
 
     // 2. 3-tier text fit measurement
-    const availH = Math.max(0.25, el.h - CELL_PAD_V_IN);
-    const baseSpacing = el.lineSpacingMultiple ?? 1.18;
+    const padV = slide.layoutHints?.padTight ? 0.06 : CELL_PAD_V_IN;
+    const availH = Math.max(0.25, el.h - padV);
+    const baseSpacing = slide.layoutHints?.lineSpacing ?? el.lineSpacingMultiple ?? 1.18;
     const tier1 = measureTextHeightIn(el, el.fontSizePt, baseSpacing, availH, options?.fontsDir);
 
     if (tier1.heightIn <= availH) {
@@ -232,7 +280,7 @@ export function lintSlide(
     }
 
     const tier2Font = el.minFontSizePt ?? deck.theme.typeScalePt.bodyMin;
-    const tier2Spacing = Math.min(baseSpacing, 1.1);
+    const tier2Spacing = Math.min(baseSpacing, 1.08);
 
     if (tier2Font < el.fontSizePt) {
       const tier2 = measureTextHeightIn(el, tier2Font, tier2Spacing, availH, options?.fontsDir);
@@ -276,8 +324,8 @@ export function lintSlide(
     });
   }
 
-  // 3. Check sibling foreground element overlaps (text/table/chart)
-  const fgElements = compiled.elements.filter((e) => e.kind !== "rect");
+  // 3. Check sibling foreground element overlaps (text/table/chart/svg)
+  const fgElements = compiled.elements.filter((e) => e.kind !== "rect" && e.kind !== "connector");
   for (let i = 0; i < fgElements.length; i++) {
     for (let j = i + 1; j < fgElements.length; j++) {
       if (boxesOverlap(fgElements[i], fgElements[j])) {
@@ -316,9 +364,10 @@ export function lintDeck(
   const warnings: LintWarning[] = [];
   const compiledSlides = new Map<string, CompiledSlide>();
 
-  for (const slide of deck.slides) {
+  for (let i = 0; i < deck.slides.length; i++) {
+    const slide = deck.slides[i];
     if (slide.mode === "passthrough") continue;
-    const res = lintSlide(slide, deck, options);
+    const res = lintSlide(slide, deck, { ...options, slideIndex: i });
     errors.push(...res.errors);
     warnings.push(...res.warnings);
     compiledSlides.set(slide.id, res.compiled);

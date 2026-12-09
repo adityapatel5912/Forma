@@ -1,5 +1,9 @@
+import { getComboPreset, getSlideThemeForCombo, type ComboShapeLanguage } from "./combos/index.js";
+import { compileBentoBlocks } from "./shapes/bento.js";
+import { compileDiagramElements, type DiagramEdgeInput, type DiagramNodeInput } from "./shapes/diagrams.js";
 import type {
   Archetype,
+  DiagramType,
   NativeSlide,
   ThemeTokens,
 } from "./schema.js";
@@ -20,6 +24,7 @@ export interface CompiledTextElement {
   name: string;
   targetGroup: string;
   slotPath: string;
+  morphKey?: string;
   x: number;
   y: number;
   w: number;
@@ -41,6 +46,7 @@ export interface CompiledRectElement {
   kind: "rect";
   name: string;
   targetGroup: string;
+  morphKey?: string;
   x: number;
   y: number;
   w: number;
@@ -49,6 +55,41 @@ export interface CompiledRectElement {
   stroke?: string;
   strokeWidthPt?: number;
   radiusIn?: number;
+  shapePreset?: "rect" | "roundRect" | "chevron" | "trapezoid" | "ellipse";
+}
+
+export interface CompiledSvgElement {
+  kind: "svg";
+  name: string;
+  targetGroup: string;
+  morphKey?: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  viewBox: number;
+  paths: string[];
+  color: string;
+  strokeWidthPt?: number;
+  iconName?: string;
+}
+
+export interface CompiledConnectorElement {
+  kind: "connector";
+  name: string;
+  targetGroup: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  fromShapeName: string;
+  toShapeName: string;
+  fromSite: number; // 0=top, 1=left, 2=bottom, 3=right
+  toSite: number;
+  stroke: string;
+  strokeWidthPt: number;
+  arrowEnd?: boolean;
+  label?: string;
 }
 
 export interface CompiledTableElement {
@@ -56,6 +97,7 @@ export interface CompiledTableElement {
   name: string;
   targetGroup: string;
   slotPath: string;
+  morphKey?: string;
   x: number;
   y: number;
   w: number;
@@ -77,6 +119,7 @@ export interface CompiledChartElement {
   name: string;
   targetGroup: string;
   slotPath: string;
+  morphKey?: string;
   x: number;
   y: number;
   w: number;
@@ -93,6 +136,8 @@ export interface CompiledChartElement {
 export type CompiledElement =
   | CompiledTextElement
   | CompiledRectElement
+  | CompiledSvgElement
+  | CompiledConnectorElement
   | CompiledTableElement
   | CompiledChartElement;
 
@@ -107,9 +152,27 @@ function shapeName(slideId: string, suffix: string): string {
   return `forma_${slideId}_${suffix}`;
 }
 
-function cardBorderColor(theme: ThemeTokens): string {
+function cardBorderColor(theme: ThemeTokens, shape?: ComboShapeLanguage): string {
+  if (shape) return shape.borderColor;
   const bg = theme.colors.background.toLowerCase();
-  return bg === "#0f172a" || bg === "#0e0e10" ? "#334155" : "#E2E8F0";
+  return bg === "#0f172a" || bg === "#0e0e10" || bg === "#111214" ? "#334155" : "#E2E8F0";
+}
+
+function luminance(hex: string): number {
+  const clean = hex.replace("#", "");
+  const rgb = [0, 2, 4].map((o) => {
+    const s = Number.parseInt(clean.slice(o, o + 2), 16) / 255;
+    return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
+}
+
+function pickContrastOn(bgHex: string, preferred: string): string {
+  const bgL = luminance(bgHex);
+  const prefL = luminance(preferred);
+  const ratio = (Math.max(bgL, prefL) + 0.05) / (Math.min(bgL, prefL) + 0.05);
+  if (ratio >= 4.5) return preferred;
+  return bgL > 0.35 ? "#0F172A" : "#FFFFFF";
 }
 
 function buildHeader(
@@ -338,17 +401,32 @@ function compileAgendaSlide(slide: NativeSlide, theme: ThemeTokens): CompiledEle
   return elements;
 }
 
-function compileTwoColumnSlide(slide: NativeSlide, theme: ThemeTokens): CompiledElement[] {
+function compileTwoColumnSlide(
+  slide: NativeSlide,
+  theme: ThemeTokens,
+  shape?: ComboShapeLanguage,
+): CompiledElement[] {
   const s = slide.slots as {
     heading: string;
     left: { title?: string; body?: string; bullets?: string[] };
     right: { title?: string; body?: string; bullets?: string[] };
   };
   const elements: CompiledElement[] = buildHeader(slide.id, s.heading, theme);
+  const totalW = 11.933;
+  const gap = 0.4;
+  const ratio = slide.layoutHints?.leftWidthRatio ?? 0.5;
+  const leftW = Math.round((totalW - gap) * ratio * 1000) / 1000;
+  const rightW = Math.round((totalW - gap - leftW) * 1000) / 1000;
+  const padX = slide.layoutHints?.padTight ? 0.18 : 0.3;
+  const bodyFontPt = slide.layoutHints?.fontPt ?? theme.typeScalePt.body;
+  const lineSp = slide.layoutHints?.lineSpacing ?? 1.25;
+  const radius = shape?.cardRadiusIn ?? 0.1;
+  const strokeW = shape?.borderWidthPt ?? 0.75;
+  const border = cardBorderColor(theme, shape);
 
-  const cols: Array<{ key: "left" | "right"; x: number; data: typeof s.left }> = [
-    { key: "left", x: 0.7, data: s.left },
-    { key: "right", x: 6.866, data: s.right },
+  const cols: Array<{ key: "left" | "right"; x: number; w: number; data: typeof s.left }> = [
+    { key: "left", x: 0.7, w: leftW, data: s.left },
+    { key: "right", x: 0.7 + leftW + gap, w: rightW, data: s.right },
   ];
 
   for (const col of cols) {
@@ -358,12 +436,12 @@ function compileTwoColumnSlide(slide: NativeSlide, theme: ThemeTokens): Compiled
       targetGroup: col.key,
       x: col.x,
       y: 1.65,
-      w: 5.766,
+      w: col.w,
       h: 5.2,
       fill: theme.colors.surface,
-      stroke: cardBorderColor(theme),
-      strokeWidthPt: 0.75,
-      radiusIn: 0.1,
+      stroke: border,
+      strokeWidthPt: strokeW,
+      radiusIn: radius,
     });
 
     elements.push({
@@ -372,8 +450,8 @@ function compileTwoColumnSlide(slide: NativeSlide, theme: ThemeTokens): Compiled
       targetGroup: col.key,
       x: col.x,
       y: 1.65,
-      w: 5.766,
-      h: 0.06,
+      w: col.w,
+      h: shape?.accentBarHeightIn ?? 0.06,
       fill: col.key === "left" ? theme.colors.primary : theme.colors.accent,
     });
 
@@ -386,9 +464,9 @@ function compileTwoColumnSlide(slide: NativeSlide, theme: ThemeTokens): Compiled
         name: shapeName(slide.id, `${col.key}_title`),
         targetGroup: col.key,
         slotPath: `${col.key}.title`,
-        x: col.x + 0.3,
+        x: col.x + padX,
         y: 1.85,
-        w: 5.166,
+        w: col.w - padX * 2,
         h: 0.62,
         fontFace: theme.fontFamily,
         fontSizePt: theme.typeScalePt.heading,
@@ -404,11 +482,11 @@ function compileTwoColumnSlide(slide: NativeSlide, theme: ThemeTokens): Compiled
         kind: "rect",
         name: shapeName(slide.id, `${col.key}_rule`),
         targetGroup: col.key,
-        x: col.x + 0.3,
+        x: col.x + padX,
         y: 2.5,
-        w: 5.166,
+        w: col.w - padX * 2,
         h: 0.015,
-        fill: cardBorderColor(theme),
+        fill: border,
       });
       bodyY = 2.66;
       bodyH = 3.95;
@@ -428,18 +506,18 @@ function compileTwoColumnSlide(slide: NativeSlide, theme: ThemeTokens): Compiled
       name: shapeName(slide.id, `${col.key}_body`),
       targetGroup: col.key,
       slotPath: `${col.key}.body`,
-      x: col.x + 0.3,
+      x: col.x + padX,
       y: bodyY,
-      w: 5.166,
+      w: col.w - padX * 2,
       h: bodyH,
       fontFace: theme.fontFamily,
-      fontSizePt: theme.typeScalePt.body,
-      minFontSizePt: theme.typeScalePt.bodyMin,
+      fontSizePt: bodyFontPt,
+      minFontSizePt: Math.min(bodyFontPt, theme.typeScalePt.bodyMin),
       color: theme.colors.textPrimary,
       bgColor: theme.colors.surface,
       align: "left",
       valign: "top",
-      lineSpacingMultiple: 1.25,
+      lineSpacingMultiple: lineSp,
       runs,
     });
   }
@@ -582,7 +660,7 @@ function compileComparisonSlide(slide: NativeSlide, theme: ThemeTokens): Compile
     fontFace: theme.fontFamily,
     fontSizePt: theme.typeScalePt.bodyMin,
     headerBg: theme.colors.primary,
-    headerColor: theme.colors.background,
+    headerColor: pickContrastOn(theme.colors.primary, theme.colors.background),
     rowBg: theme.colors.surface,
     altRowBg: theme.colors.background,
     textColor: theme.colors.textPrimary,
@@ -849,9 +927,42 @@ function compileQuoteSlide(slide: NativeSlide, theme: ThemeTokens): CompiledElem
   return elements;
 }
 
+function compileBentoSlide(
+  slide: NativeSlide,
+  theme: ThemeTokens,
+  shape?: ComboShapeLanguage,
+): CompiledElement[] {
+  const s = slide.slots as { heading: string };
+  return [...buildHeader(slide.id, s.heading, theme), ...compileBentoBlocks(slide, theme, shape)];
+}
+
+function compileDiagramSlide(
+  slide: NativeSlide,
+  theme: ThemeTokens,
+  shape?: ComboShapeLanguage,
+): CompiledElement[] {
+  const s = slide.slots as {
+    heading: string;
+    diagramType?: DiagramType;
+    nodes: DiagramNodeInput[];
+    edges?: DiagramEdgeInput[];
+  };
+  const header = buildHeader(slide.id, s.heading, theme);
+  const diag = compileDiagramElements({
+    slideId: slide.id,
+    diagramType: s.diagramType ?? "flow",
+    nodes: s.nodes,
+    edges: s.edges ?? [],
+    bounds: { x: 0.7, y: 1.65, w: 11.933, h: 5.25 },
+    theme,
+    shape,
+  });
+  return [...header, ...diag];
+}
+
 const ARCHETYPE_COMPILERS: Record<
   Archetype,
-  (slide: NativeSlide, theme: ThemeTokens) => CompiledElement[]
+  (slide: NativeSlide, theme: ThemeTokens, shape?: ComboShapeLanguage) => CompiledElement[]
 > = {
   "title": compileTitleSlide,
   "agenda": compileAgendaSlide,
@@ -861,17 +972,30 @@ const ARCHETYPE_COMPILERS: Record<
   "timeline": compileTimelineSlide,
   "chart-takeaway": compileChartTakeawaySlide,
   "quote": compileQuoteSlide,
+  "bento": compileBentoSlide,
+  "diagram": compileDiagramSlide,
 };
 
 export function compileNativeSlide(
   slide: NativeSlide,
   theme: ThemeTokens,
+  options?: { comboId?: string; slideIndex?: number },
 ): CompiledSlide {
+  const effectiveComboId = slide.combo ?? options?.comboId;
+  const combo = effectiveComboId ? getComboPreset(effectiveComboId) : undefined;
+  const effectiveTheme = combo
+    ? getSlideThemeForCombo(combo, options?.slideIndex ?? 0, slide.archetype === "title")
+    : theme;
+  const resolvedTheme =
+    combo && (theme.source === combo.theme.source || theme.source.startsWith("combo:"))
+      ? effectiveTheme
+      : theme;
+
   const compiler = ARCHETYPE_COMPILERS[slide.archetype];
   return {
     slideId: slide.id,
     archetype: slide.archetype,
-    background: theme.colors.background,
-    elements: compiler(slide, theme),
+    background: resolvedTheme.colors.background,
+    elements: compiler(slide, resolvedTheme, combo?.shapeLanguage),
   };
 }

@@ -1,6 +1,8 @@
 import { stripTypeScriptTypes } from "node:module";
-import { getQuickJS, type QuickJSContext, type QuickJSHandle } from "quickjs-emscripten";
-import { lintDeck, type LintError, type LintWarning } from "../core/linter.js";
+import type { QuickJSContext, QuickJSHandle } from "quickjs-emscripten";
+import { getWarmQuickJS } from "../core/daemon.js";
+import { lintDeck, type LintError, type LintResult, type LintWarning } from "../core/linter.js";
+import { autoHealDeck } from "../core/normalizer/index.js";
 import { DeckDocumentSchema, type DeckDocument } from "../core/schema.js";
 import { createHostSdk, type FormaSdk } from "../core/sdk.js";
 
@@ -65,6 +67,8 @@ function bindHostBridge(
     handle.dispose();
   };
 
+  wrapSync("createDeck", (spec: Parameters<FormaSdk["createDeck"]>[0]) => sdk.createDeck(spec));
+  wrapSync("applyCombo", (comboId: string) => sdk.applyCombo(comboId));
   wrapSync("getOutline", () => sdk.getOutline());
   wrapSync("getTheme", () => sdk.getTheme());
   wrapSync("setTheme", (patch: Parameters<FormaSdk["setTheme"]>[0]) => sdk.setTheme(patch));
@@ -74,6 +78,12 @@ function bindHostBridge(
   wrapSync("addSlide", (input: Parameters<FormaSdk["addSlide"]>[0]) => sdk.addSlide(input));
   wrapSync("updateSlide", (id: string, patch: Parameters<FormaSdk["updateSlide"]>[1]) =>
     sdk.updateSlide(id, patch),
+  );
+  wrapSync("patchSlide", (id: string, patch: Parameters<FormaSdk["patchSlide"]>[1]) =>
+    sdk.patchSlide(id, patch),
+  );
+  wrapSync("morphFrom", (srcId: string, overrides: Parameters<FormaSdk["morphFrom"]>[1]) =>
+    sdk.morphFrom(srcId, overrides),
   );
   wrapSync(
     "remasterSlide",
@@ -87,6 +97,7 @@ function bindHostBridge(
   wrapSync("reorderSlides", (ids: string[]) => sdk.reorderSlides(ids));
   wrapSync("deleteSlide", (id: string) => sdk.deleteSlide(id));
   wrapSync("lockSlide", (id: string) => sdk.lockSlide(id));
+  wrapSync("icon", (name: string) => sdk.icon(name));
   wrapSync("getSourceMaterial", (docName?: string) => sdk.getSourceMaterial(docName));
   wrapSync("lint", () => sdk.lint());
   wrapSync("lintSlide", (input: Parameters<FormaSdk["lintSlide"]>[0]) => sdk.lintSlide(input));
@@ -131,7 +142,7 @@ export async function executeFormaScript(
   code: string,
   deck: DeckDocument,
   sources: Record<string, string> = {},
-  options?: { fontsDir?: string },
+  options?: { fontsDir?: string; strict?: boolean },
 ): Promise<ExecuteResult> {
   const start = performance.now();
   const originalDeck = structuredClone(deck);
@@ -166,7 +177,7 @@ export async function executeFormaScript(
     };
   }
 
-  const QuickJS = await getQuickJS();
+  const QuickJS = await getWarmQuickJS();
   const runtime = QuickJS.newRuntime();
   runtime.setMemoryLimit(MEMORY_LIMIT_BYTES);
 
@@ -175,8 +186,14 @@ export async function executeFormaScript(
 
   const vm = runtime.newContext();
   let jsonParseFn: QuickJSHandle | undefined;
+  let cachedCleanLint: LintResult | null = null;
   try {
-    const sdk = createHostSdk(workingDeck, sources, options);
+    const sdk = createHostSdk(workingDeck, sources, {
+      ...options,
+      onCleanLint: (res) => {
+        cachedCleanLint = res;
+      },
+    });
     jsonParseFn = bindHostBridge(vm, sdk, logs);
 
     const evalResult = vm.evalCode(`${strippedJs}\n__formaMain();`, "forma-script.js");
@@ -204,7 +221,9 @@ export async function executeFormaScript(
     evalResult.value.dispose();
 
     const validatedDeck = DeckDocumentSchema.parse(workingDeck);
-    const lint = lintDeck(validatedDeck, { fontsDir: options?.fontsDir });
+    const lint = options?.strict
+      ? lintDeck(validatedDeck, { fontsDir: options?.fontsDir })
+      : cachedCleanLint ?? autoHealDeck(validatedDeck, { fontsDir: options?.fontsDir }).lint;
 
     if (!lint.ok) {
       return {

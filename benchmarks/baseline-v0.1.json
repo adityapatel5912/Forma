@@ -1,0 +1,71 @@
+{
+  "version": "0.1.0",
+  "capturedAt": "2026-12-09T04:35:50.863Z",
+  "deck": "demo-deck/deck.forma.json",
+  "slideCount": 8,
+  "lintOk": true,
+  "lintMs": 82.16,
+  "coldExportMs": 316.68,
+  "validatedSlides": 8,
+  "motionMatchedSteps": 11,
+  "motionMatchedShapes": 67,
+  "pptxBytes": 47502,
+  "slides": [
+    {
+      "slide": 1,
+      "ok": true,
+      "errors": [],
+      "hasTiming": true,
+      "asciiOnly": true
+    },
+    {
+      "slide": 2,
+      "ok": true,
+      "errors": [],
+      "hasTiming": true,
+      "asciiOnly": true
+    },
+    {
+      "slide": 3,
+      "ok": true,
+      "errors": [],
+      "hasTiming": true,
+      "asciiOnly": true
+    },
+    {
+      "slide": 4,
+      "ok": true,
+      "errors": [],
+      "hasTiming": true,
+      "asciiOnly": true
+    },
+    {
+      "slide": 5,
+      "ok": true,
+      "errors": [],
+      "hasTiming": true,
+      "asciiOnly": true
+    },
+    {
+      "slide": 6,
+      "ok": true,
+      "errors": [],
+      "hasTiming": true,
+      "asciiOnly": true
+    },
+    {
+      "slide": 7,
+      "ok": true,
+      "errors": [],
+      "hasTiming": true,
+      "asciiOnly": true
+    },
+    {
+      "slide": 8,
+      "ok": true,
+      "errors": [],
+      "hasTiming": true,
+      "asciiOnly": true
+    }
+  ]
+}
