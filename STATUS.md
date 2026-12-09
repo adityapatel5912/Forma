@@ -22,7 +22,7 @@ Forma v0.2 Release Ready — Core v0.2 (`6/6` Vitest suites, `20/20` tests), Clo
   - **Manus 2.0:** `13m 43s` (`823 s`) active (`8m 21s` Turn 1 excluding pause + `5m 22s` Turn 2), `0` animations/transitions, `0` glued connectors, inward Slide 8 hub arrows, unreadable black bar-chart labels on Dark Slide 2.
   - **Gemini (`gslides`):** `~26m` (`~1,563 s`, `~10m` Turn 1 + `16m 03s` Turn 2), `0` native charts, `0` glued connectors, `0` animations/transitions, opaque box covering Slide 2 KPIs.
   - Generated comparison charts in `assets/benchmarks/bench06-comparison.png` and summary/report in `benchmarks/bench-06-investor-3way/`.
-- [x] Added MIT `LICENSE` and updated `README.md` for v0.2 + Bench-06 release.
+- [x] Added MIT `LICENSE`, root `NOTICE` (DeckCraft/craft-libs, Lucide, Inter/Carlito/Arimo attributions), normalized `spec/v0.2-upgrade.md`, synced `pnpm-lock.yaml` (`--frozen-lockfile`), generated `assets/showcase/` visuals (`bench06-visual-compare.png`, `browser-studio.png`), and launched v0.2 Suite `README.md`.
 
 ## Next
 

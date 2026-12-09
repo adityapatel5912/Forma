@@ -1,0 +1,42 @@
+Forma — Third-Party Software & Asset Notices
+
+This repository ("Forma") includes or builds upon the following third-party open-source components and assets. Their respective license texts and attributions remain in full force.
+
+================================================================================
+1. DeckCraft Engine & craft-libs (`engine/`)
+================================================================================
+Copyright (c) 2026 ArtCraft Team and the DeckCraft contributors
+Upstreams:
+- ArtCraft DeckCraft (`engine/` workspace, `engine/LICENSE-MIT`, `engine/LICENSE-APACHE`)
+- storytold/craft-libs (`https://github.com/storytold/craft-libs`)
+License: Dual-licensed under the MIT License or Apache License, Version 2.0.
+
+================================================================================
+2. Bundled Fonts & Typography Metrics (`assets/fonts/`, `engine/OFL-*.txt`)
+================================================================================
+- Inter (`engine/OFL-inter.txt`)
+  Copyright (c) 2016 The Inter Project Authors (https://github.com/rsms/inter)
+  License: SIL Open Font License, Version 1.1
+
+- Carlito (`assets/fonts/Carlito-*.ttf`, `engine/OFL-carlito.txt`)
+  Copyright 2013 The Carlito Project Authors (https://github.com/googlefonts/carlito)
+  License: SIL Open Font License, Version 1.1
+
+- Arimo (`assets/fonts/Arimo-*.ttf`)
+  License: Apache License, Version 2.0
+
+Additional open-source font families and notice files bundled inside `engine/` (including `OFL-*.txt` and `engine/licenses/`) retain their original licenses.
+
+================================================================================
+3. Vector Icons & Sandboxed Runtime (`mcp/src/`)
+================================================================================
+- Lucide-compatible vector icon paths (`mcp/src/core/shapes/lucide.ts`)
+  Based on Lucide Icons (https://lucide.dev)
+  License: ISC License
+
+- quickjs-emscripten (`mcp/package.json`)
+  QuickJS WebAssembly sandbox used for deterministic script execution
+  License: MIT License
+
+- PptxGenJS, fflate, fast-xml-parser, opentype.js, officeparser, @modelcontextprotocol/sdk, Zod, React, Vite
+  See `mcp/package.json` and `mcp/pnpm-lock.yaml` for exact versions and upstream MIT / Apache-2.0 / ISC licenses.
