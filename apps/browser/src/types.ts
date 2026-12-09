@@ -38,6 +38,11 @@ export interface CompiledElement {
   paths?: string[];
   iconName?: string;
   // connector
+  fromSite?: number;
+  toSite?: number;
+  flipH?: boolean;
+  flipV?: boolean;
+  route?: "straight" | "elbow";
   arrowEnd?: boolean;
   label?: string;
   // table

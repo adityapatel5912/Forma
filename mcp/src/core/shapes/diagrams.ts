@@ -97,7 +97,18 @@ function snap8pt(inches: number): number {
 function computeConnectionSites(
   from: PlacedNode,
   to: PlacedNode,
-): { fromSite: number; toSite: number; x: number; y: number; w: number; h: number } {
+  preferHorizontal = false,
+): {
+  fromSite: number;
+  toSite: number;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  flipH: boolean;
+  flipV: boolean;
+  route: "straight" | "elbow";
+} {
   const fcx = from.x + from.w / 2;
   const fcy = from.y + from.h / 2;
   const tcx = to.x + to.w / 2;
@@ -113,7 +124,7 @@ function computeConnectionSites(
   let ex = to.x;
   let ey = tcy;
 
-  if (Math.abs(dx) >= Math.abs(dy)) {
+  if ((preferHorizontal && Math.abs(dx) >= 0.05) || Math.abs(dx) >= Math.abs(dy)) {
     if (dx >= 0) {
       fromSite = 3;
       toSite = 1;
@@ -145,13 +156,24 @@ function computeConnectionSites(
     ey = to.y + to.h;
   }
 
+  const rawW = Math.abs(ex - sx);
+  const rawH = Math.abs(ey - sy);
+  const w = rawW < 0.005 ? 0 : rawW;
+  const h = rawH < 0.005 ? 0 : rawH;
+  const flipH = w > 0 && ex < sx;
+  const flipV = h > 0 && ey < sy;
+  const route: "straight" | "elbow" = w > 0.05 && h > 0.05 ? "elbow" : "straight";
+
   return {
     fromSite,
     toSite,
-    x: Math.min(sx, ex),
-    y: Math.min(sy, ey),
-    w: Math.max(0.02, Math.abs(ex - sx)),
-    h: Math.max(0.02, Math.abs(ey - sy)),
+    x: w === 0 ? sx : Math.min(sx, ex),
+    y: h === 0 ? sy : Math.min(sy, ey),
+    w,
+    h,
+    flipH,
+    flipV,
+    route,
   };
 }
 
@@ -164,21 +186,22 @@ function nodeBorderColor(theme: ThemeTokens, shape?: ComboShapeLanguage): string
 function solveFlowOrChevron(
   nodes: DiagramNodeInput[],
   bounds: DiagramBounds,
-  preset: "roundRect" | "chevron",
+  _preset: "roundRect" | "chevron",
   prefix: string,
 ): PlacedNode[] {
   const count = nodes.length;
   const rows = count > 5 ? 2 : 1;
   const perRow = Math.ceil(count / rows);
-  const gapX = preset === "chevron" ? 0.14 : 0.34;
+  // Generous gapX and flush roundRect cards guarantee glued arrows never clip inside V-notches
+  const gapX = 0.44;
   const gapY = 0.42;
 
   const desiredW = Math.max(
-    ...nodes.map((n) => measureTextWidthIn(n.label, 14) + 0.55),
-    1.5,
+    ...nodes.map((n) => measureTextWidthIn(n.label, 14) + 0.65),
+    1.65,
   );
   const maxCellW = (bounds.w - gapX * (perRow - 1)) / perRow;
-  const nodeW = Math.min(maxCellW, Math.max(1.5, Math.min(desiredW, 3.1)));
+  const nodeW = Math.min(maxCellW, Math.max(1.65, Math.min(desiredW, 3.1)));
   const rowW = perRow * nodeW + gapX * (perRow - 1);
   const startX = bounds.x + Math.max(0, (bounds.w - rowW) / 2);
 
@@ -198,20 +221,108 @@ function solveFlowOrChevron(
       y,
       w: nodeW,
       h: nodeH,
-      preset,
+      preset: "roundRect",
     };
   });
 }
 
+function assignTopologicalColumns(
+  nodes: DiagramNodeInput[],
+  edges: DiagramEdgeInput[],
+): Map<number, DiagramNodeInput[]> {
+  const idxById = new Map(nodes.map((n, i) => [n.id, i]));
+  const inDeg = new Array<number>(nodes.length).fill(0);
+  const adj: number[][] = nodes.map(() => []);
+
+  for (const e of edges) {
+    const u = idxById.get(e.from);
+    const v = idxById.get(e.to);
+    if (u !== undefined && v !== undefined && u !== v && !adj[u].includes(v)) {
+      adj[u].push(v);
+      inDeg[v]++;
+    }
+  }
+
+  const rank = new Array<number>(nodes.length).fill(0);
+  const queue: number[] = [];
+  for (let i = 0; i < nodes.length; i++) {
+    if (inDeg[i] === 0) queue.push(i);
+  }
+  if (queue.length === 0 && nodes.length > 0) queue.push(0);
+
+  const visits = new Array<number>(nodes.length).fill(0);
+  while (queue.length > 0) {
+    const u = queue.shift() as number;
+    for (const v of adj[u]) {
+      if (rank[v] < rank[u] + 1 && visits[v] < nodes.length) {
+        rank[v] = rank[u] + 1;
+        visits[v]++;
+        queue.push(v);
+      }
+    }
+  }
+
+  const cols = new Map<number, DiagramNodeInput[]>();
+  nodes.forEach((n, i) => {
+    const col = rank[i];
+    const list = cols.get(col) ?? [];
+    list.push(n);
+    cols.set(col, list);
+  });
+  return cols;
+}
+
 function solveArchitecture(
   nodes: DiagramNodeInput[],
+  edges: DiagramEdgeInput[],
   bounds: DiagramBounds,
   prefix: string,
-): PlacedNode[] {
-  // Group nodes into up to 3 horizontal tiers if `layer` is provided, else balanced 2-row or 1-row
+): { placed: PlacedNode[]; horizontalDag: boolean } {
   const hasExplicitLayers = nodes.some((n) => n.layer !== undefined);
-  const tiers = new Map<number, DiagramNodeInput[]>();
 
+  // Explicit layers render top-to-bottom tiers; implicit edge DAGs lay out left-to-right columns so branches never cross boxes
+  if (!hasExplicitLayers && edges.length > 0 && nodes.length >= 2) {
+    const cols = assignTopologicalColumns(nodes, edges);
+    const orderedCols = [...cols.keys()].sort((a, b) => a - b);
+    const colCount = orderedCols.length;
+    if (colCount >= 2 && colCount <= 4) {
+      const gapX = 0.52;
+      const maxColW = (bounds.w - gapX * (colCount - 1)) / colCount;
+      const nodeW = Math.min(maxColW, 3.15);
+      const totalW = colCount * nodeW + gapX * (colCount - 1);
+      const startX = bounds.x + Math.max(0, (bounds.w - totalW) / 2);
+
+      const placed: PlacedNode[] = [];
+      let globalIdx = 0;
+
+      orderedCols.forEach((colKey, colIdx) => {
+        const colNodes = cols.get(colKey) ?? [];
+        const gapY = 0.36;
+        const maxH = (bounds.h - gapY * (colNodes.length - 1)) / colNodes.length;
+        const nodeH = Math.min(maxH, colNodes.length === 1 ? 2.15 : 1.95);
+        const colH = colNodes.length * nodeH + gapY * (colNodes.length - 1);
+        const startY = bounds.y + Math.max(0, (bounds.h - colH) / 2);
+        const x = startX + colIdx * (nodeW + gapX);
+
+        colNodes.forEach((input, rowIdx) => {
+          globalIdx++;
+          placed.push({
+            input,
+            name: `${prefix}node_${globalIdx}`,
+            x,
+            y: startY + rowIdx * (nodeH + gapY),
+            w: nodeW,
+            h: nodeH,
+            preset: "roundRect",
+          });
+        });
+      });
+
+      return { placed, horizontalDag: true };
+    }
+  }
+
+  const tiers = new Map<number, DiagramNodeInput[]>();
   if (hasExplicitLayers) {
     for (const n of nodes) {
       const l = n.layer ?? 0;
@@ -239,7 +350,7 @@ function solveArchitecture(
 
   orderedLayers.forEach((layerKey, rowIdx) => {
     const rowNodes = tiers.get(layerKey) ?? [];
-    const gapX = 0.34;
+    const gapX = 0.36;
     const maxW = (bounds.w - gapX * (rowNodes.length - 1)) / rowNodes.length;
     const nodeW = Math.min(maxW, 3.2);
     const rowW = rowNodes.length * nodeW + gapX * (rowNodes.length - 1);
@@ -260,7 +371,7 @@ function solveArchitecture(
     });
   });
 
-  return placed;
+  return { placed, horizontalDag: false };
 }
 
 function solveLayeredStack(
@@ -347,8 +458,8 @@ function solveHubSpoke(
   bounds: DiagramBounds,
   prefix: string,
 ): PlacedNode[] {
-  const hubW = Math.min(2.6, Math.max(1.8, bounds.w * 0.23));
-  const hubH = Math.min(1.5, Math.max(1.0, bounds.h * 0.28));
+  const hubW = Math.min(3.15, Math.max(2.2, bounds.w * 0.265));
+  const hubH = Math.min(1.72, Math.max(1.22, bounds.h * 0.32));
   const cx = bounds.x + bounds.w / 2;
   const cy = bounds.y + bounds.h / 2;
 
@@ -367,10 +478,10 @@ function solveHubSpoke(
   const spokes = nodes.slice(1);
   if (spokes.length === 0) return placed;
 
-  const spokeW = Math.min(2.35, Math.max(1.55, bounds.w * 0.2));
-  const spokeH = Math.min(1.15, Math.max(0.8, bounds.h * 0.21));
-  const rx = Math.max(hubW / 2 + spokeW / 2 + 0.38, bounds.w / 2 - spokeW / 2 - 0.12);
-  const ry = Math.max(hubH / 2 + spokeH / 2 + 0.3, bounds.h / 2 - spokeH / 2 - 0.1);
+  const spokeW = Math.min(2.65, Math.max(1.7, bounds.w * 0.22));
+  const spokeH = Math.min(1.2, Math.max(0.84, bounds.h * 0.22));
+  const rx = Math.max(hubW / 2 + spokeW / 2 + 0.42, bounds.w / 2 - spokeW / 2 - 0.12);
+  const ry = Math.max(hubH / 2 + spokeH / 2 + 0.32, bounds.h / 2 - spokeH / 2 - 0.08);
 
   spokes.forEach((input, idx) => {
     const angle = -Math.PI / 2 + (2 * Math.PI * idx) / spokes.length;
@@ -431,13 +542,17 @@ export function compileDiagramElements(input: DiagramCompileInput): CompiledElem
   const edgeGroup = input.targetGroup ? input.targetGroup : "edges";
 
   let placedNodes: PlacedNode[];
+  let horizontalDag = false;
   switch (input.diagramType) {
     case "chevron-process":
-      placedNodes = solveFlowOrChevron(input.nodes, input.bounds, "chevron", prefix);
+      placedNodes = solveFlowOrChevron(input.nodes, input.bounds, "roundRect", prefix);
       break;
-    case "architecture":
-      placedNodes = solveArchitecture(input.nodes, input.bounds, prefix);
+    case "architecture": {
+      const arch = solveArchitecture(input.nodes, input.edges, input.bounds, prefix);
+      placedNodes = arch.placed;
+      horizontalDag = arch.horizontalDag;
       break;
+    }
     case "layered-stack":
       placedNodes = solveLayeredStack(input.nodes, input.bounds, prefix);
       break;
@@ -514,10 +629,23 @@ export function compileDiagramElements(input: DiagramCompileInput): CompiledElem
     };
     elements.push(rectEl);
 
+    if (input.diagramType === "chevron-process") {
+      elements.push({
+        kind: "rect",
+        name: `${prefix}node_bar_${idx + 1}`,
+        targetGroup,
+        x: node.x,
+        y: node.y,
+        w: node.w,
+        h: input.shape?.accentBarHeightIn ?? 0.055,
+        fill: isHighlight ? input.theme.colors.accent : input.theme.colors.primary,
+      });
+    }
+
     const compact = node.h < 1.15;
     const hasIcon = Boolean(node.input.icon);
     const iconSize = compact ? 0.26 : 0.34;
-    const textPadX = node.preset === "chevron" ? 0.24 : 0.16;
+    const textPadX = 0.14;
 
     if (hasIcon) {
       const ico = resolveLucideIcon(node.input.icon);
@@ -552,8 +680,8 @@ export function compileDiagramElements(input: DiagramCompileInput): CompiledElem
     const textX = compact && hasIcon ? node.x + textPadX + iconSize + 0.1 : node.x + textPadX;
     const textW =
       compact && hasIcon ? Math.max(0.6, node.w - textPadX * 2 - iconSize - 0.1) : node.w - textPadX * 2;
-    const textY = !compact && hasIcon ? node.y + iconSize + 0.26 : node.y + 0.1;
-    const textH = !compact && hasIcon ? Math.max(0.45, node.h - iconSize - 0.34) : Math.max(0.4, node.h - 0.2);
+    const textY = !compact && hasIcon ? node.y + iconSize + 0.22 : node.y + 0.08;
+    const textH = !compact && hasIcon ? Math.max(0.5, node.h - iconSize - 0.28) : Math.max(0.42, node.h - 0.16);
 
     elements.push({
       kind: "text",
@@ -566,8 +694,8 @@ export function compileDiagramElements(input: DiagramCompileInput): CompiledElem
       w: textW,
       h: textH,
       fontFace: input.theme.fontFamily,
-      fontSizePt: compact ? 13 : 15,
-      minFontSizePt: 10,
+      fontSizePt: compact ? 13 : 14,
+      minFontSizePt: 11,
       color: input.theme.colors.textPrimary,
       bgColor: fill,
       align: compact && hasIcon ? "left" : "center",
@@ -595,7 +723,7 @@ export function compileDiagramElements(input: DiagramCompileInput): CompiledElem
     const toNode = nodeById.get(edge.to);
     if (!fromNode || !toNode) return;
 
-    const sites = computeConnectionSites(fromNode, toNode);
+    const sites = computeConnectionSites(fromNode, toNode, horizontalDag);
     const conn: CompiledConnectorElement = {
       kind: "connector",
       name: `${prefix}edge_${idx + 1}`,
@@ -608,6 +736,9 @@ export function compileDiagramElements(input: DiagramCompileInput): CompiledElem
       toShapeName: toNode.name,
       fromSite: sites.fromSite,
       toSite: sites.toSite,
+      flipH: sites.flipH,
+      flipV: sites.flipV,
+      route: sites.route,
       stroke: input.theme.colors.primary,
       strokeWidthPt: input.shape?.connectorStrokePt ?? 1.5,
       arrowEnd: true,
@@ -650,6 +781,8 @@ export function buildGluedConnectorXml(
   const lnW = Math.round((conn.strokeWidthPt || 1.5) * 12700);
   const strokeHex = stripHash(conn.stroke);
   const tailEnd = conn.arrowEnd !== false ? '<a:tailEnd type="triangle" w="med" len="med"/>' : "";
+  const flipAttrs = `${conn.flipH ? ' flipH="1"' : ""}${conn.flipV ? ' flipV="1"' : ""}`;
+  const prst = conn.route === "elbow" ? "bentConnector3" : "straightConnector1";
 
   return (
     `<p:cxnSp>` +
@@ -662,8 +795,8 @@ export function buildGluedConnectorXml(
     `<p:nvPr/>` +
     `</p:nvCxnSpPr>` +
     `<p:spPr>` +
-    `<a:xfrm><a:off x="${xEmu}" y="${yEmu}"/><a:ext cx="${wEmu}" cy="${hEmu}"/></a:xfrm>` +
-    `<a:prstGeom prst="straightConnector1"><a:avLst/></a:prstGeom>` +
+    `<a:xfrm${flipAttrs}><a:off x="${xEmu}" y="${yEmu}"/><a:ext cx="${wEmu}" cy="${hEmu}"/></a:xfrm>` +
+    `<a:prstGeom prst="${prst}"><a:avLst/></a:prstGeom>` +
     `<a:ln w="${lnW}"><a:solidFill><a:srgbClr val="${strokeHex}"/></a:solidFill>${tailEnd}</a:ln>` +
     `</p:spPr>` +
     `</p:cxnSp>`

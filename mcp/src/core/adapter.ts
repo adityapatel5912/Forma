@@ -180,8 +180,8 @@ function renderCompiledElement(
       y: el.y,
       w: el.w,
       h: el.h,
-      showTitle: Boolean(el.title),
-      title: el.title ?? "",
+      showTitle: false,
+      title: "",
       titleColor: stripHash(el.textColor),
       chartColors: el.colors.map(stripHash),
       catAxisLabelColor: stripHash(el.textColor),
@@ -329,8 +329,10 @@ const execFileAsync = promisify(execFile);
  */
 export function resolveDesktopEngineBinary(repoRoot = process.cwd()): string | undefined {
   const candidates = [
+    path.resolve(repoRoot, "engine/forma-slides.exe"),
     path.resolve(repoRoot, "engine/forma.exe"),
     path.resolve(repoRoot, "engine/deckcraft.exe"),
+    path.resolve(repoRoot, "../engine/forma-slides.exe"),
     path.resolve(repoRoot, "../engine/forma.exe"),
     path.resolve(repoRoot, "../engine/deckcraft.exe"),
   ];
@@ -338,14 +340,12 @@ export function resolveDesktopEngineBinary(repoRoot = process.cwd()): string | u
 }
 
 /**
- * Resolves the pre-built CLI binary (`engine/forma-cli.exe`).
+ * Resolves the pre-built headless CLI binary (`engine/forma-cli.exe`).
  */
 export function resolveCliEngineBinary(repoRoot = process.cwd()): string | undefined {
   const candidates = [
-    path.resolve(repoRoot, "engine/forma-slides.exe"),
     path.resolve(repoRoot, "engine/forma-cli.exe"),
     path.resolve(repoRoot, "engine/deckcraft-cli.exe"),
-    path.resolve(repoRoot, "../engine/forma-slides.exe"),
     path.resolve(repoRoot, "../engine/forma-cli.exe"),
     path.resolve(repoRoot, "../engine/deckcraft-cli.exe"),
   ];

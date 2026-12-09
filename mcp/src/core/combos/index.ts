@@ -92,11 +92,11 @@ export const COMBO_PRESETS: Record<ComboId, ComboPreset> = {
       name: "executive-snappy",
       defaultTransition: "fade",
       titleTransition: "fade",
-      headingPreset: "fade",
-      bodyPreset: "fly_in",
-      durationMs: 180,
+      headingPreset: "float_in",
+      bodyPreset: "float_in",
+      durationMs: 300,
       decel: 80000,
-      staggerMs: 110,
+      staggerMs: 85,
       preferMorph: true,
       chartBuild: "byCategory",
       dimOthers: false,
@@ -562,28 +562,47 @@ export function buildComboMotionForSlide(slide: NativeSlide, combo: ComboPreset)
           trigger: "with-previous",
           durationMs: mp.durationMs,
         },
+        {
+          target: "attribution",
+          preset: "fade",
+          trigger: "after-previous",
+          durationMs: 260,
+          delayMs: 80,
+        },
       ],
     };
   }
 
   const bodyTarget = defaultTargetForSlide(slide);
+  const steps: SlideMotion["steps"] = [
+    {
+      target: "heading",
+      preset: mp.headingPreset,
+      trigger: "with-previous",
+      durationMs: mp.durationMs,
+    },
+    {
+      target: bodyTarget,
+      preset: mp.bodyPreset,
+      trigger: "stagger",
+      durationMs: mp.durationMs,
+      delayMs: mp.staggerMs,
+    },
+  ];
+
+  if (slide.archetype === "diagram") {
+    steps.push({
+      target: "edges",
+      preset: "wipe",
+      trigger: "after-previous",
+      durationMs: 220,
+      delayMs: 40,
+    });
+  }
+
   return {
     transition,
-    steps: [
-      {
-        target: "heading",
-        preset: mp.headingPreset,
-        trigger: "with-previous",
-        durationMs: mp.durationMs,
-      },
-      {
-        target: bodyTarget,
-        preset: mp.bodyPreset,
-        trigger: "stagger",
-        durationMs: mp.durationMs,
-        delayMs: mp.staggerMs,
-      },
-    ],
+    steps,
   };
 }
 

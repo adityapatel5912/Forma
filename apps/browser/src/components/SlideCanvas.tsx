@@ -99,11 +99,32 @@ export function SlideCanvas({
     }
   }
 
-  const totalNonChrome = Math.max(
-    1,
-    compiled.elements.filter((e) => e.targetGroup !== "chrome").length,
-  );
-  let revealCounter = 0;
+  // Compute grouped stagger beats so card + icon + label move together, and connectors arrive after nodes
+  const beatKeyFor = (el: CompiledElement): string => {
+    if (el.kind === "connector") return `edge_${el.name}`;
+    if (/(_heading|_title|_subtitle|_footer)(?:_|$)/.test(el.name) && !el.name.includes("_card_") && !el.name.includes("_bento_") && !el.name.includes("_node_")) {
+      return "head";
+    }
+    const numMatch = /_(\d+)$/.exec(el.name);
+    if (numMatch) return `grp_${numMatch[1]}`;
+    const colMatch = /_(left|right)(?:_|$)/.exec(el.name);
+    if (colMatch) return `grp_${colMatch[1]}`;
+    return `item_${el.name}`;
+  };
+
+  const nonChromeEls = compiled.elements.filter((e) => e.targetGroup !== "chrome");
+  const beatOrder = new Map<string, number>();
+  for (const el of nonChromeEls) {
+    if (el.kind === "connector") continue;
+    const k = beatKeyFor(el);
+    if (!beatOrder.has(k)) beatOrder.set(k, beatOrder.size);
+  }
+  for (const el of nonChromeEls) {
+    if (el.kind !== "connector") continue;
+    const k = beatKeyFor(el);
+    if (!beatOrder.has(k)) beatOrder.set(k, beatOrder.size);
+  }
+  const totalBeats = Math.max(1, beatOrder.size);
 
   return (
     <svg
@@ -152,12 +173,12 @@ export function SlideCanvas({
             wIn = lerp(morphSrc.w, el.w, eased);
             hIn = lerp(morphSrc.h, el.h, eased);
           } else if (el.targetGroup !== "chrome") {
-            const idx = revealCounter++;
-            const stepStart = (idx / totalNonChrome) * 0.65;
+            const idx = beatOrder.get(beatKeyFor(el)) ?? 0;
+            const stepStart = (idx / totalBeats) * 0.65;
             const localT = Math.max(0, Math.min(1, (scrubberProgress - stepStart) / 0.35));
-            const eased = 1 - Math.pow(1 - localT, 3);
+            const eased = 1 - Math.pow(1 - localT, 3.2);
             opacity = eased;
-            translateY = (1 - eased) * 14;
+            translateY = el.kind === "connector" ? 0 : (1 - eased) * 11;
           }
         }
 
@@ -222,22 +243,42 @@ export function SlideCanvas({
             </g>
           );
         } else if (el.kind === "connector") {
-          const x1 = x;
-          const y1 = y + h / 2;
-          const x2 = x + w;
-          const y2 = y + h / 2;
-          const vertical = h > w * 1.4;
-          rendered = (
-            <line
-              x1={vertical ? x + w / 2 : x1}
-              y1={vertical ? y : y1}
-              x2={vertical ? x + w / 2 : x2}
-              y2={vertical ? y + h : y2}
-              stroke={el.stroke ?? "#111214"}
-              strokeWidth={(el.strokeWidthPt ?? 1.5) * 1.15}
-              markerEnd={el.arrowEnd !== false ? `url(#arrow-${compiled.slideId})` : undefined}
-            />
-          );
+          const sx = el.flipH ? x + w : x;
+          const sy = el.flipV ? y + h : y;
+          const ex = el.flipH ? x : x + w;
+          const ey = el.flipV ? y : y + h;
+          const stroke = el.stroke ?? "#111214";
+          const sw = (el.strokeWidthPt ?? 1.5) * 1.15;
+          const marker = el.arrowEnd !== false ? `url(#arrow-${compiled.slideId})` : undefined;
+
+          if (el.route === "elbow" && w > 1 && h > 1) {
+            const horiz = el.fromSite === 1 || el.fromSite === 3;
+            const pts = horiz
+              ? `${sx},${sy} ${(sx + ex) / 2},${sy} ${(sx + ex) / 2},${ey} ${ex},${ey}`
+              : `${sx},${sy} ${sx},${(sy + ey) / 2} ${ex},${(sy + ey) / 2} ${ex},${ey}`;
+            rendered = (
+              <polyline
+                points={pts}
+                fill="none"
+                stroke={stroke}
+                strokeWidth={sw}
+                strokeLinejoin="round"
+                markerEnd={marker}
+              />
+            );
+          } else {
+            rendered = (
+              <line
+                x1={sx}
+                y1={sy}
+                x2={ex}
+                y2={ey}
+                stroke={stroke}
+                strokeWidth={sw}
+                markerEnd={marker}
+              />
+            );
+          }
         } else if (el.kind === "text") {
           const pxFont = Math.round((el.fontSizePt ?? 16) * 1.25);
           rendered = (

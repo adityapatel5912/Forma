@@ -29,7 +29,14 @@ const VALID_CHILD_ORDER = [
   "p:extLst",
 ] as const;
 
-const EASED_PRESETS = new Set<AnimationPreset>(["fly_in", "wipe", "zoom"]);
+const EASED_PRESETS = new Set<AnimationPreset>([
+  "fly_in",
+  "float_in",
+  "wipe",
+  "zoom",
+  "fade",
+  "stagger_bullets",
+]);
 
 function escapeXmlAttr(value: string): string {
   return value
@@ -154,8 +161,8 @@ function resolveEffectSpec(
 
   switch (preset) {
     case "appear":
-    case "stagger_bullets":
       return { presetId: 1, filter: null, presetClass: "entr" };
+    case "stagger_bullets":
     case "fade":
       return { presetId: 10, filter: "fade", presetClass: "entr" };
     case "wipe":
@@ -171,15 +178,16 @@ function resolveEffectSpec(
         presetClass: "entr",
       };
     case "float_in":
+      // Native PowerPoint Float Up (presetID 42): fade + subtle 3.5% lift, never harsh full-screen slide
       return {
         presetId: 42,
-        filter: `slide(${direction ? slideDirMap[direction] : "fromBottom"})`,
+        filter: "fade",
         presetClass: "entr",
       };
     case "bounce":
       return { presetId: 26, filter: "slide(fromBottom)", presetClass: "entr" };
     case "zoom":
-      return { presetId: 23, filter: "box(out)", presetClass: "entr" };
+      return { presetId: 23, filter: "fade", presetClass: "entr" };
     case "split":
       return { presetId: 16, filter: "barn(outVertical)", presetClass: "entr" };
     case "wheel":
@@ -222,7 +230,16 @@ function groupShapesForStagger(shapes: ShapeInfo[]): ShapeInfo[][] {
     const numMatch = /_(\d+)$/.exec(s.name);
     const colMatch = /_(left|right)(?:_|$)/.exec(s.name);
     const headMatch = /_heading(?:_|$)/.exec(s.name);
-    const key = numMatch ? numMatch[1] : colMatch ? colMatch[1] : headMatch ? "heading" : s.name;
+    const isEdge = s.name.includes("_edge_");
+    const key = isEdge
+      ? `edge_${numMatch ? numMatch[1] : s.name}`
+      : numMatch
+        ? numMatch[1]
+        : colMatch
+          ? colMatch[1]
+          : headMatch
+            ? "heading"
+            : s.name;
     const list = groups.get(key) ?? [];
     list.push(s);
     groups.set(key, list);
@@ -230,16 +247,42 @@ function groupShapesForStagger(shapes: ShapeInfo[]): ShapeInfo[][] {
   return [...groups.values()];
 }
 
+function connectorWipeDir(conn?: CompiledConnectorElement): AnimationDirection {
+  if (!conn) return "from-left";
+  if (conn.fromSite === 3) return "from-left";
+  if (conn.fromSite === 1) return "from-right";
+  if (conn.fromSite === 2) return "from-top";
+  return "from-bottom";
+}
+
+function isHeadOrChromeShape(name: string): boolean {
+  return /_(heading|title|subtitle|footer|rule|axis|matrix_v_axis|matrix_h_axis)(?:_|$)/.test(name) &&
+    !name.includes("_card_") &&
+    !name.includes("_bento_") &&
+    !name.includes("_left_") &&
+    !name.includes("_right_") &&
+    !name.includes("_node_");
+}
+
+function isAccentLineShape(name: string): boolean {
+  return name.endsWith("_rule") || name.includes("_axis") || name.includes("_divider");
+}
+
 /**
  * Generates validated ECMA-376 `<p:timing>` XML for a slide's motion steps.
- * Supports default deceleration easing (`decel="80000"`) on `fly_in`/`wipe`/`zoom`,
+ * Supports multi-beat Keynote choreography (header/chrome -> staggered groups -> directional edges),
+ * native float/zoom micro-motion with deceleration easing (`decel="80000"`),
  * `byCategory`/`bySeries` chart builds, and `dim-others` emphasis beats.
  */
 export function buildTimingXml(
   slideId: string,
   steps: MotionStep[],
   shapes: ShapeInfo[],
-  defaults?: { decel?: number; chartBuild?: "byCategory" | "bySeries" | "none" },
+  defaults?: {
+    decel?: number;
+    chartBuild?: "byCategory" | "bySeries" | "none";
+    compiledElements?: CompiledElement[];
+  },
 ): { xml: string; matchedSteps: number; matchedShapes: number } {
   if (steps.length === 0) return { xml: "", matchedSteps: 0, matchedShapes: 0 };
 
@@ -257,6 +300,65 @@ export function buildTimingXml(
   let cumulativeMs = 0;
   const defaultDecel = defaults?.decel ?? 80000;
 
+  const connByName = new Map<string, CompiledConnectorElement>();
+  for (const el of defaults?.compiledElements ?? []) {
+    if (el.kind === "connector") connByName.set(el.name, el);
+  }
+
+  const pushEntranceNode = (
+    activeGroup: { delay: string; innerNodes: string[] },
+    shape: ShapeInfo,
+    delayMs: number,
+    preset: AnimationPreset,
+    durMs: number,
+    decelAttr: string,
+    nodeType: "clickEffect" | "withEffect",
+    direction?: AnimationDirection,
+  ): void => {
+    const dir = direction ?? (shape.name.includes("_edge_") ? connectorWipeDir(connByName.get(shape.name)) : undefined);
+    const { presetId, filter, presetClass } = resolveEffectSpec(preset, dir);
+    const parInnerId = allocId();
+
+    if (presetClass === "emph") {
+      const animId = allocId();
+      const emphBlock =
+        preset === "dim-others"
+          ? `<p:par><p:cTn id="${parInnerId}" presetID="${presetId}" presetClass="emph" presetSubtype="0" fill="hold" grpId="0" nodeType="${nodeType}">` +
+            `<p:stCondLst><p:cond delay="${delayMs}"/></p:stCondLst>` +
+            `<p:childTnLst><p:anim calcmode="lin" valueType="num"><p:cBhvr><p:cTn id="${animId}" dur="${durMs}" fill="hold"/><p:tgtEl><p:spTgt spid="${shape.spid}"/></p:tgtEl>` +
+            `<p:attrNameLst><p:attrName>style.opacity</p:attrName></p:attrNameLst></p:cBhvr>` +
+            `<p:tavLst><p:tav tm="0"><p:val><p:fltVal val="1"/></p:val></p:tav><p:tav tm="100000"><p:val><p:fltVal val="0.45"/></p:val></p:tav></p:tavLst></p:anim></p:childTnLst></p:cTn></p:par>`
+          : `<p:par><p:cTn id="${parInnerId}" presetID="${presetId}" presetClass="emph" presetSubtype="0" fill="hold" grpId="0" nodeType="${nodeType}">` +
+            `<p:stCondLst><p:cond delay="${delayMs}"/></p:stCondLst>` +
+            `<p:childTnLst><p:set><p:cBhvr><p:cTn id="${animId}" dur="${durMs}" fill="hold"/><p:tgtEl><p:spTgt spid="${shape.spid}"/></p:tgtEl>` +
+            `<p:attrNameLst><p:attrName>style.visibility</p:attrName></p:attrNameLst></p:cBhvr><p:to><p:strVal val="visible"/></p:to></p:set></p:childTnLst></p:cTn></p:par>`;
+      activeGroup.innerNodes.push(emphBlock);
+      return;
+    }
+
+    const setCtnId = allocId();
+    const effectNode = filter
+      ? `<p:animEffect transition="in" filter="${escapeXmlAttr(filter)}"><p:cBhvr><p:cTn id="${allocId()}" dur="${durMs}" fill="hold"${decelAttr}/><p:tgtEl><p:spTgt spid="${shape.spid}"/></p:tgtEl></p:cBhvr></p:animEffect>`
+      : "";
+
+    // Subtle Keynote-grade micro-lift on float_in & stagger_bullets text/cards (non-connector shapes)
+    const microMotion =
+      (preset === "float_in" || preset === "stagger_bullets") && !shape.name.includes("_edge_")
+        ? `<p:anim calcmode="lin" valueType="num"><p:cBhvr additive="base"><p:cTn id="${allocId()}" dur="${durMs}" fill="hold"${decelAttr}/><p:tgtEl><p:spTgt spid="${shape.spid}"/></p:tgtEl><p:attrNameLst><p:attrName>ppt_y</p:attrName></p:attrNameLst></p:cBhvr><p:tavLst><p:tav tm="0"><p:val><p:strVal val="#ppt_y+0.028"/></p:val></p:tav><p:tav tm="100000"><p:val><p:strVal val="#ppt_y"/></p:val></p:tav></p:tavLst></p:anim>`
+        : preset === "zoom" && !shape.name.includes("_edge_")
+          ? `<p:animScale><p:cBhvr><p:cTn id="${allocId()}" dur="${durMs}" fill="hold"${decelAttr}/><p:tgtEl><p:spTgt spid="${shape.spid}"/></p:tgtEl></p:cBhvr><p:from x="93000" y="93000"/><p:to x="100000" y="100000"/></p:animScale>`
+          : "";
+
+    const effectBlock =
+      `<p:par><p:cTn id="${parInnerId}" presetID="${presetId}" presetClass="entr" presetSubtype="0" fill="hold"${decelAttr} grpId="0" nodeType="${nodeType}">` +
+      `<p:stCondLst><p:cond delay="${delayMs}"/></p:stCondLst>` +
+      `<p:childTnLst><p:set><p:cBhvr><p:cTn id="${setCtnId}" dur="1" fill="hold"><p:stCondLst><p:cond delay="0"/></p:stCondLst></p:cTn>` +
+      `<p:tgtEl><p:spTgt spid="${shape.spid}"/></p:tgtEl><p:attrNameLst><p:attrName>style.visibility</p:attrName></p:attrNameLst></p:cBhvr>` +
+      `<p:to><p:strVal val="visible"/></p:to></p:set>${effectNode}${microMotion}</p:childTnLst></p:cTn></p:par>`;
+
+    activeGroup.innerNodes.push(effectBlock);
+  };
+
   for (const step of steps) {
     const targets = matchTargetShapes(shapes, slideId, step.target);
     if (targets.length === 0) continue;
@@ -264,10 +366,15 @@ export function buildTimingXml(
     matchedSteps++;
     matchedShapes += targets.length;
 
-    const dur = step.durationMs ?? (step.preset === "appear" ? 1 : 380);
+    const baseDur = step.durationMs ?? (step.preset === "appear" ? 1 : 320);
+    const dur = step.preset === "appear" ? baseDur : Math.max(240, baseDur);
     const baseDelay = step.delayMs ?? 0;
-    const { presetId, filter, presetClass } = resolveEffectSpec(step.preset, step.direction);
-    const stepDecel = step.decel ?? (EASED_PRESETS.has(step.preset) ? defaultDecel : undefined);
+    const stepDecel =
+      step.decel !== undefined && step.decel >= 70000
+        ? step.decel
+        : EASED_PRESETS.has(step.preset)
+          ? defaultDecel
+          : undefined;
     const decelAttr = stepDecel !== undefined ? ` decel="${stepDecel}"` : "";
 
     if (step.trigger === "on-click" || clickGroups.length === 0) {
@@ -281,60 +388,109 @@ export function buildTimingXml(
     }
 
     const activeGroup = clickGroups[clickGroups.length - 1];
+    const stepStartMs = step.trigger === "after-previous" ? cumulativeMs + baseDelay : baseDelay;
+    let stepMaxEndMs = stepStartMs;
+
+    if (step.target === "all" && targets.length > 2) {
+      // Orchestrate multi-beat Keynote choreography automatically for single-step "all" slides
+      const headChrome = targets.filter((s) => isHeadOrChromeShape(s.name));
+      const edgeShapes = targets.filter((s) => s.name.includes("_edge_"));
+      const bodyShapes = targets.filter((s) => !isHeadOrChromeShape(s.name) && !s.name.includes("_edge_"));
+
+      for (const s of headChrome) {
+        const isFirst = activeGroup.innerNodes.length === 0;
+        const nodeType: "clickEffect" | "withEffect" =
+          isFirst && step.trigger === "on-click" ? "clickEffect" : "withEffect";
+        if (isAccentLineShape(s.name)) {
+          pushEntranceNode(activeGroup, s, stepStartMs + 50, "wipe", 220, ` decel="${defaultDecel}"`, nodeType, "from-left");
+        } else {
+          const isSub = s.name.includes("_subtitle") || s.name.includes("_footer");
+          pushEntranceNode(
+            activeGroup,
+            s,
+            stepStartMs + (isSub ? 75 : 0),
+            step.preset === "appear" ? "appear" : "float_in",
+            280,
+            ` decel="${defaultDecel}"`,
+            nodeType,
+          );
+        }
+        stepMaxEndMs = Math.max(stepMaxEndMs, stepStartMs + 280);
+      }
+
+      const bodyBatches = groupShapesForStagger(bodyShapes);
+      const bodyBaseMs = stepStartMs + (headChrome.length > 0 ? 95 : 0);
+      const staggerInterval = 85;
+      bodyBatches.forEach((batch, bIdx) => {
+        const bDelay = bodyBaseMs + bIdx * staggerInterval;
+        for (const s of batch) {
+          const isFirst = activeGroup.innerNodes.length === 0;
+          const nodeType: "clickEffect" | "withEffect" =
+            isFirst && step.trigger === "on-click" ? "clickEffect" : "withEffect";
+          pushEntranceNode(
+            activeGroup,
+            s,
+            bDelay,
+            step.preset,
+            dur,
+            decelAttr || ` decel="${defaultDecel}"`,
+            nodeType,
+            step.direction,
+          );
+          if (step.preset === "stagger_bullets" && s.isTextShape) {
+            bldEntries.push(`<p:bldP spid="${s.spid}" grpId="0" build="p"/>`);
+          }
+          const effectiveChartBuild =
+            step.chartBuild ??
+            (s.isGraphicFrame && s.name.includes("chart") ? defaults?.chartBuild : undefined);
+          if (
+            s.isGraphicFrame &&
+            effectiveChartBuild &&
+            effectiveChartBuild !== "none" &&
+            !addedChartBuildIds.has(s.spid)
+          ) {
+            addedChartBuildIds.add(s.spid);
+            const bldType = effectiveChartBuild === "bySeries" ? "series" : "category";
+            bldEntries.push(
+              `<p:bldGraphic spid="${s.spid}" grpId="0"><p:bldSub><a:bldChart bld="${bldType}"/></p:bldSub></p:bldGraphic>`,
+            );
+          }
+        }
+        stepMaxEndMs = Math.max(stepMaxEndMs, bDelay + dur);
+      });
+
+      const edgeBaseMs = bodyBaseMs + Math.max(1, bodyBatches.length) * staggerInterval - 40;
+      edgeShapes.forEach((s, eIdx) => {
+        const eDelay = Math.max(stepStartMs + 120, edgeBaseMs + eIdx * 65);
+        pushEntranceNode(activeGroup, s, eDelay, "wipe", 220, ` decel="${defaultDecel}"`, "withEffect");
+        stepMaxEndMs = Math.max(stepMaxEndMs, eDelay + 220);
+      });
+
+      cumulativeMs = Math.max(cumulativeMs, stepMaxEndMs);
+      continue;
+    }
+
     const staggeredBatches =
       step.trigger === "stagger"
         ? groupShapesForStagger(targets)
         : targets.map((s) => [s]);
-
-    const stepStartMs =
-      step.trigger === "after-previous" ? cumulativeMs + baseDelay : baseDelay;
-    let stepMaxEndMs = stepStartMs;
+    const staggerStepMs = Math.max(45, step.delayMs && step.delayMs > 0 ? step.delayMs : 85);
 
     staggeredBatches.forEach((batch, batchIdx) => {
       const batchDelay =
         step.trigger === "stagger"
-          ? stepStartMs + batchIdx * 150
+          ? stepStartMs + batchIdx * staggerStepMs
           : stepStartMs;
 
       for (const shape of batch) {
         const isFirstInBatch = activeGroup.innerNodes.length === 0;
-        const nodeType = isFirstInBatch
+        const nodeType: "clickEffect" | "withEffect" = isFirstInBatch
           ? step.trigger === "on-click"
             ? "clickEffect"
             : "withEffect"
           : "withEffect";
 
-        const parInnerId = allocId();
-
-        if (presetClass === "emph") {
-          const animId = allocId();
-          const emphBlock =
-            step.preset === "dim-others"
-              ? `<p:par><p:cTn id="${parInnerId}" presetID="${presetId}" presetClass="emph" presetSubtype="0" fill="hold" grpId="0" nodeType="${nodeType}">` +
-                `<p:stCondLst><p:cond delay="${batchDelay}"/></p:stCondLst>` +
-                `<p:childTnLst><p:anim calcmode="lin" valueType="num"><p:cBhvr><p:cTn id="${animId}" dur="${dur}" fill="hold"/><p:tgtEl><p:spTgt spid="${shape.spid}"/></p:tgtEl>` +
-                `<p:attrNameLst><p:attrName>style.opacity</p:attrName></p:attrNameLst></p:cBhvr>` +
-                `<p:tavLst><p:tav tm="0"><p:val><p:fltVal val="1"/></p:val></p:tav><p:tav tm="100000"><p:val><p:fltVal val="0.45"/></p:val></p:tav></p:tavLst></p:anim></p:childTnLst></p:cTn></p:par>`
-              : `<p:par><p:cTn id="${parInnerId}" presetID="${presetId}" presetClass="emph" presetSubtype="0" fill="hold" grpId="0" nodeType="${nodeType}">` +
-                `<p:stCondLst><p:cond delay="${batchDelay}"/></p:stCondLst>` +
-                `<p:childTnLst><p:set><p:cBhvr><p:cTn id="${animId}" dur="${dur}" fill="hold"/><p:tgtEl><p:spTgt spid="${shape.spid}"/></p:tgtEl>` +
-                `<p:attrNameLst><p:attrName>style.visibility</p:attrName></p:attrNameLst></p:cBhvr><p:to><p:strVal val="visible"/></p:to></p:set></p:childTnLst></p:cTn></p:par>`;
-          activeGroup.innerNodes.push(emphBlock);
-        } else {
-          const setCtnId = allocId();
-          const effectNode = filter
-            ? `<p:animEffect transition="in" filter="${escapeXmlAttr(filter)}"><p:cBhvr><p:cTn id="${allocId()}" dur="${dur}" fill="hold"${decelAttr}/><p:tgtEl><p:spTgt spid="${shape.spid}"/></p:tgtEl></p:cBhvr></p:animEffect>`
-            : "";
-
-          const effectBlock =
-            `<p:par><p:cTn id="${parInnerId}" presetID="${presetId}" presetClass="entr" presetSubtype="0" fill="hold"${decelAttr} grpId="0" nodeType="${nodeType}">` +
-            `<p:stCondLst><p:cond delay="${batchDelay}"/></p:stCondLst>` +
-            `<p:childTnLst><p:set><p:cBhvr><p:cTn id="${setCtnId}" dur="1" fill="hold"><p:stCondLst><p:cond delay="0"/></p:stCondLst></p:cTn>` +
-            `<p:tgtEl><p:spTgt spid="${shape.spid}"/></p:tgtEl><p:attrNameLst><p:attrName>style.visibility</p:attrName></p:attrNameLst></p:cBhvr>` +
-            `<p:to><p:strVal val="visible"/></p:to></p:set>${effectNode}</p:childTnLst></p:cTn></p:par>`;
-
-          activeGroup.innerNodes.push(effectBlock);
-        }
+        pushEntranceNode(activeGroup, shape, batchDelay, step.preset, dur, decelAttr, nodeType, step.direction);
 
         if (step.preset === "stagger_bullets" && shape.isTextShape) {
           bldEntries.push(`<p:bldP spid="${shape.spid}" grpId="0" build="p"/>`);
@@ -477,6 +633,7 @@ export function applySlideMotion(
     ? buildTimingXml(slideId, motion.steps, shapes, {
         decel: options?.decel,
         chartBuild: options?.chartBuild,
+        compiledElements: options?.compiledElements,
       })
     : { xml: "", matchedSteps: 0, matchedShapes: 0 };
 

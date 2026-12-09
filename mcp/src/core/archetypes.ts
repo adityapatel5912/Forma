@@ -86,6 +86,9 @@ export interface CompiledConnectorElement {
   toShapeName: string;
   fromSite: number; // 0=top, 1=left, 2=bottom, 3=right
   toSite: number;
+  flipH?: boolean;
+  flipV?: boolean;
+  route?: "straight" | "elbow";
   stroke: string;
   strokeWidthPt: number;
   arrowEnd?: boolean;
@@ -648,6 +651,11 @@ function compileComparisonSlide(slide: NativeSlide, theme: ThemeTokens): Compile
   };
   const elements: CompiledElement[] = buildHeader(slide.id, s.heading, theme);
 
+  const maxValCols = Math.max(0, ...s.rows.map((r) => r.values.length));
+  const columnsAlreadyIncludeLabel = s.columns.length > maxValCols && s.columns.length >= 2;
+  const headers = columnsAlreadyIncludeLabel ? s.columns : ["Criteria", ...s.columns];
+  const valueCount = Math.max(maxValCols, headers.length - 1);
+
   elements.push({
     kind: "table",
     name: shapeName(slide.id, "table"),
@@ -665,8 +673,8 @@ function compileComparisonSlide(slide: NativeSlide, theme: ThemeTokens): Compile
     altRowBg: theme.colors.background,
     textColor: theme.colors.textPrimary,
     borderColor: theme.colors.textMuted,
-    headers: ["Criteria", ...s.columns],
-    rows: s.rows.map((r) => [r.label, ...r.values.slice(0, s.columns.length)]),
+    headers,
+    rows: s.rows.map((r) => [r.label, ...r.values.slice(0, valueCount)]),
   });
 
   return elements;
@@ -796,15 +804,37 @@ function compileChartTakeawaySlide(slide: NativeSlide, theme: ThemeTokens): Comp
   };
   const elements: CompiledElement[] = buildHeader(slide.id, s.heading, theme);
 
+  const chartTitle = s.chart.title;
+  if (chartTitle) {
+    elements.push({
+      kind: "text",
+      name: shapeName(slide.id, "chart_title"),
+      targetGroup: "chart",
+      slotPath: "chart.title",
+      x: 0.7,
+      y: 1.6,
+      w: 7.2,
+      h: 0.36,
+      fontFace: theme.fontFamily,
+      fontSizePt: 13,
+      color: theme.colors.textMuted,
+      bgColor: theme.colors.background,
+      bold: true,
+      align: "left",
+      valign: "middle",
+      runs: [{ text: chartTitle }],
+    });
+  }
+
   elements.push({
     kind: "chart",
     name: shapeName(slide.id, "chart"),
     targetGroup: "chart",
     slotPath: "chart",
     x: 0.7,
-    y: 1.65,
+    y: chartTitle ? 2.0 : 1.65,
     w: 7.2,
-    h: 5.2,
+    h: chartTitle ? 4.85 : 5.2,
     chartType: s.chart.type,
     title: s.chart.title,
     labels: s.chart.labels,

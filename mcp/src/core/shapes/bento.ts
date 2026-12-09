@@ -318,6 +318,28 @@ export function compileBentoBlocks(
     }
 
     if (blk.kind === "chart" && blk.chart) {
+      const cTitle = blk.chart.title ?? blk.title;
+      if (cTitle) {
+        elements.push({
+          kind: "text",
+          name: `forma_${slide.id}_bento_title_${idx + 1}`,
+          targetGroup: "blocks",
+          slotPath: `blocks[${idx}].title`,
+          morphKey: mKey ? `${mKey}_title` : undefined,
+          x: x + 0.2,
+          y: y + 0.14,
+          w: w - 0.4,
+          h: 0.34,
+          fontFace: theme.fontFamily,
+          fontSizePt: 13,
+          color: theme.colors.textMuted,
+          bgColor: theme.colors.surface,
+          bold: true,
+          align: "left",
+          valign: "middle",
+          runs: [{ text: cTitle }],
+        });
+      }
       elements.push({
         kind: "chart",
         name: `forma_${slide.id}_bento_chart_${idx + 1}`,
@@ -325,11 +347,11 @@ export function compileBentoBlocks(
         slotPath: `blocks[${idx}].chart`,
         morphKey: mKey ? `${mKey}_chart` : undefined,
         x: x + 0.16,
-        y: y + 0.14,
+        y: cTitle ? y + 0.48 : y + 0.14,
         w: w - 0.32,
-        h: h - 0.28,
+        h: cTitle ? Math.max(1.0, h - 0.6) : h - 0.28,
         chartType: blk.chart.type,
-        title: blk.chart.title ?? blk.title,
+        title: cTitle,
         labels: blk.chart.labels,
         series: blk.chart.series,
         colors: [theme.colors.primary, theme.colors.accent, theme.colors.textPrimary, theme.colors.textMuted],

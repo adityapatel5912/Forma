@@ -282,5 +282,75 @@ describe("Phase 2: Shape Moat (8 Glued Diagrams, SVG-to-DrawingML, 12-Col Bento)
     const compXml = allXmls.find((x) => x.includes("OOXML Safety Matrix"))!;
     expect(compXml).toBeDefined();
     expect(compXml.indexOf("<p:transition")).toBeGreaterThan(compXml.indexOf("</p:clrMapOvr>"));
+
+    // Verify hub-spoke flipH="1" / flipV="1" outward connectors, zero-drop straight edges, and comparison label-column dedup
+    const hubArchDeck = createDefaultDeck("Arrow & Table Regression");
+    const arrowExec = await executeFormaScript(
+      `return forma.createDeck({
+        title: "Arrows & Tables",
+        combo: "swiss-keynote",
+        slides: [
+          {
+            id: "s1",
+            archetype: "diagram",
+            slots: {
+              heading: "DAG Architecture",
+              diagramType: "architecture",
+              nodes: [
+                { id: "edge", label: "Edge" },
+                { id: "sched", label: "Sched" },
+                { id: "tensor", label: "Tensor" },
+                { id: "tel", label: "Telemetry" }
+              ],
+              edges: [
+                { from: "edge", to: "sched" },
+                { from: "sched", to: "tensor" },
+                { from: "sched", to: "tel" }
+              ]
+            },
+            motion: { transition: "fade", steps: [{ target: "all", preset: "float_in", trigger: "after-previous" }] }
+          },
+          {
+            id: "s2",
+            archetype: "diagram",
+            slots: {
+              heading: "Hub & Spokes",
+              diagramType: "hub-spoke",
+              nodes: [
+                { id: "hub", label: "Core", highlight: true },
+                { id: "top", label: "Top" },
+                { id: "right", label: "Right" },
+                { id: "bottom", label: "Bottom" },
+                { id: "left", label: "Left" }
+              ]
+            }
+          },
+          {
+            id: "s3",
+            archetype: "comparison",
+            slots: {
+              heading: "No Duplicate Column",
+              columns: ["Metric", "Legacy", "Forma"],
+              rows: [{ label: "Latency", values: ["2s", "38ms"] }]
+            }
+          }
+        ]
+      });`,
+      hubArchDeck,
+    );
+    expect(arrowExec.ok, arrowExec.error).toBe(true);
+    const arrowExport = await new PureTsPptxAdapter().exportPptx(arrowExec.deck);
+    const arrowFiles = unzipSync(arrowExport.buffer);
+    const s1ArrowXml = new TextDecoder("utf-8").decode(arrowFiles["ppt/slides/slide1.xml"]);
+    const s2ArrowXml = new TextDecoder("utf-8").decode(arrowFiles["ppt/slides/slide2.xml"]);
+    const s3CompXml = new TextDecoder("utf-8").decode(arrowFiles["ppt/slides/slide3.xml"]);
+
+    expect(s1ArrowXml).toContain("bentConnector3"); // branching edges use elbow connector
+    expect(s1ArrowXml).toContain('presetID="42"'); // float_in native Keynote lift
+    expect(s1ArrowXml).toContain("#ppt_y");
+    expect(s2ArrowXml).toContain('flipH="1"'); // center->left arrow points LEFT
+    expect(s2ArrowXml).toContain('flipV="1"'); // center->top arrow points UP
+    expect((s3CompXml.match(/>Metric</g) ?? []).length).toBe(1);
+    expect(s3CompXml).not.toContain(">Criteria<");
   });
 });
