@@ -1,0 +1,107 @@
+{
+  "benchmark": "bench-06-investor-3way",
+  "arm": "arm-1-opencode-forma",
+  "deck": "Forma — Series Seed Pitch",
+  "projectDir": "D:/Aditya/Hackathon Projects/Forma/benchmarks/bench-06-investor-3way/opencode-forma",
+
+  "turns": [
+    {
+      "turn": 1,
+      "label": "Full 10-slide build from content brief",
+      "start": "2026-12-09T08:50:15.489Z",
+      "end": "2026-12-09T08:51:21.299Z",
+      "wallClockSeconds": 65.81,
+      "formaMcpCalls": 1,
+      "retries": 0,
+      "compileMs": 1910.2,
+      "createDeckMs": 371.19,
+      "combo": "swiss-keynote",
+      "slideCount": 10,
+      "autoHeals": 0,
+      "errors": 0,
+      "motionMatchedSteps": 21,
+      "motionMatchedShapes": 109,
+      "morph": { "source": "s03", "createdSlideId": "s11", "ok": true },
+      "artifacts": ["deck-v1.pptx", "metrics-turn1.json"]
+    },
+    {
+      "turn": 2,
+      "label": "Surgical investor iteration",
+      "start": "2026-12-09T09:13:13.576Z",
+      "end": "2026-12-09T09:14:06.560Z",
+      "wallClockSeconds": 52.98,
+      "formaMcpCalls": 1,
+      "retries": 0,
+      "compileMs": 218.93,
+      "applyComboMs": 79.64,
+      "combo": "venture-pitch",
+      "slideCount": 10,
+      "autoHeals": 0,
+      "errors": 0,
+      "motionMatchedSteps": 24,
+      "motionMatchedShapes": 121,
+      "operations": [
+        "forma.lockSlide(\"s01\")",
+        "forma.lockSlide(\"s05\")",
+        "forma.applyCombo(\"venture-pitch\")  -> applied to 8 unlocked native slides, skippedLocked: 2",
+        "forma.patchSlide(\"s09\", { chart Q4 6.4 -> 7.2, takeaway[2] replaced })"
+      ],
+      "artifacts": ["deck.pptx", "deck-v2.pptx", "metrics.json", "report.md"]
+    }
+  ],
+
+  "totals": {
+    "formaMcpCalls": 2,
+    "retries": 0,
+    "failedCalls": 0,
+    "totalCompileMs": 2129.13,
+    "totalWallClockSeconds": 118.79
+  },
+
+  "lockIntegrity": {
+    "lockedBeforeStyling": ["s01", "s05"],
+    "lockedByHumanAfter": ["s01", "s05"],
+    "skippedLockedByApplyCombo": 2,
+    "verification": "Byte-level comparison of ppt/slides/slide1.xml (s01) and ppt/slides/slide5.xml (s05) between deck-v1.pptx and deck.pptx: both identical (7331 B and 43814 B respectively).",
+    "s01Untouched": true,
+    "s05Untouched": true
+  },
+
+  "turn2ContentVerification": {
+    "s09ChartQ4": { "before": 6.4, "after": 7.2, "verifiedIn": "ppt/charts/chart4.xml + ppt/embeddings/Microsoft_Excel_Worksheet4.xlsx" },
+    "s09Takeaway3": {
+      "before": "Phase 3: Enterprise governance & passthrough compliance lock",
+      "after": "Phase 3: SOC2 + air-gapped Desktop Engine for Fortune 500",
+      "verifiedInSlideXml": true
+    },
+    "staleValue6_4Present": false
+  },
+
+  "exportValidation": {
+    "file": "deck.pptx",
+    "bytes": 69536,
+    "slideParts": 10,
+    "malformedXmlParts": 0,
+    "duplicateCnvPrIds": 0,
+    "childOrder": "cSld > clrMapOvr > transition > timing (all 10 slides; slide4 uses AlternateContent wrapper for its morph transition)",
+    "nativeChartParts": 2,
+    "status": "clean"
+  },
+
+  "lintWarnings": [
+    { "slideId": "s08", "slot": "nodes[1].label", "message": "Auto-fitted from 14pt to 11pt (Tier 2)", "overBy": 7 },
+    { "slideId": "s08", "slot": "nodes[2].label", "message": "Auto-fitted from 14pt to 11pt (Tier 2)", "overBy": 9 },
+    { "slideId": "s08", "slot": "nodes[3].label", "message": "Auto-fitted from 14pt to 11pt (Tier 2)", "overBy": 8 },
+    { "slideId": "s08", "slot": "nodes[4].label", "message": "Auto-fitted from 14pt to 11pt (Tier 2)", "overBy": 6 }
+  ],
+
+  "artifactsOnDisk": [
+    "deck-v1.pptx  (Turn 1 snapshot, swiss-keynote, 68745 B)",
+    "deck-v2.pptx  (Turn 2 snapshot, venture-pitch, 69536 B)",
+    "deck.pptx     (current = Turn 2, 69536 B)",
+    "deck.forma.json (current = Turn 2 source of truth)",
+    "metrics-turn1.json",
+    "metrics.json",
+    "report.md"
+  ]
+}

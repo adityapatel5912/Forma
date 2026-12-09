@@ -183,6 +183,25 @@ function nodeBorderColor(theme: ThemeTokens, shape?: ComboShapeLanguage): string
   return bg === "#0f172a" || bg === "#0e0e10" || bg === "#111214" ? "#334155" : "#CBD5E1";
 }
 
+function mixHex(baseHex: string, tintHex: string, ratio: number): string {
+  const parse = (hex: string): [number, number, number] | null => {
+    const clean = hex.replace("#", "");
+    if (clean.length !== 6) return null;
+    const n = Number.parseInt(clean, 16);
+    if (!Number.isFinite(n)) return null;
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  };
+  const a = parse(baseHex);
+  const b = parse(tintHex);
+  if (!a || !b) return baseHex;
+  const ch = (x: number, y: number) =>
+    Math.round(x * (1 - ratio) + y * ratio)
+      .toString(16)
+      .padStart(2, "0")
+      .toUpperCase();
+  return `#${ch(a[0], b[0])}${ch(a[1], b[1])}${ch(a[2], b[2])}`;
+}
+
 function solveFlowOrChevron(
   nodes: DiagramNodeInput[],
   bounds: DiagramBounds,
@@ -478,8 +497,8 @@ function solveHubSpoke(
   const spokes = nodes.slice(1);
   if (spokes.length === 0) return placed;
 
-  const spokeW = Math.min(2.65, Math.max(1.7, bounds.w * 0.22));
-  const spokeH = Math.min(1.2, Math.max(0.84, bounds.h * 0.22));
+  const spokeW = Math.min(2.95, Math.max(1.9, bounds.w * 0.245));
+  const spokeH = Math.min(1.24, Math.max(0.88, bounds.h * 0.23));
   const rx = Math.max(hubW / 2 + spokeW / 2 + 0.42, bounds.w / 2 - spokeW / 2 - 0.12);
   const ry = Math.max(hubH / 2 + spokeH / 2 + 0.32, bounds.h / 2 - spokeH / 2 - 0.08);
 
@@ -609,7 +628,9 @@ export function compileDiagramElements(input: DiagramCompileInput): CompiledElem
   placedNodes.forEach((node, idx) => {
     nodeById.set(node.input.id, node);
     const isHighlight = Boolean(node.input.highlight);
-    const fill = isHighlight ? input.theme.colors.surface : input.theme.colors.surface;
+    const fill = isHighlight
+      ? mixHex(input.theme.colors.surface, input.theme.colors.accent, 0.08)
+      : input.theme.colors.surface;
     const stroke = isHighlight ? input.theme.colors.accent : border;
 
     const rectEl: CompiledRectElement = {

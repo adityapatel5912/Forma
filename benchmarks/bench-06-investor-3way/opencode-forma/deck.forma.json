@@ -1,0 +1,674 @@
+{
+  "version": "2.0",
+  "combo": "venture-pitch",
+  "meta": {
+    "title": "Forma — Series Seed Pitch",
+    "aspectRatio": "16:9"
+  },
+  "theme": {
+    "source": "combo:venture-pitch",
+    "fontFamily": "Inter",
+    "colors": {
+      "background": "#FAFAFA",
+      "surface": "#FFFFFF",
+      "primary": "#4338CA",
+      "accent": "#4F46E5",
+      "textPrimary": "#111214",
+      "textMuted": "#4B5563"
+    },
+    "typeScalePt": {
+      "display": 40,
+      "heading": 26,
+      "body": 18,
+      "bodyMin": 14,
+      "caption": 12
+    }
+  },
+  "slides": [
+    {
+      "id": "s01",
+      "mode": "native",
+      "lockedByHuman": true,
+      "archetype": "title",
+      "slots": {
+        "title": "Forma",
+        "subtitle": "The Deterministic Presentation Engine for AI Agents & Teams",
+        "footer": "Series Seed · $3.5M · Dec 2026"
+      },
+      "motion": {
+        "transition": "fade",
+        "steps": [
+          {
+            "target": "title",
+            "preset": "float_in",
+            "trigger": "with-previous",
+            "durationMs": 300
+          },
+          {
+            "target": "subtitle",
+            "preset": "float_in",
+            "trigger": "after-previous",
+            "durationMs": 300
+          }
+        ]
+      },
+      "combo": "swiss-keynote"
+    },
+    {
+      "id": "s02",
+      "mode": "native",
+      "lockedByHuman": false,
+      "archetype": "bento",
+      "slots": {
+        "heading": "Why AI Slide Tools Fail Enterprise Teams",
+        "blocks": [
+          {
+            "colSpan": 4,
+            "rowSpan": 1,
+            "kind": "metric",
+            "label": "Connector Breakage",
+            "value": "74%",
+            "delta": "Raw python-pptx",
+            "icon": "alert-triangle"
+          },
+          {
+            "colSpan": 4,
+            "rowSpan": 1,
+            "kind": "metric",
+            "label": "Retry Overhead",
+            "value": "3.8 turns",
+            "delta": "Trial-and-error loops",
+            "icon": "repeat"
+          },
+          {
+            "colSpan": 4,
+            "rowSpan": 1,
+            "kind": "metric",
+            "label": "Presentation & BI Software",
+            "value": "$42B",
+            "delta": "Global TAM",
+            "icon": "globe"
+          },
+          {
+            "colSpan": 12,
+            "rowSpan": 1,
+            "kind": "chart",
+            "title": "OOXML Defect Rate by Approach (%)",
+            "chart": {
+              "type": "bar",
+              "labels": [
+                "Raw Script",
+                "HTML-to-PPTX",
+                "Template Merge",
+                "Forma v0.2"
+              ],
+              "series": [
+                {
+                  "name": "Defect %",
+                  "values": [
+                    74,
+                    48,
+                    29,
+                    0
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "motion": {
+        "transition": "zoom",
+        "steps": [
+          {
+            "target": "heading",
+            "preset": "fade",
+            "trigger": "with-previous",
+            "durationMs": 220
+          },
+          {
+            "target": "blocks",
+            "preset": "fly_in",
+            "trigger": "stagger",
+            "durationMs": 220,
+            "delayMs": 120
+          }
+        ]
+      },
+      "combo": "venture-pitch"
+    },
+    {
+      "id": "s03",
+      "mode": "native",
+      "lockedByHuman": false,
+      "archetype": "diagram",
+      "slots": {
+        "heading": "How We Built It — Brain & Body",
+        "diagramType": "architecture",
+        "nodes": [
+          {
+            "id": "agent",
+            "label": "Agent / MCP Host",
+            "sublabel": "Single execute() tool",
+            "icon": "terminal"
+          },
+          {
+            "id": "brain",
+            "label": "TS Deterministic Brain",
+            "sublabel": "QuickJS + Opentype + OOXML",
+            "icon": "cpu",
+            "highlight": true,
+            "morphKey": "ts-brain"
+          },
+          {
+            "id": "studio",
+            "label": "Browser & Rust Studio",
+            "sublabel": "Shared tokens + Skia canvas",
+            "icon": "layers"
+          },
+          {
+            "id": "pptx",
+            "label": "Native PowerPoint",
+            "sublabel": "Zero-repair .pptx + Morph",
+            "icon": "file-check",
+            "morphKey": "pptx-out"
+          }
+        ],
+        "edges": [
+          {
+            "from": "agent",
+            "to": "brain"
+          },
+          {
+            "from": "brain",
+            "to": "studio"
+          },
+          {
+            "from": "brain",
+            "to": "pptx"
+          }
+        ]
+      },
+      "motion": {
+        "transition": "zoom",
+        "steps": [
+          {
+            "target": "heading",
+            "preset": "fade",
+            "trigger": "with-previous",
+            "durationMs": 220
+          },
+          {
+            "target": "nodes",
+            "preset": "fly_in",
+            "trigger": "stagger",
+            "durationMs": 220,
+            "delayMs": 120
+          },
+          {
+            "target": "edges",
+            "preset": "wipe",
+            "trigger": "after-previous",
+            "durationMs": 220,
+            "delayMs": 40
+          }
+        ]
+      },
+      "combo": "venture-pitch"
+    },
+    {
+      "id": "s11",
+      "mode": "native",
+      "lockedByHuman": false,
+      "archetype": "diagram",
+      "slots": {
+        "heading": "Zero-Repair OOXML Deep Dive",
+        "diagramType": "architecture",
+        "nodes": [
+          {
+            "id": "brain",
+            "label": "TS Deterministic Brain",
+            "sublabel": "Strict erasable TypeScript",
+            "icon": "cpu",
+            "morphKey": "ts-brain"
+          },
+          {
+            "id": "heal",
+            "label": "4-Stage Auto-Heal",
+            "sublabel": "Font step · pad tighten · split",
+            "icon": "shield-check",
+            "highlight": true
+          },
+          {
+            "id": "xml",
+            "label": "ECMA-376 Validator",
+            "sublabel": "Sequential IDs · strict child order",
+            "icon": "check-circle",
+            "morphKey": "pptx-out"
+          }
+        ],
+        "edges": [
+          {
+            "from": "brain",
+            "to": "heal"
+          },
+          {
+            "from": "heal",
+            "to": "xml"
+          }
+        ]
+      },
+      "motion": {
+        "transition": "morph",
+        "steps": [
+          {
+            "target": "heading",
+            "preset": "fade",
+            "trigger": "with-previous",
+            "durationMs": 220
+          },
+          {
+            "target": "nodes",
+            "preset": "fly_in",
+            "trigger": "stagger",
+            "durationMs": 220,
+            "delayMs": 120
+          },
+          {
+            "target": "edges",
+            "preset": "wipe",
+            "trigger": "after-previous",
+            "durationMs": 220,
+            "delayMs": 40
+          }
+        ]
+      },
+      "morphFrom": "s03",
+      "combo": "venture-pitch"
+    },
+    {
+      "id": "s05",
+      "mode": "native",
+      "lockedByHuman": true,
+      "archetype": "bento",
+      "slots": {
+        "heading": "Verified Platform Benchmarks",
+        "blocks": [
+          {
+            "colSpan": 4,
+            "rowSpan": 1,
+            "kind": "metric",
+            "label": "8-Slide Warm Build",
+            "value": "97 ms",
+            "delta": "< 300ms target",
+            "icon": "zap"
+          },
+          {
+            "colSpan": 4,
+            "rowSpan": 1,
+            "kind": "metric",
+            "label": "Clean XML Open Rate",
+            "value": "100%",
+            "delta": "50/50 regression prompts",
+            "icon": "shield"
+          },
+          {
+            "colSpan": 4,
+            "rowSpan": 1,
+            "kind": "metric",
+            "label": "End-to-End Execution",
+            "value": "1 turn",
+            "delta": "vs 4+ turns baseline",
+            "icon": "rocket"
+          },
+          {
+            "colSpan": 12,
+            "rowSpan": 1,
+            "kind": "bullets",
+            "title": "Technical Moats",
+            "items": [
+              "32 MB QuickJS WASM sandbox guarantees instant atomic rollback on error",
+              "True <p:cxnSp> glued connectors and native <a:custGeom> Lucide vectors",
+              "Host-enforced lockedByHuman & passthrough XML preservation"
+            ]
+          }
+        ]
+      },
+      "motion": {
+        "transition": "fade",
+        "steps": [
+          {
+            "target": "heading",
+            "preset": "float_in",
+            "trigger": "with-previous",
+            "durationMs": 300
+          },
+          {
+            "target": "blocks",
+            "preset": "float_in",
+            "trigger": "stagger",
+            "durationMs": 300,
+            "delayMs": 85
+          }
+        ]
+      },
+      "combo": "swiss-keynote"
+    },
+    {
+      "id": "s06",
+      "mode": "native",
+      "lockedByHuman": false,
+      "archetype": "diagram",
+      "slots": {
+        "heading": "4-Stage Agentic Compilation Pipeline",
+        "diagramType": "chevron-process",
+        "nodes": [
+          {
+            "id": "ingest",
+            "label": "01 Ingest",
+            "sublabel": "Docs & corporate PPTX",
+            "icon": "inbox"
+          },
+          {
+            "id": "solve",
+            "label": "02 Solve",
+            "sublabel": "Diagrams, icons & bento",
+            "icon": "layout"
+          },
+          {
+            "id": "heal",
+            "label": "03 Auto-Heal",
+            "sublabel": "Glyph-measured overflow fix",
+            "icon": "wrench"
+          },
+          {
+            "id": "emit",
+            "label": "04 Emit OOXML",
+            "sublabel": "Keynote motion & Morph",
+            "icon": "sparkles",
+            "highlight": true
+          }
+        ],
+        "edges": [
+          {
+            "from": "ingest",
+            "to": "solve"
+          },
+          {
+            "from": "solve",
+            "to": "heal"
+          },
+          {
+            "from": "heal",
+            "to": "emit"
+          }
+        ]
+      },
+      "motion": {
+        "transition": "zoom",
+        "steps": [
+          {
+            "target": "heading",
+            "preset": "fade",
+            "trigger": "with-previous",
+            "durationMs": 220
+          },
+          {
+            "target": "nodes",
+            "preset": "fly_in",
+            "trigger": "stagger",
+            "durationMs": 220,
+            "delayMs": 120
+          },
+          {
+            "target": "edges",
+            "preset": "wipe",
+            "trigger": "after-previous",
+            "durationMs": 220,
+            "delayMs": 40
+          }
+        ]
+      },
+      "combo": "venture-pitch"
+    },
+    {
+      "id": "s07",
+      "mode": "native",
+      "lockedByHuman": false,
+      "archetype": "comparison",
+      "slots": {
+        "heading": "Competitive Advantage",
+        "columns": [
+          "Capability",
+          "Raw LLM Scripts",
+          "Web Deck Generators",
+          "Forma v0.2"
+        ],
+        "rows": [
+          {
+            "label": "Connectors",
+            "values": [
+              "Unattached lines",
+              "Flattened SVG",
+              "Glued <p:cxnSp>"
+            ]
+          },
+          {
+            "label": "Human Locks",
+            "values": [
+              "Overwritten",
+              "Export-only lock",
+              "0-byte host lock"
+            ]
+          },
+          {
+            "label": "Custom Vectors",
+            "values": [
+              "Blurry PNG icons",
+              "Locked Canvas",
+              "Native <a:custGeom>"
+            ]
+          },
+          {
+            "label": "1-Turn Compile",
+            "values": [
+              "3–6 retry turns",
+              "API round-trips",
+              "~97ms local warm"
+            ]
+          }
+        ]
+      },
+      "motion": {
+        "transition": "zoom",
+        "steps": [
+          {
+            "target": "heading",
+            "preset": "fade",
+            "trigger": "with-previous",
+            "durationMs": 220
+          },
+          {
+            "target": "table",
+            "preset": "fly_in",
+            "trigger": "stagger",
+            "durationMs": 220,
+            "delayMs": 120
+          }
+        ]
+      },
+      "combo": "venture-pitch"
+    },
+    {
+      "id": "s08",
+      "mode": "native",
+      "lockedByHuman": false,
+      "archetype": "diagram",
+      "slots": {
+        "heading": "One Blueprint (.forma.json), Every Surface",
+        "diagramType": "hub-spoke",
+        "nodes": [
+          {
+            "id": "core",
+            "label": "Forma Core",
+            "sublabel": "Git-friendly JSON + SDK",
+            "icon": "cpu",
+            "highlight": true
+          },
+          {
+            "id": "mcp",
+            "label": "Coding Agents",
+            "sublabel": "MCP execute()",
+            "icon": "bot"
+          },
+          {
+            "id": "web",
+            "label": "Browser Studio",
+            "sublabel": "AI Director + Scrubber",
+            "icon": "globe"
+          },
+          {
+            "id": "desk",
+            "label": "Rust Desktop",
+            "sublabel": "forma.exe Skia editor",
+            "icon": "monitor"
+          },
+          {
+            "id": "ppt",
+            "label": "PowerPoint",
+            "sublabel": "Native ECMA-376",
+            "icon": "file-text"
+          }
+        ],
+        "edges": [
+          {
+            "from": "core",
+            "to": "mcp"
+          },
+          {
+            "from": "core",
+            "to": "web"
+          },
+          {
+            "from": "core",
+            "to": "desk"
+          },
+          {
+            "from": "core",
+            "to": "ppt"
+          }
+        ]
+      },
+      "motion": {
+        "transition": "zoom",
+        "steps": [
+          {
+            "target": "heading",
+            "preset": "fade",
+            "trigger": "with-previous",
+            "durationMs": 220
+          },
+          {
+            "target": "nodes",
+            "preset": "fly_in",
+            "trigger": "stagger",
+            "durationMs": 220,
+            "delayMs": 120
+          },
+          {
+            "target": "edges",
+            "preset": "wipe",
+            "trigger": "after-previous",
+            "durationMs": 220,
+            "delayMs": 40
+          }
+        ]
+      },
+      "combo": "venture-pitch"
+    },
+    {
+      "id": "s09",
+      "mode": "native",
+      "lockedByHuman": false,
+      "archetype": "chart-takeaway",
+      "slots": {
+        "heading": "Go-To-Market & ARR Trajectory ($M)",
+        "chart": {
+          "type": "line",
+          "title": "Projected ARR ($M)",
+          "labels": [
+            "Q1",
+            "Q2",
+            "Q3",
+            "Q4"
+          ],
+          "series": [
+            {
+              "name": "ARR ($M)",
+              "values": [
+                0.4,
+                1.2,
+                2.9,
+                7.2
+              ]
+            }
+          ]
+        },
+        "takeaways": [
+          "Phase 1: Bottom-up adoption via OpenCode, Cursor & Claude Code MCP",
+          "Phase 2: Pro Team Studio with custom corporate clone-brand",
+          "Phase 3: SOC2 + air-gapped Desktop Engine for Fortune 500"
+        ]
+      },
+      "motion": {
+        "transition": "zoom",
+        "steps": [
+          {
+            "target": "heading",
+            "preset": "fade",
+            "trigger": "with-previous",
+            "durationMs": 220
+          },
+          {
+            "target": "chart",
+            "preset": "fly_in",
+            "trigger": "stagger",
+            "durationMs": 220,
+            "delayMs": 120
+          }
+        ]
+      },
+      "combo": "venture-pitch"
+    },
+    {
+      "id": "s10",
+      "mode": "native",
+      "lockedByHuman": false,
+      "archetype": "quote",
+      "slots": {
+        "quote": "AI should write at 100ms speed; humans should edit with PowerPoint certainty. Seed Ask: $3.5M (18-mo runway).",
+        "attribution": "Forma Founding Team",
+        "role": "Raising $3.5M Seed · December 2026"
+      },
+      "motion": {
+        "transition": "zoom",
+        "steps": [
+          {
+            "target": "quote",
+            "preset": "fade",
+            "trigger": "with-previous",
+            "durationMs": 220
+          },
+          {
+            "target": "attribution",
+            "preset": "fade",
+            "trigger": "after-previous",
+            "durationMs": 260,
+            "delayMs": 80
+          }
+        ]
+      },
+      "combo": "venture-pitch"
+    }
+  ]
+}

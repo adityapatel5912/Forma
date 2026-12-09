@@ -1,0 +1,48 @@
+{
+  "benchmark": "bench-06-investor-3way",
+  "arm": "arm-1-opencode-forma",
+  "turn": 1,
+  "task": "10-slide Series Seed Investment Pitch",
+  "turn1Start": "2026-12-09T08:50:15.489Z",
+  "turn1End": "2026-12-09T08:51:21.299Z",
+  "wallClockSeconds": 65.81,
+  "formaMcpCalls": 1,
+  "formaExecuteDurationMs": 1910.2,
+  "createDeckDurationMs": 371.19,
+  "projectDir": "D:/Aditya/Hackathon Projects/Forma/benchmarks/bench-06-investor-3way/opencode-forma",
+  "exportPptx": true,
+  "result": {
+    "ok": true,
+    "combo": "swiss-keynote",
+    "slideCount": 10,
+    "autoHeals": 0,
+    "errors": [],
+    "motionMatchedSteps": 21,
+    "motionMatchedShapes": 109,
+    "deckPath": "deck.forma.json",
+    "pptxPath": "deck.pptx",
+    "pptxBytes": 68745
+  },
+  "archetypes": {
+    "title": 1,
+    "bento": 2,
+    "diagram": 4,
+    "comparison": 1,
+    "chart-takeaway": 1,
+    "quote": 1
+  },
+  "morph": {
+    "source": "s03",
+    "createdSlideId": "s11",
+    "heading": "Zero-Repair OOXML Deep Dive",
+    "morphKeys": ["ts-brain", "pptx-out"],
+    "ok": true
+  },
+  "lintWarnings": [
+    { "slideId": "s08", "slot": "nodes[1].label", "message": "Auto-fitted from 14pt to 11pt (Tier 2)", "fromPt": 14, "toPt": 11, "maxChars": 19, "overBy": 7 },
+    { "slideId": "s08", "slot": "nodes[2].label", "message": "Auto-fitted from 14pt to 11pt (Tier 2)", "fromPt": 14, "toPt": 11, "maxChars": 27, "overBy": 9 },
+    { "slideId": "s08", "slot": "nodes[3].label", "message": "Auto-fitted from 14pt to 11pt (Tier 2)", "fromPt": 14, "toPt": 11, "maxChars": 25, "overBy": 8 },
+    { "slideId": "s08", "slot": "nodes[4].label", "message": "Auto-fitted from 14pt to 11pt (Tier 2)", "fromPt": 14, "toPt": 11, "maxChars": 19, "overBy": 6 }
+  ],
+  "notes": "Single forma.execute() call on Turn 1; morphFrom appended s04 as id s11 immediately after s03. Zero repo source files were read prior to the forma call."
+}
