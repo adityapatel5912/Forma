@@ -1,0 +1,379 @@
+import { normalizeRangeRef } from "./formula.js";
+import {
+  SheetComboIdSchema,
+  WorkbookSpecSchema,
+  type Block,
+  type ChartType,
+  type ColumnType,
+  type SheetComboId,
+  type SheetSpec,
+  type WorkbookSpec,
+} from "./schema.js";
+
+/**
+ * Forgiving LLM alias normalizer for `book.forma.json`.
+ *
+ * Maps common drift (`kpi` -> `kpi-banner`, `assumption` -> `assumptions`,
+ * column type shorthands, reversed cell ranges, omitted `mode: "native"`)
+ * into canonical `WorkbookSpec` before Zod validation.
+ *
+ * Pure core: no React / Vite / DOM imports, erasable TypeScript only.
+ */
+
+function isRecord(v: unknown): v is Record<string, unknown> {
+  return typeof v === "object" && v !== null && !Array.isArray(v);
+}
+
+const COMBO_ALIASES: Record<string, SheetComboId> = {
+  emerald: "emerald-executive",
+  "emerald-exec": "emerald-executive",
+  "wall-street": "wall-street-model",
+  ib: "wall-street-model",
+  swiss: "swiss-clean",
+  obsidian: "obsidian-ledger",
+  boardroom: "boardroom-financial",
+  ops: "ops-warroom",
+  warroom: "ops-warroom",
+};
+
+const COLUMN_TYPE_ALIASES: Record<string, ColumnType> = {
+  text: "text",
+  str: "text",
+  string: "text",
+  label: "text",
+  currency: "currency",
+  usd: "currency",
+  money: "currency",
+  $: "currency",
+  currency_k: "currency_k",
+  k: "currency_k",
+  $k: "currency_k",
+  thousands: "currency_k",
+  currency_m: "currency_m",
+  m: "currency_m",
+  $m: "currency_m",
+  millions: "currency_m",
+  percent: "percent",
+  pct: "percent",
+  percentage: "percent",
+  "%": "percent",
+  integer: "integer",
+  int: "integer",
+  count: "integer",
+  decimal: "decimal",
+  number: "decimal",
+  num: "decimal",
+  float: "decimal",
+  date: "date",
+  multiple: "multiple",
+  mult: "multiple",
+  x: "multiple",
+};
+
+const CHART_TYPE_ALIASES: Record<string, ChartType> = {
+  bar: "bar",
+  bars: "bar",
+  horizontal: "bar",
+  column: "column",
+  col: "column",
+  cols: "column",
+  columns: "column",
+  line: "line",
+  lines: "line",
+  area: "area",
+  pie: "pie",
+  combo: "combo",
+};
+
+function normalizeColumnType(raw: unknown): ColumnType {
+  if (typeof raw !== "string") return "text";
+  const key = raw.trim().toLowerCase();
+  return COLUMN_TYPE_ALIASES[key] ?? "text";
+}
+
+function normalizeChartType(raw: unknown): ChartType {
+  if (typeof raw !== "string") return "column";
+  const key = raw.trim().toLowerCase();
+  return CHART_TYPE_ALIASES[key] ?? "column";
+}
+
+export function normalizeComboId(raw: unknown): SheetComboId {
+  if (typeof raw !== "string") return "emerald-executive";
+  const key = raw.trim().toLowerCase();
+  if (key in COMBO_ALIASES) return COMBO_ALIASES[key];
+  const parsed = SheetComboIdSchema.safeParse(key);
+  if (parsed.success) return parsed.data;
+  return raw as SheetComboId;
+}
+
+function normalizeBlock(
+  raw: unknown,
+  tableCounter: { count: number },
+  fixes: string[],
+): Block {
+  if (!isRecord(raw)) {
+    throw new Error("Sheet block must be an object");
+  }
+  const b = { ...raw };
+  const rawKind = String(b.kind ?? b.type ?? "table")
+    .trim()
+    .toLowerCase();
+
+  if (
+    rawKind === "kpi" ||
+    rawKind === "kpis" ||
+    rawKind === "kpi-banner" ||
+    rawKind === "kpi_banner" ||
+    rawKind === "metric-cards" ||
+    rawKind === "metrics"
+  ) {
+    const rawItems = (b.items ?? b.cards ?? b.metrics ?? b.kpis ?? []) as unknown[];
+    return {
+      kind: "kpi-banner",
+      items: Array.isArray(rawItems)
+        ? rawItems.map((it) => {
+            const r = isRecord(it) ? it : {};
+            const item: Record<string, unknown> = {
+              label: String(r.label ?? r.name ?? r.title ?? "KPI"),
+            };
+            if (typeof r.formula === "string") item.formula = r.formula;
+            if (r.value !== undefined) item.value = r.value;
+            if (r.format !== undefined) item.format = normalizeColumnType(r.format);
+            if (typeof r.delta === "string") item.delta = r.delta;
+            else if (typeof r.change === "string") item.delta = r.change;
+            return item as Block extends { kind: "kpi-banner" } ? never : never;
+          })
+        : [],
+    } as Block;
+  }
+
+  if (
+    rawKind === "assumptions" ||
+    rawKind === "assumption" ||
+    rawKind === "drivers" ||
+    rawKind === "inputs" ||
+    rawKind === "parameters"
+  ) {
+    const rawRows = (b.rows ?? b.items ?? b.assumptions ?? b.drivers ?? []) as unknown[];
+    return {
+      kind: "assumptions",
+      rows: Array.isArray(rawRows)
+        ? rawRows.map((row, idx) => {
+            const r = isRecord(row) ? row : {};
+            const label = String(r.label ?? r.name ?? r.key ?? `Driver_${idx + 1}`);
+            const key = String(
+              r.key ??
+                label
+                  .replace(/[^A-Za-z0-9]+/g, "_")
+                  .replace(/^_|_$/g, ""),
+            );
+            return {
+              key: key || `Driver_${idx + 1}`,
+              label,
+              value: (r.value ?? r.default ?? 0) as string | number | boolean | null,
+              ...(typeof r.unit === "string" ? { unit: r.unit } : {}),
+              ...(r.format !== undefined ? { format: normalizeColumnType(r.format) } : {}),
+              ...(typeof r.lockedByHuman === "boolean" ? { lockedByHuman: r.lockedByHuman } : {}),
+            };
+          })
+        : [],
+    };
+  }
+
+  if (
+    rawKind === "table" ||
+    rawKind === "data" ||
+    rawKind === "grid" ||
+    rawKind === "financial-table" ||
+    rawKind === "statement"
+  ) {
+    tableCounter.count += 1;
+    const rawCols = (b.columns ?? b.cols ?? []) as unknown[];
+    const columns = Array.isArray(rawCols)
+      ? rawCols.map((col, idx) => {
+          const c = isRecord(col) ? col : {};
+          const label = String(c.label ?? c.header ?? c.title ?? c.name ?? `Col ${idx + 1}`);
+          const key = String(c.key ?? c.id ?? label.toLowerCase().replace(/[^a-z0-9]+/g, "_"));
+          return {
+            key: key || `col_${idx + 1}`,
+            label,
+            type: normalizeColumnType(c.type ?? c.format),
+            ...(typeof c.formula === "string" ? { formula: c.formula } : {}),
+          };
+        })
+      : [];
+
+    const rawRows = (b.rows ?? b.data ?? []) as unknown[];
+    const rows = Array.isArray(rawRows)
+      ? rawRows.map((row) => {
+          if (Array.isArray(row)) {
+            const rec: Record<string, string | number | boolean | null> = {};
+            columns.forEach((col, ci) => {
+              rec[col.key] = (row[ci] ?? null) as string | number | boolean | null;
+            });
+            return rec;
+          }
+          return isRecord(row)
+            ? (row as Record<string, string | number | boolean | null>)
+            : {};
+        })
+      : [];
+
+    const rawSummary = b.summaryRow ?? b.summary ?? b.totals;
+    let summaryRow: { label: string; ops: Record<string, "SUM" | "AVERAGE" | "MARGIN" | "NONE"> } | undefined;
+    if (isRecord(rawSummary)) {
+      const ops: Record<string, "SUM" | "AVERAGE" | "MARGIN" | "NONE"> = {};
+      const srcOps = isRecord(rawSummary.ops) ? rawSummary.ops : {};
+      for (const [k, v] of Object.entries(srcOps)) {
+        const up = String(v).toUpperCase();
+        if (up === "SUM" || up === "AVERAGE" || up === "MARGIN" || up === "NONE") {
+          ops[k] = up;
+        }
+      }
+      summaryRow = {
+        label: String(rawSummary.label ?? "Total"),
+        ops,
+      };
+    }
+
+    return {
+      kind: "table",
+      name: String(b.name ?? b.title ?? `Table_${tableCounter.count}`),
+      columns,
+      rows,
+      ...(summaryRow ? { summaryRow } : {}),
+      ...(typeof b.lockedByHuman === "boolean" ? { lockedByHuman: b.lockedByHuman } : {}),
+    };
+  }
+
+  if (rawKind === "chart" || rawKind === "charts" || rawKind === "graph" || rawKind === "plot") {
+    const anchor =
+      typeof b.anchor === "string" && b.anchor.trim().length > 0
+        ? normalizeRangeRef(b.anchor).split(":")[0]
+        : undefined;
+    const categories = (b.categories ?? b.labels) as string[] | undefined;
+    const rawType = b.type ?? b.chartType;
+    const normType = normalizeChartType(rawType);
+    if (typeof rawType === "string" && rawType.trim().toLowerCase() !== normType) {
+      fixes.push(`chart.type "${rawType}" -> "${normType}"`);
+    }
+    return {
+      kind: "chart",
+      type: normType,
+      ...(typeof b.title === "string" ? { title: b.title } : {}),
+      ...(typeof b.table === "string"
+        ? { table: b.table }
+        : typeof b.tableName === "string"
+          ? { table: b.tableName }
+          : {}),
+      ...(Array.isArray(categories) ? { categories } : {}),
+      ...(Array.isArray(b.series) ? { series: b.series as Array<{ name: string; values: number[] }> } : {}),
+      ...(anchor ? { anchor } : {}),
+    };
+  }
+
+  if (
+    rawKind === "conditionalrules" ||
+    rawKind === "conditional-rules" ||
+    rawKind === "conditional_rules" ||
+    rawKind === "conditional" ||
+    rawKind === "rag"
+  ) {
+    const rawRules = (b.rules ?? []) as unknown[];
+    return {
+      kind: "conditionalRules",
+      rules: Array.isArray(rawRules)
+        ? rawRules.map((rule) => {
+            const r = isRecord(rule) ? { ...rule } : {};
+            if (typeof r.range === "string") {
+              r.range = normalizeRangeRef(r.range);
+            }
+            return r as never;
+          })
+        : [],
+    };
+  }
+
+  return raw as Block;
+}
+
+export function normalizeSheetInput(
+  raw: unknown,
+  idx: number,
+  fixes: string[] = [],
+): SheetSpec {
+  if (!isRecord(raw)) {
+    throw new Error("Sheet entry must be an object");
+  }
+  const mode = raw.mode === "passthrough" ? "passthrough" : "native";
+  if (raw.mode === undefined) {
+    fixes.push(`sheet[${idx}].mode defaulted to "native"`);
+  }
+  const name = String(raw.name ?? raw.title ?? raw.tab ?? `Sheet${idx + 1}`);
+
+  if (mode === "passthrough") {
+    return {
+      name,
+      mode: "passthrough",
+      sourcePath: String(raw.sourcePath ?? raw.source ?? "imported.xlsx"),
+      lockedByHuman: typeof raw.lockedByHuman === "boolean" ? raw.lockedByHuman : true,
+    };
+  }
+
+  const rawLocked = raw.lockedRanges ?? raw.locked_ranges ?? [];
+  const lockedRanges = Array.isArray(rawLocked)
+    ? rawLocked.map((r) => normalizeRangeRef(String(r)))
+    : [];
+
+  const rawBlocks = (raw.blocks ?? raw.sections ?? raw.items ?? []) as unknown[];
+  const tableCounter = { count: 0 };
+  const blocks = Array.isArray(rawBlocks)
+    ? rawBlocks.map((b) => normalizeBlock(b, tableCounter, fixes))
+    : [];
+
+  return {
+    name,
+    mode: "native",
+    ...(typeof raw.lockedByHuman === "boolean"
+      ? { lockedByHuman: raw.lockedByHuman }
+      : typeof raw.locked === "boolean"
+        ? { lockedByHuman: raw.locked }
+        : {}),
+    lockedRanges,
+    blocks,
+    ...(typeof raw.hideGridlines === "boolean" ? { hideGridlines: raw.hideGridlines } : {}),
+    ...(typeof raw.freeze === "string" ? { freeze: normalizeRangeRef(raw.freeze).split(":")[0] } : {}),
+    ...(isRecord(raw.cellOverrides)
+      ? {
+          cellOverrides: raw.cellOverrides as Record<
+            string,
+            string | number | boolean | null
+          >,
+        }
+      : {}),
+  };
+}
+
+export function normalizeWorkbookInput(raw: unknown): { spec: WorkbookSpec; fixes: string[] } {
+  if (!isRecord(raw)) {
+    throw new Error("Workbook spec must be an object");
+  }
+  const fixes: string[] = [];
+  const title = String(raw.title ?? raw.name ?? "Forma Workbook");
+  const rawCombo = raw.combo ?? raw.preset ?? raw.theme ?? "emerald-executive";
+  const combo = normalizeComboId(rawCombo);
+  if (typeof rawCombo === "string" && rawCombo !== combo) {
+    fixes.push(`combo "${rawCombo}" -> "${combo}"`);
+  }
+  const rawSheets = (raw.sheets ?? raw.tabs ?? []) as unknown[];
+  const sheets = Array.isArray(rawSheets)
+    ? rawSheets.map((s, i) => normalizeSheetInput(s, i, fixes))
+    : [];
+
+  const spec = WorkbookSpecSchema.parse({
+    title,
+    combo,
+    sheets,
+  });
+  return { spec, fixes };
+}

@@ -15,8 +15,12 @@ out/
 .forma-cache/
 
 # Pre-built engine binaries (release-pinned)
-engine/*.exe
-engine/*.dll
+engine/slides/*.exe
+engine/slides/*.dll
+engine/sheets/*.exe
+engine/sheets/*.dll
+engine/slides-src/*.exe
+engine/slides-src/*.dll
 
 # Rust build artifacts & forked source (cloud builds only)
 target/

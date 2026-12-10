@@ -1,14 +1,19 @@
 import { useCallback, useEffect, useState } from "react";
 import { AiDirector } from "./components/AiDirector.js";
+import { BrandMark } from "./components/BrandMark.js";
 import { ComboGallery } from "./components/ComboGallery.js";
+import { LinksDrawer } from "./components/LinksDrawer.js";
 import { MotionScrubber } from "./components/MotionScrubber.js";
+import { SheetsStudio } from "./components/SheetsStudio.js";
 import { SlideCanvas } from "./components/SlideCanvas.js";
 import type {
   CompiledElement,
   CompiledSlide,
   ExecutionRecord,
+  SheetsStatePayload,
   SlideModel,
   StudioState,
+  SuiteStatePayload,
 } from "./types.js";
 
 const QUICK_PROMPT_CHIPS = [
@@ -18,7 +23,10 @@ const QUICK_PROMPT_CHIPS = [
 ];
 
 export function App() {
+  const [activeApp, setActiveApp] = useState<"slides" | "sheets" | "links">("slides");
   const [state, setState] = useState<StudioState | null>(null);
+  const [sheetsState, setSheetsState] = useState<SheetsStatePayload | null>(null);
+  const [suiteState, setSuiteState] = useState<SuiteStatePayload | null>(null);
   const [previewState, setPreviewState] = useState<{
     comboId: string;
     compiledSlides: Record<string, CompiledSlide>;
@@ -68,10 +76,28 @@ export function App() {
     [selectedId],
   );
 
+  const refreshSuite = useCallback(async () => {
+    const res = await fetch("/api/suite");
+    if (!res.ok) return;
+    const data = (await res.json()) as SuiteStatePayload & {
+      deckState?: StudioState;
+      sheetsState?: SheetsStatePayload;
+    };
+    setSuiteState(data);
+    if (data.sheetsState) setSheetsState(data.sheetsState);
+    if (data.deckState) syncState(data.deckState);
+  }, [syncState]);
+
   useEffect(() => {
     void fetch("/api/deck")
       .then((r) => r.json())
       .then((d: StudioState) => syncState(d));
+    void fetch("/api/suite")
+      .then((r) => r.json())
+      .then((data: SuiteStatePayload & { sheetsState?: SheetsStatePayload }) => {
+        setSuiteState(data);
+        if (data.sheetsState) setSheetsState(data.sheetsState);
+      });
   }, []);
 
   useEffect(() => {
@@ -117,7 +143,7 @@ export function App() {
   if (!state) {
     return (
       <div style={{ display: "flex", alignItems: "center", justifyContent: "center", height: "100vh", color: "var(--ink-secondary)" }}>
-        Warming Forma Studio v0.2…
+        Warming Forma Slides Studio v0.2…
       </div>
     );
   }
@@ -282,38 +308,159 @@ export function App() {
     setStatusToast(`Imported ${file.name}`);
   };
 
+  const handleSyncAll = async () => {
+    const res = await fetch("/api/links/sync", { method: "POST" });
+    const data = (await res.json()) as {
+      ok: boolean;
+      suiteState?: SuiteStatePayload;
+      deckState?: StudioState;
+      sheetsState?: SheetsStatePayload;
+      syncReport?: { changedLinks?: unknown[]; updatedSlides?: string[]; staleLockedConsumers?: unknown[] };
+    };
+    if (data.suiteState) setSuiteState(data.suiteState);
+    if (data.deckState) syncState(data.deckState);
+    if (data.sheetsState) setSheetsState(data.sheetsState);
+    setStatusToast(
+      data.ok
+        ? `Synced ${data.syncReport?.changedLinks?.length ?? 0} links · ${data.syncReport?.updatedSlides?.length ?? 0} slides updated`
+        : "Sync blocked by formula error",
+    );
+  };
+
+  const handleUnlockAndSync = async (slideId: string) => {
+    const res = await fetch("/api/links/unlock-and-sync", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ slideId }),
+    });
+    const data = (await res.json()) as {
+      ok: boolean;
+      suiteState?: SuiteStatePayload;
+      deckState?: StudioState;
+    };
+    if (data.suiteState) setSuiteState(data.suiteState);
+    if (data.deckState) syncState(data.deckState, slideId);
+    setStatusToast(`Unlocked ${slideId} & synced`);
+  };
+
   const issueCount = state.lint.errors.length;
+  const staleCount = suiteState?.staleLockedConsumers.length ?? 0;
+  const linkCount = suiteState?.linkCount ?? 0;
   const zoomScale =
     zoomPct === "75" ? 0.75 : zoomPct === "100" ? 1 : zoomPct === "125" ? 1.25 : 1;
 
   return (
-    <div
-      className="forma-studio"
-      onDragOver={(e) => e.preventDefault()}
-      onDrop={(e) => {
-        e.preventDefault();
-        const file = e.dataTransfer.files?.[0];
-        if (file) void handleImportFile(file);
-      }}
-    >
-      {/* 44px Floating Top Header */}
-      <header className="forma-header" style={{ position: "relative" }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
-          {/* Forma Mark */}
-          <svg
-            width={26}
-            height={26}
-            viewBox="0 0 64 64"
-            fill="none"
-            style={{ flexShrink: 0, display: "block" }}
-            aria-label="Forma v0.2"
-          >
-            <rect width="64" height="64" rx="14" fill="#E84D37" />
-            <rect x="16" y="15" width="32" height="9" rx="3.5" fill="#FFFFFF" />
-            <rect x="16" y="28" width="24" height="9" rx="3.5" fill="#FAF9F6" fillOpacity="0.88" />
-            <rect x="16" y="41" width="11" height="9" rx="3.5" fill="#FFFFFF" />
-            <circle cx="43" cy="45.5" r="4.5" fill="#C9A961" />
+    <div className="forma-hub-shell">
+      {/* 44px Suite Switcher Rail */}
+      <nav className="forma-rail" aria-label="Forma Suite Switcher" data-testid="suite-rail">
+        <div style={{ marginBottom: 4 }} title="Forma Suite Hub">
+          <BrandMark app="forma" size={26} />
+        </div>
+
+        <button
+          data-testid="rail-slides"
+          aria-label="Forma Slides"
+          title="Forma Slides"
+          className={`forma-rail-btn ${activeApp === "slides" ? "active" : ""}`}
+          style={{
+            borderLeft: activeApp === "slides" ? "3px solid var(--accent-coral)" : "3px solid transparent",
+          }}
+          onClick={() => setActiveApp("slides")}
+        >
+          <BrandMark app="slides" size={20} />
+        </button>
+
+        <button
+          data-testid="rail-sheets"
+          aria-label="Forma Sheets"
+          title="Forma Sheets"
+          className={`forma-rail-btn ${activeApp === "sheets" ? "active" : ""}`}
+          style={{
+            borderLeft: activeApp === "sheets" ? "3px solid var(--accent-sheets)" : "3px solid transparent",
+          }}
+          onClick={() => setActiveApp("sheets")}
+        >
+          <BrandMark app="sheets" size={20} />
+        </button>
+
+        <button
+          data-testid="rail-links"
+          aria-label="Forma Links"
+          title="Links & Data Bus"
+          className={`forma-rail-btn ${activeApp === "links" ? "active" : ""}`}
+          style={{
+            borderLeft: activeApp === "links" ? "3px solid var(--lock-gold)" : "3px solid transparent",
+          }}
+          onClick={() => setActiveApp("links")}
+        >
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+            <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
+            <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
           </svg>
+          {(staleCount > 0 || linkCount > 0) && (
+            <span
+              style={{
+                position: "absolute",
+                top: 2,
+                right: 2,
+                width: 7,
+                height: 7,
+                borderRadius: 999,
+                background: staleCount > 0 ? "var(--lock-gold)" : "var(--accent-sheets)",
+              }}
+            />
+          )}
+        </button>
+
+        <div style={{ flex: 1 }} />
+
+        <button
+          aria-label="Toggle Theme"
+          title="Toggle Light/Dark Theme"
+          className="forma-rail-btn"
+          onClick={() => setThemeMode((t) => (t === "light" ? "dark" : "light"))}
+        >
+          {themeMode === "light" ? "◐" : "☀"}
+        </button>
+      </nav>
+
+      <div className="forma-hub-main">
+        {activeApp === "sheets" && sheetsState ? (
+          <SheetsStudio
+            state={sheetsState}
+            onUpdateState={(next) => {
+              setSheetsState(next);
+              void refreshSuite();
+            }}
+            onSyncTrigger={() => void handleSyncAll()}
+            onToast={(m) => setStatusToast(m)}
+          />
+        ) : activeApp === "links" && suiteState ? (
+          <LinksDrawer
+            suite={suiteState}
+            onSyncAll={handleSyncAll}
+            onUnlockAndSync={handleUnlockAndSync}
+            onJumpToSheet={() => setActiveApp("sheets")}
+            onJumpToSlide={(slideId) => {
+              setActiveApp("slides");
+              setSelectedId(slideId);
+            }}
+          />
+        ) : (
+          <div
+            className="forma-studio"
+            style={{ height: "100%" }}
+            onDragOver={(e) => e.preventDefault()}
+            onDrop={(e) => {
+              e.preventDefault();
+              const file = e.dataTransfer.files?.[0];
+              if (file) void handleImportFile(file);
+            }}
+          >
+            {/* 44px Floating Top Header */}
+            <header className="forma-header" style={{ position: "relative" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
+                <BrandMark app="slides" size={26} />
 
           {editingTitle ? (
             <input
@@ -1041,6 +1188,9 @@ export function App() {
           </div>
         </div>
       )}
+          </div>
+        )}
+      </div>
     </div>
   );
 }

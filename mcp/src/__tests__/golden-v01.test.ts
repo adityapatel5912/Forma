@@ -2,10 +2,10 @@ import fs from "node:fs";
 import path from "node:path";
 import { unzipSync } from "fflate";
 import { describe, expect, it } from "vitest";
-import { PureTsPptxAdapter } from "../core/adapter.js";
-import { lintDeck } from "../core/linter.js";
-import { validateSlideXml } from "../core/ooxml-motion.js";
-import { DeckDocumentSchema } from "../core/schema.js";
+import { PureTsPptxAdapter } from "../core/slides/adapter.js";
+import { lintDeck } from "../core/slides/linter.js";
+import { validateSlideXml } from "../core/slides/ooxml-motion.js";
+import { DeckDocumentSchema } from "../core/slides/schema.js";
 
 /**
  * Golden v0.1 Regression Test

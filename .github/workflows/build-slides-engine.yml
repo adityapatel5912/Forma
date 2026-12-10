@@ -1,0 +1,108 @@
+name: Build Forma Slides Engine (Cloud Rust Build)
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_cli:
+        description: "Also build forma-slides-cli.exe (slower)"
+        type: boolean
+        required: false
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  build-slides-engine:
+    runs-on: windows-latest
+    env:
+      CARGO_TERM_COLOR: always
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_RELEASE_LTO: "false"
+      CARGO_PROFILE_RELEASE_OPT_LEVEL: "2"
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+      CRAFT_FONTS_DIR: ${{ github.workspace }}\craft-fonts
+      CRAFT_I18N_DIR: ${{ github.workspace }}\craft-i18n
+    steps:
+      - name: Speed up Windows I/O (Defender exclusions)
+        run: |
+          try {
+            Add-MpPreference -ExclusionPath "${{ github.workspace }}"
+            Add-MpPreference -ExclusionPath "$env:USERPROFILE\.cargo"
+          } catch {
+            Write-Host "Skipping Defender exclusion: $_"
+          }
+
+      - name: Checkout Forma
+        run: |
+          git clone --depth 1 --branch main "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" .
+
+      - name: Checkout craft-fonts
+        uses: actions/checkout@v4
+        with:
+          repository: storytold/craft-fonts
+          ref: 37827adc41fd165f9a9234ac40f94dbad353aa69
+          path: craft-fonts
+
+      - name: Checkout craft-i18n
+        uses: actions/checkout@v4
+        with:
+          repository: storytold/craft-i18n
+          ref: bfed1eb8df6f6fa9afe6e1c6b4683e110fd9560d
+          path: craft-i18n
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust Cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: engine/slides-src
+
+      - name: Apply Forma Slides brand icon
+        shell: pwsh
+        run: |
+          $icons = "engine/slides-src/assets/app-icon"
+          # The .ico feeds the Windows PE resource; the hicolor PNGs feed the
+          # runtime window icon (256px) and the host/update icon (128px).
+          & .github/scripts/apply-brand-icon.ps1 `
+            -Source assets/brand/slides/icon.png `
+            -IcoDestination "$icons/deckcraft.ico" `
+            -HicolorRoot "$icons/hicolor" `
+            -HicolorName "ai.storyteller.deckcraft" `
+            -CopyTo "$icons/deckcraft-1024.png"
+
+      - name: Build forma-slides.exe
+        working-directory: engine/slides-src
+        run: |
+          if ("${{ inputs.build_cli }}" -eq "true") {
+            cargo build --release -p deckcraft -p deckcraft-cli
+          } else {
+            cargo build --release -p deckcraft
+          }
+          New-Item -ItemType Directory -Force -Path ..\..\engine-out | Out-Null
+          Copy-Item target\release\deckcraft.exe ..\..\engine-out\forma-slides.exe
+          # Backward-compatible aliases for pre-v0.3 checkouts
+          Copy-Item target\release\deckcraft.exe ..\..\engine-out\forma.exe
+          if (Test-Path target\release\deckcraft-cli.exe) {
+            Copy-Item target\release\deckcraft-cli.exe ..\..\engine-out\forma-slides-cli.exe
+            Copy-Item target\release\deckcraft-cli.exe ..\..\engine-out\forma-cli.exe
+          }
+          Copy-Item LICENSE-APACHE ..\..\engine-out\
+          Copy-Item LICENSE-MIT ..\..\engine-out\
+
+      - name: Verify engine binaries
+        shell: pwsh
+        run: |
+          $cli = "engine-out/forma-slides-cli.exe"
+          if (Test-Path $cli) {
+            & $cli version
+          } else {
+            Write-Host "forma-slides-cli.exe not built in this run (build_cli input was false)."
+          }
+
+      - name: Upload Windows Engine Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: forma-slides-windows-x86_64
+          path: engine-out/*

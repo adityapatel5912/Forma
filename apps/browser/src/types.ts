@@ -164,3 +164,145 @@ export interface ExecutionRecord {
   lintErrors: Array<{ slideId: string; slot: string; reason: string }>;
   lintWarnings: Array<{ slideId: string; slot: string; message: string }>;
 }
+
+export interface GridCellSnapshot {
+  a1: string;
+  row: number;
+  col: number;
+  raw: string | number | boolean | null;
+  evaluated: string | number | boolean | null;
+  formatted: string;
+  isFormula: boolean;
+  isCrossSheet: boolean;
+  isInput: boolean;
+  locked: boolean;
+  bold: boolean;
+  fillColor?: string;
+  fontColor?: string;
+  numberFormat?: string;
+  borderTop?: "thin";
+  borderBottom?: "thin" | "double";
+}
+
+export interface SheetChartSnapshot {
+  type: string;
+  title?: string;
+  anchor: string;
+  categories: string[];
+  series: Array<{ name: string; values: number[] }>;
+  colors: string[];
+}
+
+export interface SheetGridView {
+  name: string;
+  mode: "native" | "passthrough";
+  lockedByHuman: boolean;
+  lockedRanges: string[];
+  maxRow: number;
+  maxCol: number;
+  freezeCell: string;
+  hideGridlines: boolean;
+  columnWidths: Record<string, number>;
+  cells: Record<string, GridCellSnapshot>;
+  charts: SheetChartSnapshot[];
+}
+
+export interface SheetComboInfo {
+  id: string;
+  label: string;
+  pairedSlidesCombo: string;
+  bestFor: string;
+  palette: {
+    headerWash: string;
+    headerInk: string;
+    ink: string;
+    inkMuted: string;
+    zebra: string;
+    border: string;
+    accent: string;
+    accentSoft: string;
+    totalRule: string;
+    inputInk: string;
+    formulaInk: string;
+    linkInk: string;
+  };
+  charts: string[];
+}
+
+export interface SheetsStatePayload {
+  workbook: {
+    title: string;
+    combo: string;
+    sheets: Array<{ name: string; mode: "native" | "passthrough"; lockedByHuman?: boolean }>;
+  };
+  combo: SheetComboInfo;
+  combos: SheetComboInfo[];
+  audit: {
+    ok: boolean;
+    formulaCount: number;
+    errors: Array<{ sheet: string; ref?: string; code: string; message: string }>;
+    warnings: Array<{ sheet: string; ref?: string; code: string; message: string }>;
+  };
+  chartCount: number;
+  grids: SheetGridView[];
+  historyCount: number;
+  canRevert: boolean;
+}
+
+export interface SheetExecutionRecord {
+  id: string;
+  prompt: string;
+  status: "success" | "healed" | "error";
+  summary: string;
+  durationMs: number;
+  formulaCount: number;
+  autoHeals: number;
+  changedTabs: string[];
+  badges: string[];
+  script: string;
+  errors: Array<{ sheet: string; ref?: string; message: string }>;
+  warnings: Array<{ sheet: string; ref?: string; message: string }>;
+}
+
+export interface SuiteLinkEntry {
+  kind: "scalar" | "series";
+  source: { artifactId: string; sheet: string; ref?: string; range?: string };
+  formula?: string;
+  raw?: string | number | boolean;
+  formatted?: string;
+  formatType?: string;
+  numberFormat?: string;
+  categories?: string[];
+  series?: Array<{ name: string; values: number[] }>;
+  hash: string;
+  verifiedBy?: string;
+  consumers: Array<{ artifactId: string; slideId: string; slot: string; locked?: boolean }>;
+}
+
+export interface StaleLockedConsumer {
+  linkKey: string;
+  slideId: string;
+  slot: string;
+  displayedValue?: string;
+  currentValue: string;
+  message: string;
+}
+
+export interface SuiteStatePayload {
+  isProject: boolean;
+  manifestPath?: string;
+  manifest: {
+    version: string;
+    meta: { name: string; activeComboFamily?: string };
+    artifacts: {
+      sheets: Array<{ id: string; path: string; exportPath?: string }>;
+      slides: Array<{ id: string; path: string; exportPath?: string }>;
+    };
+    links: Record<string, SuiteLinkEntry>;
+  };
+  staleLockedConsumers: StaleLockedConsumer[];
+  linkCount: number;
+}
+
+export type SheetsState = SheetsStatePayload;
+export type SuiteState = SuiteStatePayload;

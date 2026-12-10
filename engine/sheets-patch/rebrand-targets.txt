@@ -1,0 +1,20 @@
+# Forma Sheets rebrand targets
+#
+# One glob per line. `rebrand.ps1` replaces the display-only brand tokens
+# (GridCraft -> Forma Sheets, GRIDCRAFT -> FORMA SHEETS, gridcraft -> forma-sheets)
+# ONLY inside files matched here, so a typo can never rename a crate, a module
+# path, the `.gridcraft` extension, a `gridcraft://` URI or a `GRIDCRAFT_*` env var.
+#
+# Add lines after inspecting your fork. Typical candidates are the window title,
+# the About dialog, Backstage/Info cards and the AI side panel, e.g.:
+#
+#   main.rs
+#   os_window.rs
+#   flavor.rs
+#   dialogs/about.rs
+#   backstage/info.rs
+#   panels/ai_chat.rs
+#
+# Deliberately NOT listed: Cargo.toml (crate/binary names are copied to
+# forma-sheets*.exe after the build instead), build.rs, and anything under
+# tests/ or fixtures/.

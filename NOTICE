@@ -3,34 +3,59 @@ Forma — Third-Party Software & Asset Notices
 This repository ("Forma") includes or builds upon the following third-party open-source components and assets. Their respective license texts and attributions remain in full force.
 
 ================================================================================
-1. DeckCraft Engine & craft-libs (`engine/`)
+1. DeckCraft Engine & craft-libs (`engine/slides-src/`)
 ================================================================================
 Copyright (c) 2026 ArtCraft Team and the DeckCraft contributors
 Upstreams:
-- ArtCraft DeckCraft (`engine/` workspace, `engine/LICENSE-MIT`, `engine/LICENSE-APACHE`)
+- ArtCraft DeckCraft (`engine/slides-src/` workspace, `engine/slides-src/LICENSE-MIT`, `engine/slides-src/LICENSE-APACHE`)
 - storytold/craft-libs (`https://github.com/storytold/craft-libs`)
 License: Dual-licensed under the MIT License or Apache License, Version 2.0.
 
+Forma Slides is a rebranded fork of DeckCraft. The fork is compiled in the cloud
+(`.github/workflows/build-slides-engine.yml`) into `forma-slides.exe` and
+`forma-slides-cli.exe`. Upstream trademarks, logos and wordmarks are replaced for
+the Forma Slides distribution; the upstream license and attribution above remain
+in force for the underlying source.
+
 ================================================================================
-2. Bundled Fonts & Typography Metrics (`assets/fonts/`, `engine/OFL-*.txt`)
+2. GridCraft Engine (`engine/sheets-src/`, cloud-built only)
 ================================================================================
-- Inter (`engine/OFL-inter.txt`)
+Upstream: ArtCraft GridCraft (`https://github.com/storytold/gridcraft`)
+License: Dual-licensed under the MIT License or Apache License, Version 2.0.
+
+Forma Sheets is a rebranded fork of GridCraft, pinned to a verified upstream
+release tag and compiled in the cloud
+(`.github/workflows/build-sheets-engine.yml`) into `forma-sheets.exe` and
+`forma-sheets-cli.exe`. The rebrand is applied by `engine/sheets-patch/` during
+the build; upstream ArtCraft logos and wordmarks are removed from the Forma
+Sheets distribution.
+
+The GridCraft source is NOT vendored into this repository: it is checked out at
+build time from the pinned upstream ref. Forma distributes only the compiled
+binaries and the patch.
+
+================================================================================
+3. Bundled Fonts & Typography Metrics (`assets/fonts/`, `engine/slides-src/OFL-*.txt`)
+================================================================================
+- Inter (`engine/slides-src/OFL-inter.txt`)
   Copyright (c) 2016 The Inter Project Authors (https://github.com/rsms/inter)
   License: SIL Open Font License, Version 1.1
 
-- Carlito (`assets/fonts/Carlito-*.ttf`, `engine/OFL-carlito.txt`)
+- Carlito (`assets/fonts/Carlito-*.ttf`, `engine/slides-src/OFL-carlito.txt`)
   Copyright 2013 The Carlito Project Authors (https://github.com/googlefonts/carlito)
   License: SIL Open Font License, Version 1.1
 
 - Arimo (`assets/fonts/Arimo-*.ttf`)
   License: Apache License, Version 2.0
 
-Additional open-source font families and notice files bundled inside `engine/` (including `OFL-*.txt` and `engine/licenses/`) retain their original licenses.
+Additional open-source font families and notice files bundled inside
+`engine/slides-src/` (including `OFL-*.txt` and `engine/slides-src/licenses/`)
+retain their original licenses.
 
 ================================================================================
-3. Vector Icons & Sandboxed Runtime (`mcp/src/`)
+4. Vector Icons & Sandboxed Runtime (`mcp/src/`)
 ================================================================================
-- Lucide-compatible vector icon paths (`mcp/src/core/shapes/lucide.ts`)
+- Lucide-compatible vector icon paths (`mcp/src/core/slides/shapes/lucide.ts`)
   Based on Lucide Icons (https://lucide.dev)
   License: ISC License
 
@@ -38,5 +63,22 @@ Additional open-source font families and notice files bundled inside `engine/` (
   QuickJS WebAssembly sandbox used for deterministic script execution
   License: MIT License
 
-- PptxGenJS, fflate, fast-xml-parser, opentype.js, officeparser, @modelcontextprotocol/sdk, Zod, React, Vite
-  See `mcp/package.json` and `mcp/pnpm-lock.yaml` for exact versions and upstream MIT / Apache-2.0 / ISC licenses.
+- PptxGenJS, fflate, fast-xml-parser, opentype.js, officeparser, exceljs,
+  @modelcontextprotocol/sdk, Zod, React, Vite
+  See `mcp/package.json` and `mcp/pnpm-lock.yaml` for exact versions and upstream
+  MIT / Apache-2.0 / ISC licenses.
+
+================================================================================
+5. Brand Assets (`assets/brand/`)
+================================================================================
+The Forma, Forma Slides and Forma Sheets logos, icons and banners under
+`assets/brand/` are original artwork for this project and are not covered by any
+third-party license.
+
+================================================================================
+6. License Purity Note
+================================================================================
+Forma does not link or redistribute any GPL/AGPL dependency. In particular,
+Hyperformula (GPLv3 / commercial) is deliberately NOT used: the Forma Sheets
+formula oracle is the MIT/Apache-2.0 `forma-sheets-cli.exe`, with the MIT
+`exceljs` writer as the pure-TypeScript fallback.

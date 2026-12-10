@@ -1,0 +1,800 @@
+import { getMeasureFont } from "../../shared/fonts.js";
+import type { ComboShapeLanguage } from "../combos/index.js";
+import type {
+  CompiledConnectorElement,
+  CompiledElement,
+  CompiledRectElement,
+} from "../archetypes.js";
+import type { DiagramType, ThemeTokens } from "../schema.js";
+import { resolveLucideIcon } from "./lucide.js";
+
+export interface DiagramBounds {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export interface DiagramNodeInput {
+  id: string;
+  label: string;
+  sublabel?: string;
+  icon?: string;
+  layer?: number;
+  quadrant?: "tl" | "tr" | "bl" | "br";
+  highlight?: boolean;
+  morphKey?: string;
+}
+
+export interface DiagramEdgeInput {
+  from: string;
+  to: string;
+  label?: string;
+}
+
+export interface DiagramCompileInput {
+  slideId: string;
+  prefix?: string;
+  diagramType: DiagramType;
+  nodes: DiagramNodeInput[];
+  edges: DiagramEdgeInput[];
+  bounds: DiagramBounds;
+  theme: ThemeTokens;
+  shape?: ComboShapeLanguage;
+  targetGroup?: string;
+}
+
+interface PlacedNode {
+  input: DiagramNodeInput;
+  name: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  preset: "rect" | "roundRect" | "chevron" | "trapezoid" | "ellipse";
+}
+
+export function preloadDiagramMeasureFont(): void {
+  getMeasureFont();
+}
+
+function measureTextWidthIn(text: string, fontSizePt: number): number {
+  const font = getMeasureFont();
+  if (!font) return text.length * fontSizePt * (0.55 / 72);
+  return (font.getAdvanceWidth(text, fontSizePt) / 72) * 1.08;
+}
+
+function snap8pt(inches: number): number {
+  const step = 8 / 72;
+  return Math.round(inches / step) * step;
+}
+
+function computeConnectionSites(
+  from: PlacedNode,
+  to: PlacedNode,
+  preferHorizontal = false,
+): {
+  fromSite: number;
+  toSite: number;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  flipH: boolean;
+  flipV: boolean;
+  route: "straight" | "elbow";
+} {
+  const fcx = from.x + from.w / 2;
+  const fcy = from.y + from.h / 2;
+  const tcx = to.x + to.w / 2;
+  const tcy = to.y + to.h / 2;
+  const dx = tcx - fcx;
+  const dy = tcy - fcy;
+
+  // PowerPoint preset geometry connection sites: 0=top, 1=left, 2=bottom, 3=right
+  let fromSite = 3;
+  let toSite = 1;
+  let sx = from.x + from.w;
+  let sy = fcy;
+  let ex = to.x;
+  let ey = tcy;
+
+  if ((preferHorizontal && Math.abs(dx) >= 0.05) || Math.abs(dx) >= Math.abs(dy)) {
+    if (dx >= 0) {
+      fromSite = 3;
+      toSite = 1;
+      sx = from.x + from.w;
+      sy = fcy;
+      ex = to.x;
+      ey = tcy;
+    } else {
+      fromSite = 1;
+      toSite = 3;
+      sx = from.x;
+      sy = fcy;
+      ex = to.x + to.w;
+      ey = tcy;
+    }
+  } else if (dy >= 0) {
+    fromSite = 2;
+    toSite = 0;
+    sx = fcx;
+    sy = from.y + from.h;
+    ex = tcx;
+    ey = to.y;
+  } else {
+    fromSite = 0;
+    toSite = 2;
+    sx = fcx;
+    sy = from.y;
+    ex = tcx;
+    ey = to.y + to.h;
+  }
+
+  const rawW = Math.abs(ex - sx);
+  const rawH = Math.abs(ey - sy);
+  const w = rawW < 0.005 ? 0 : rawW;
+  const h = rawH < 0.005 ? 0 : rawH;
+  const flipH = w > 0 && ex < sx;
+  const flipV = h > 0 && ey < sy;
+  const route: "straight" | "elbow" = w > 0.05 && h > 0.05 ? "elbow" : "straight";
+
+  return {
+    fromSite,
+    toSite,
+    x: w === 0 ? sx : Math.min(sx, ex),
+    y: h === 0 ? sy : Math.min(sy, ey),
+    w,
+    h,
+    flipH,
+    flipV,
+    route,
+  };
+}
+
+function nodeBorderColor(theme: ThemeTokens, shape?: ComboShapeLanguage): string {
+  if (shape) return shape.borderColor;
+  const bg = theme.colors.background.toLowerCase();
+  return bg === "#0f172a" || bg === "#0e0e10" || bg === "#111214" ? "#334155" : "#CBD5E1";
+}
+
+function mixHex(baseHex: string, tintHex: string, ratio: number): string {
+  const parse = (hex: string): [number, number, number] | null => {
+    const clean = hex.replace("#", "");
+    if (clean.length !== 6) return null;
+    const n = Number.parseInt(clean, 16);
+    if (!Number.isFinite(n)) return null;
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  };
+  const a = parse(baseHex);
+  const b = parse(tintHex);
+  if (!a || !b) return baseHex;
+  const ch = (x: number, y: number) =>
+    Math.round(x * (1 - ratio) + y * ratio)
+      .toString(16)
+      .padStart(2, "0")
+      .toUpperCase();
+  return `#${ch(a[0], b[0])}${ch(a[1], b[1])}${ch(a[2], b[2])}`;
+}
+
+function solveFlowOrChevron(
+  nodes: DiagramNodeInput[],
+  bounds: DiagramBounds,
+  _preset: "roundRect" | "chevron",
+  prefix: string,
+): PlacedNode[] {
+  const count = nodes.length;
+  const rows = count > 5 ? 2 : 1;
+  const perRow = Math.ceil(count / rows);
+  // Generous gapX and flush roundRect cards guarantee glued arrows never clip inside V-notches
+  const gapX = 0.44;
+  const gapY = 0.42;
+
+  const desiredW = Math.max(
+    ...nodes.map((n) => measureTextWidthIn(n.label, 14) + 0.65),
+    1.65,
+  );
+  const maxCellW = (bounds.w - gapX * (perRow - 1)) / perRow;
+  const nodeW = Math.min(maxCellW, Math.max(1.65, Math.min(desiredW, 3.1)));
+  const rowW = perRow * nodeW + gapX * (perRow - 1);
+  const startX = bounds.x + Math.max(0, (bounds.w - rowW) / 2);
+
+  const nodeH = rows === 1 ? Math.min(2.65, bounds.h * 0.62) : (bounds.h - gapY) / 2;
+  const totalH = rows * nodeH + (rows - 1) * gapY;
+  const startY = bounds.y + Math.max(0, (bounds.h - totalH) / 2);
+
+  return nodes.map((input, idx) => {
+    const r = Math.floor(idx / perRow);
+    const c = idx % perRow;
+    const x = startX + c * (nodeW + gapX);
+    const y = startY + r * (nodeH + gapY);
+    return {
+      input,
+      name: `${prefix}node_${idx + 1}`,
+      x,
+      y,
+      w: nodeW,
+      h: nodeH,
+      preset: "roundRect",
+    };
+  });
+}
+
+function assignTopologicalColumns(
+  nodes: DiagramNodeInput[],
+  edges: DiagramEdgeInput[],
+): Map<number, DiagramNodeInput[]> {
+  const idxById = new Map(nodes.map((n, i) => [n.id, i]));
+  const inDeg = new Array<number>(nodes.length).fill(0);
+  const adj: number[][] = nodes.map(() => []);
+
+  for (const e of edges) {
+    const u = idxById.get(e.from);
+    const v = idxById.get(e.to);
+    if (u !== undefined && v !== undefined && u !== v && !adj[u].includes(v)) {
+      adj[u].push(v);
+      inDeg[v]++;
+    }
+  }
+
+  const rank = new Array<number>(nodes.length).fill(0);
+  const queue: number[] = [];
+  for (let i = 0; i < nodes.length; i++) {
+    if (inDeg[i] === 0) queue.push(i);
+  }
+  if (queue.length === 0 && nodes.length > 0) queue.push(0);
+
+  const visits = new Array<number>(nodes.length).fill(0);
+  while (queue.length > 0) {
+    const u = queue.shift() as number;
+    for (const v of adj[u]) {
+      if (rank[v] < rank[u] + 1 && visits[v] < nodes.length) {
+        rank[v] = rank[u] + 1;
+        visits[v]++;
+        queue.push(v);
+      }
+    }
+  }
+
+  const cols = new Map<number, DiagramNodeInput[]>();
+  nodes.forEach((n, i) => {
+    const col = rank[i];
+    const list = cols.get(col) ?? [];
+    list.push(n);
+    cols.set(col, list);
+  });
+  return cols;
+}
+
+function solveArchitecture(
+  nodes: DiagramNodeInput[],
+  edges: DiagramEdgeInput[],
+  bounds: DiagramBounds,
+  prefix: string,
+): { placed: PlacedNode[]; horizontalDag: boolean } {
+  const hasExplicitLayers = nodes.some((n) => n.layer !== undefined);
+
+  // Explicit layers render top-to-bottom tiers; implicit edge DAGs lay out left-to-right columns so branches never cross boxes
+  if (!hasExplicitLayers && edges.length > 0 && nodes.length >= 2) {
+    const cols = assignTopologicalColumns(nodes, edges);
+    const orderedCols = [...cols.keys()].sort((a, b) => a - b);
+    const colCount = orderedCols.length;
+    if (colCount >= 2 && colCount <= 4) {
+      const gapX = 0.52;
+      const maxColW = (bounds.w - gapX * (colCount - 1)) / colCount;
+      const nodeW = Math.min(maxColW, 3.15);
+      const totalW = colCount * nodeW + gapX * (colCount - 1);
+      const startX = bounds.x + Math.max(0, (bounds.w - totalW) / 2);
+
+      const placed: PlacedNode[] = [];
+      let globalIdx = 0;
+
+      orderedCols.forEach((colKey, colIdx) => {
+        const colNodes = cols.get(colKey) ?? [];
+        const gapY = 0.36;
+        const maxH = (bounds.h - gapY * (colNodes.length - 1)) / colNodes.length;
+        const nodeH = Math.min(maxH, colNodes.length === 1 ? 2.15 : 1.95);
+        const colH = colNodes.length * nodeH + gapY * (colNodes.length - 1);
+        const startY = bounds.y + Math.max(0, (bounds.h - colH) / 2);
+        const x = startX + colIdx * (nodeW + gapX);
+
+        colNodes.forEach((input, rowIdx) => {
+          globalIdx++;
+          placed.push({
+            input,
+            name: `${prefix}node_${globalIdx}`,
+            x,
+            y: startY + rowIdx * (nodeH + gapY),
+            w: nodeW,
+            h: nodeH,
+            preset: "roundRect",
+          });
+        });
+      });
+
+      return { placed, horizontalDag: true };
+    }
+  }
+
+  const tiers = new Map<number, DiagramNodeInput[]>();
+  if (hasExplicitLayers) {
+    for (const n of nodes) {
+      const l = n.layer ?? 0;
+      const list = tiers.get(l) ?? [];
+      list.push(n);
+      tiers.set(l, list);
+    }
+  } else if (nodes.length <= 4) {
+    tiers.set(0, nodes);
+  } else {
+    const mid = Math.ceil(nodes.length / 2);
+    tiers.set(0, nodes.slice(0, mid));
+    tiers.set(1, nodes.slice(mid));
+  }
+
+  const orderedLayers = [...tiers.keys()].sort((a, b) => a - b);
+  const layerCount = orderedLayers.length;
+  const gapY = 0.42;
+  const tierH = Math.min(2.3, (bounds.h - gapY * (layerCount - 1)) / layerCount);
+  const totalH = layerCount * tierH + gapY * (layerCount - 1);
+  const startY = bounds.y + Math.max(0, (bounds.h - totalH) / 2);
+
+  const placed: PlacedNode[] = [];
+  let globalIdx = 0;
+
+  orderedLayers.forEach((layerKey, rowIdx) => {
+    const rowNodes = tiers.get(layerKey) ?? [];
+    const gapX = 0.36;
+    const maxW = (bounds.w - gapX * (rowNodes.length - 1)) / rowNodes.length;
+    const nodeW = Math.min(maxW, 3.2);
+    const rowW = rowNodes.length * nodeW + gapX * (rowNodes.length - 1);
+    const startX = bounds.x + Math.max(0, (bounds.w - rowW) / 2);
+    const y = startY + rowIdx * (tierH + gapY);
+
+    rowNodes.forEach((input, colIdx) => {
+      globalIdx++;
+      placed.push({
+        input,
+        name: `${prefix}node_${globalIdx}`,
+        x: startX + colIdx * (nodeW + gapX),
+        y,
+        w: nodeW,
+        h: tierH,
+        preset: "roundRect",
+      });
+    });
+  });
+
+  return { placed, horizontalDag: false };
+}
+
+function solveLayeredStack(
+  nodes: DiagramNodeInput[],
+  bounds: DiagramBounds,
+  prefix: string,
+): PlacedNode[] {
+  const count = nodes.length;
+  const gapY = 0.22;
+  const layerH = (bounds.h - gapY * (count - 1)) / count;
+  const padX = Math.min(0.6, bounds.w * 0.06);
+  const layerW = bounds.w - padX * 2;
+  const x = bounds.x + padX;
+
+  return nodes.map((input, idx) => ({
+    input,
+    name: `${prefix}node_${idx + 1}`,
+    x,
+    y: bounds.y + idx * (layerH + gapY),
+    w: layerW,
+    h: layerH,
+    preset: "roundRect",
+  }));
+}
+
+function solveFunnel(
+  nodes: DiagramNodeInput[],
+  bounds: DiagramBounds,
+  prefix: string,
+): PlacedNode[] {
+  const count = nodes.length;
+  const gapY = 0.22;
+  const stageH = (bounds.h - gapY * (count - 1)) / count;
+  const maxW = bounds.w * 0.88;
+  const minW = Math.max(2.4, bounds.w * 0.38);
+
+  return nodes.map((input, idx) => {
+    const t = count === 1 ? 0 : idx / (count - 1);
+    const w = maxW - t * (maxW - minW);
+    const x = bounds.x + (bounds.w - w) / 2;
+    return {
+      input,
+      name: `${prefix}node_${idx + 1}`,
+      x,
+      y: bounds.y + idx * (stageH + gapY),
+      w,
+      h: stageH,
+      preset: "roundRect",
+    };
+  });
+}
+
+function solveCycle(
+  nodes: DiagramNodeInput[],
+  bounds: DiagramBounds,
+  prefix: string,
+): PlacedNode[] {
+  const count = nodes.length;
+  const nodeW = Math.min(2.6, Math.max(1.7, bounds.w * 0.22));
+  const nodeH = Math.min(1.35, Math.max(0.9, bounds.h * 0.24));
+  const cx = bounds.x + bounds.w / 2;
+  const cy = bounds.y + bounds.h / 2;
+  const rx = Math.max(0.8, bounds.w / 2 - nodeW / 2 - 0.15);
+  const ry = Math.max(0.7, bounds.h / 2 - nodeH / 2 - 0.12);
+
+  return nodes.map((input, idx) => {
+    const angle = -Math.PI / 2 + (2 * Math.PI * idx) / count;
+    const x = cx + rx * Math.cos(angle) - nodeW / 2;
+    const y = cy + ry * Math.sin(angle) - nodeH / 2;
+    return {
+      input,
+      name: `${prefix}node_${idx + 1}`,
+      x,
+      y,
+      w: nodeW,
+      h: nodeH,
+      preset: "roundRect",
+    };
+  });
+}
+
+function solveHubSpoke(
+  nodes: DiagramNodeInput[],
+  bounds: DiagramBounds,
+  prefix: string,
+): PlacedNode[] {
+  const hubW = Math.min(3.15, Math.max(2.2, bounds.w * 0.265));
+  const hubH = Math.min(1.72, Math.max(1.22, bounds.h * 0.32));
+  const cx = bounds.x + bounds.w / 2;
+  const cy = bounds.y + bounds.h / 2;
+
+  const placed: PlacedNode[] = [
+    {
+      input: nodes[0],
+      name: `${prefix}node_1`,
+      x: cx - hubW / 2,
+      y: cy - hubH / 2,
+      w: hubW,
+      h: hubH,
+      preset: "roundRect",
+    },
+  ];
+
+  const spokes = nodes.slice(1);
+  if (spokes.length === 0) return placed;
+
+  const spokeW = Math.min(2.95, Math.max(1.9, bounds.w * 0.245));
+  const spokeH = Math.min(1.24, Math.max(0.88, bounds.h * 0.23));
+  const rx = Math.max(hubW / 2 + spokeW / 2 + 0.42, bounds.w / 2 - spokeW / 2 - 0.12);
+  const ry = Math.max(hubH / 2 + spokeH / 2 + 0.32, bounds.h / 2 - spokeH / 2 - 0.08);
+
+  spokes.forEach((input, idx) => {
+    const angle = -Math.PI / 2 + (2 * Math.PI * idx) / spokes.length;
+    placed.push({
+      input,
+      name: `${prefix}node_${idx + 2}`,
+      x: cx + rx * Math.cos(angle) - spokeW / 2,
+      y: cy + ry * Math.sin(angle) - spokeH / 2,
+      w: spokeW,
+      h: spokeH,
+      preset: "roundRect",
+    });
+  });
+
+  return placed;
+}
+
+function solveMatrix2x2(
+  nodes: DiagramNodeInput[],
+  bounds: DiagramBounds,
+  prefix: string,
+): PlacedNode[] {
+  const gapX = 0.36;
+  const gapY = 0.32;
+  const cellW = (bounds.w - gapX) / 2;
+  const cellH = (bounds.h - gapY) / 2;
+
+  const quadOrder: Array<"tl" | "tr" | "bl" | "br"> = ["tl", "tr", "bl", "br"];
+  const slots: Record<"tl" | "tr" | "bl" | "br", { x: number; y: number }> = {
+    tl: { x: bounds.x, y: bounds.y },
+    tr: { x: bounds.x + cellW + gapX, y: bounds.y },
+    bl: { x: bounds.x, y: bounds.y + cellH + gapY },
+    br: { x: bounds.x + cellW + gapX, y: bounds.y + cellH + gapY },
+  };
+
+  return nodes.slice(0, 4).map((input, idx) => {
+    const q = input.quadrant ?? quadOrder[idx];
+    const pos = slots[q];
+    return {
+      input,
+      name: `${prefix}node_${idx + 1}`,
+      x: pos.x,
+      y: pos.y,
+      w: cellW,
+      h: cellH,
+      preset: "roundRect",
+    };
+  });
+}
+
+/**
+ * Solves non-overlapping node geometry and emits native PowerPoint shapes +
+ * glued `<p:cxnSp>` connectors for all 8 diagram types.
+ */
+export function compileDiagramElements(input: DiagramCompileInput): CompiledElement[] {
+  const prefix = input.prefix ?? `forma_${input.slideId}_`;
+  const targetGroup = input.targetGroup ?? "nodes";
+  const edgeGroup = input.targetGroup ? input.targetGroup : "edges";
+
+  let placedNodes: PlacedNode[];
+  let horizontalDag = false;
+  switch (input.diagramType) {
+    case "chevron-process":
+      placedNodes = solveFlowOrChevron(input.nodes, input.bounds, "roundRect", prefix);
+      break;
+    case "architecture": {
+      const arch = solveArchitecture(input.nodes, input.edges, input.bounds, prefix);
+      placedNodes = arch.placed;
+      horizontalDag = arch.horizontalDag;
+      break;
+    }
+    case "layered-stack":
+      placedNodes = solveLayeredStack(input.nodes, input.bounds, prefix);
+      break;
+    case "funnel":
+      placedNodes = solveFunnel(input.nodes, input.bounds, prefix);
+      break;
+    case "cycle":
+      placedNodes = solveCycle(input.nodes, input.bounds, prefix);
+      break;
+    case "hub-spoke":
+      placedNodes = solveHubSpoke(input.nodes, input.bounds, prefix);
+      break;
+    case "matrix2x2":
+      placedNodes = solveMatrix2x2(input.nodes, input.bounds, prefix);
+      break;
+    case "flow":
+    default:
+      placedNodes = solveFlowOrChevron(input.nodes, input.bounds, "roundRect", prefix);
+      break;
+  }
+
+  const elements: CompiledElement[] = [];
+  const radius = input.shape?.cardRadiusIn ?? 0.083;
+  const border = nodeBorderColor(input.theme, input.shape);
+  const strokeW = input.shape?.borderWidthPt ?? 0.75;
+  const nodeById = new Map<string, PlacedNode>();
+
+  // Optional subtle cross-axis chrome for matrix2x2
+  if (input.diagramType === "matrix2x2") {
+    elements.push(
+      {
+        kind: "rect",
+        name: `${prefix}matrix_v_axis`,
+        targetGroup: "chrome",
+        x: snap8pt(input.bounds.x + input.bounds.w / 2 - 0.015),
+        y: input.bounds.y,
+        w: 0.03,
+        h: input.bounds.h,
+        fill: border,
+      },
+      {
+        kind: "rect",
+        name: `${prefix}matrix_h_axis`,
+        targetGroup: "chrome",
+        x: input.bounds.x,
+        y: snap8pt(input.bounds.y + input.bounds.h / 2 - 0.015),
+        w: input.bounds.w,
+        h: 0.03,
+        fill: border,
+      },
+    );
+  }
+
+  placedNodes.forEach((node, idx) => {
+    nodeById.set(node.input.id, node);
+    const isHighlight = Boolean(node.input.highlight);
+    const fill = isHighlight
+      ? mixHex(input.theme.colors.surface, input.theme.colors.accent, 0.08)
+      : input.theme.colors.surface;
+    const stroke = isHighlight ? input.theme.colors.accent : border;
+
+    const rectEl: CompiledRectElement = {
+      kind: "rect",
+      name: node.name,
+      targetGroup,
+      morphKey: node.input.morphKey,
+      x: node.x,
+      y: node.y,
+      w: node.w,
+      h: node.h,
+      fill,
+      stroke,
+      strokeWidthPt: isHighlight ? 1.75 : strokeW,
+      radiusIn: node.preset === "roundRect" ? radius : 0,
+      shapePreset: node.preset,
+    };
+    elements.push(rectEl);
+
+    if (input.diagramType === "chevron-process") {
+      elements.push({
+        kind: "rect",
+        name: `${prefix}node_bar_${idx + 1}`,
+        targetGroup,
+        x: node.x,
+        y: node.y,
+        w: node.w,
+        h: input.shape?.accentBarHeightIn ?? 0.055,
+        fill: isHighlight ? input.theme.colors.accent : input.theme.colors.primary,
+      });
+    }
+
+    const compact = node.h < 1.15;
+    const hasIcon = Boolean(node.input.icon);
+    const iconSize = compact ? 0.26 : 0.34;
+    const textPadX = 0.14;
+
+    if (hasIcon) {
+      const ico = resolveLucideIcon(node.input.icon);
+      elements.push({
+        kind: "svg",
+        name: `${prefix}node_icon_${idx + 1}`,
+        targetGroup,
+        morphKey: node.input.morphKey ? `${node.input.morphKey}_icon` : undefined,
+        x: compact ? node.x + textPadX : node.x + node.w / 2 - iconSize / 2,
+        y: compact ? node.y + (node.h - iconSize) / 2 : node.y + 0.18,
+        w: iconSize,
+        h: iconSize,
+        viewBox: 24,
+        paths: ico.paths,
+        color: isHighlight ? input.theme.colors.accent : input.theme.colors.primary,
+        iconName: ico.name,
+      });
+    }
+
+    const runs = [
+      {
+        text: node.input.label,
+        bold: true,
+        breakLine: Boolean(node.input.sublabel),
+        color: input.theme.colors.textPrimary,
+      },
+      ...(node.input.sublabel
+        ? [{ text: node.input.sublabel, color: input.theme.colors.textMuted }]
+        : []),
+    ];
+
+    const textX = compact && hasIcon ? node.x + textPadX + iconSize + 0.1 : node.x + textPadX;
+    const textW =
+      compact && hasIcon ? Math.max(0.6, node.w - textPadX * 2 - iconSize - 0.1) : node.w - textPadX * 2;
+    const textY = !compact && hasIcon ? node.y + iconSize + 0.22 : node.y + 0.08;
+    const textH = !compact && hasIcon ? Math.max(0.5, node.h - iconSize - 0.28) : Math.max(0.42, node.h - 0.16);
+
+    elements.push({
+      kind: "text",
+      name: `${prefix}node_text_${idx + 1}`,
+      targetGroup,
+      slotPath: `nodes[${idx}].label`,
+      morphKey: node.input.morphKey ? `${node.input.morphKey}_text` : undefined,
+      x: textX,
+      y: textY,
+      w: textW,
+      h: textH,
+      fontFace: input.theme.fontFamily,
+      fontSizePt: compact ? 13 : 14,
+      minFontSizePt: 11,
+      color: input.theme.colors.textPrimary,
+      bgColor: fill,
+      align: compact && hasIcon ? "left" : "center",
+      valign: "middle",
+      lineSpacingMultiple: 1.12,
+      runs,
+    });
+  });
+
+  // Auto-generate edges if omitted for directional diagram types
+  let edges = input.edges;
+  if (edges.length === 0 && input.nodes.length >= 2) {
+    if (input.diagramType === "hub-spoke") {
+      edges = input.nodes.slice(1).map((n) => ({ from: input.nodes[0].id, to: n.id }));
+    } else if (input.diagramType !== "matrix2x2") {
+      edges = input.nodes.slice(0, -1).map((n, i) => ({ from: n.id, to: input.nodes[i + 1].id }));
+      if (input.diagramType === "cycle" && input.nodes.length > 2) {
+        edges.push({ from: input.nodes[input.nodes.length - 1].id, to: input.nodes[0].id });
+      }
+    }
+  }
+
+  edges.forEach((edge, idx) => {
+    const fromNode = nodeById.get(edge.from);
+    const toNode = nodeById.get(edge.to);
+    if (!fromNode || !toNode) return;
+
+    const sites = computeConnectionSites(fromNode, toNode, horizontalDag);
+    const conn: CompiledConnectorElement = {
+      kind: "connector",
+      name: `${prefix}edge_${idx + 1}`,
+      targetGroup: edgeGroup,
+      x: sites.x,
+      y: sites.y,
+      w: sites.w,
+      h: sites.h,
+      fromShapeName: fromNode.name,
+      toShapeName: toNode.name,
+      fromSite: sites.fromSite,
+      toSite: sites.toSite,
+      flipH: sites.flipH,
+      flipV: sites.flipV,
+      route: sites.route,
+      stroke: input.theme.colors.primary,
+      strokeWidthPt: input.shape?.connectorStrokePt ?? 1.5,
+      arrowEnd: true,
+      label: edge.label,
+    };
+    elements.push(conn);
+  });
+
+  return elements;
+}
+
+const EMU_PER_IN = 914400;
+
+function stripHash(hex: string): string {
+  return hex.replace("#", "").toUpperCase();
+}
+
+function escapeXmlAttr(value: string): string {
+  return value
+    .replaceAll("&", "&amp;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;");
+}
+
+/**
+ * Emits a true ECMA-376 PowerPoint glued connector (`<p:cxnSp>`) referencing
+ * normalized `p:cNvPr/@id` values via `<a:stCxn>` and `<a:endCxn>`.
+ */
+export function buildGluedConnectorXml(
+  conn: CompiledConnectorElement,
+  spid: number,
+  fromSpid: number,
+  toSpid: number,
+): string {
+  const xEmu = Math.round(conn.x * EMU_PER_IN);
+  const yEmu = Math.round(conn.y * EMU_PER_IN);
+  const wEmu = Math.max(0, Math.round(conn.w * EMU_PER_IN));
+  const hEmu = Math.max(0, Math.round(conn.h * EMU_PER_IN));
+  const lnW = Math.round((conn.strokeWidthPt || 1.5) * 12700);
+  const strokeHex = stripHash(conn.stroke);
+  const tailEnd = conn.arrowEnd !== false ? '<a:tailEnd type="triangle" w="med" len="med"/>' : "";
+  const flipAttrs = `${conn.flipH ? ' flipH="1"' : ""}${conn.flipV ? ' flipV="1"' : ""}`;
+  const prst = conn.route === "elbow" ? "bentConnector3" : "straightConnector1";
+
+  return (
+    `<p:cxnSp>` +
+    `<p:nvCxnSpPr>` +
+    `<p:cNvPr id="${spid}" name="${escapeXmlAttr(conn.name)}"/>` +
+    `<p:cNvCxnSpPr>` +
+    `<a:stCxn id="${fromSpid}" idx="${conn.fromSite}"/>` +
+    `<a:endCxn id="${toSpid}" idx="${conn.toSite}"/>` +
+    `</p:cNvCxnSpPr>` +
+    `<p:nvPr/>` +
+    `</p:nvCxnSpPr>` +
+    `<p:spPr>` +
+    `<a:xfrm${flipAttrs}><a:off x="${xEmu}" y="${yEmu}"/><a:ext cx="${wEmu}" cy="${hEmu}"/></a:xfrm>` +
+    `<a:prstGeom prst="${prst}"><a:avLst/></a:prstGeom>` +
+    `<a:ln w="${lnW}"><a:solidFill><a:srgbClr val="${strokeHex}"/></a:solidFill>${tailEnd}</a:ln>` +
+    `</p:spPr>` +
+    `</p:cxnSp>`
+  );
+}

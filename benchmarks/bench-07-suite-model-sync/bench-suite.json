@@ -1,0 +1,5 @@
+{
+  "benchmark": "bench-07-suite-model-sync",
+  "version": "0.3.0",
+  "description": "3-tab SaaS financial model (40+ formulas, 2 native charts) + linked 6-slide investor deck with locked Assumptions!B2:B5 and Slide s01 reactive sync proof."
+}

@@ -1,0 +1,253 @@
+import { z } from "zod";
+
+/**
+ * `book.forma.json` — the canonical Forma Sheets blueprint.
+ *
+ * Agents author semantic blocks (KPI banner, assumptions, tables, charts), never
+ * cell-by-cell styling loops. The compiler turns blocks into one deterministic
+ * batch script; the linter guarantees the five guardrails before anything ships.
+ *
+ * Pure core: no React / Vite / DOM imports, erasable TypeScript only.
+ */
+
+export const ColumnTypeSchema = z.enum([
+  "text",
+  "currency",
+  "currency_k",
+  "currency_m",
+  "percent",
+  "integer",
+  "decimal",
+  "date",
+  "multiple",
+]);
+export type ColumnType = z.infer<typeof ColumnTypeSchema>;
+
+export const CellValueSchema = z.union([z.string(), z.number(), z.boolean(), z.null()]);
+export type CellValue = z.infer<typeof CellValueSchema>;
+
+export const SheetComboIdSchema = z.enum([
+  "emerald-executive",
+  "wall-street-model",
+  "swiss-clean",
+  "obsidian-ledger",
+  "boardroom-financial",
+  "ops-warroom",
+]);
+export type SheetComboId = z.infer<typeof SheetComboIdSchema>;
+
+export const ChartTypeSchema = z.enum(["bar", "column", "line", "area", "pie", "combo"]);
+export type ChartType = z.infer<typeof ChartTypeSchema>;
+
+/* ------------------------------------------------------------------ blocks */
+
+export const KpiItemSchema = z.object({
+  label: z.string().min(1),
+  /** Live formula reference, e.g. `=Summary!B12`. Preferred over a literal. */
+  formula: z.string().optional(),
+  value: CellValueSchema.optional(),
+  format: ColumnTypeSchema.optional(),
+  delta: z.string().optional(),
+});
+export type KpiItem = z.infer<typeof KpiItemSchema>;
+
+export const KpiBannerBlockSchema = z.object({
+  kind: z.literal("kpi-banner"),
+  items: z.array(KpiItemSchema).min(1).max(6),
+});
+
+export const AssumptionRowSchema = z.object({
+  key: z.string().min(1),
+  label: z.string().min(1),
+  value: CellValueSchema,
+  unit: z.string().optional(),
+  format: ColumnTypeSchema.optional(),
+  lockedByHuman: z.boolean().optional(),
+});
+export type AssumptionRow = z.infer<typeof AssumptionRowSchema>;
+
+export const AssumptionsBlockSchema = z.object({
+  kind: z.literal("assumptions"),
+  rows: z.array(AssumptionRowSchema).min(1),
+});
+
+export const TableColumnSchema = z.object({
+  key: z.string().min(1),
+  label: z.string().min(1),
+  type: ColumnTypeSchema.default("text"),
+  /** Per-cell formula template using `{row}` and `{col}` placeholders. */
+  formula: z.string().optional(),
+});
+export type TableColumn = z.infer<typeof TableColumnSchema>;
+
+export const SummaryOpSchema = z.enum(["SUM", "AVERAGE", "MARGIN", "NONE"]);
+export type SummaryOp = z.infer<typeof SummaryOpSchema>;
+
+export const TableBlockSchema = z.object({
+  kind: z.literal("table"),
+  name: z.string().min(1),
+  columns: z.array(TableColumnSchema).min(1),
+  rows: z.array(z.record(z.string(), CellValueSchema)).min(1),
+  summaryRow: z
+    .object({
+      label: z.string().default("Total"),
+      ops: z.record(z.string(), SummaryOpSchema).default({}),
+    })
+    .optional(),
+  lockedByHuman: z.boolean().optional(),
+});
+export type TableBlock = z.infer<typeof TableBlockSchema>;
+
+export const ChartBlockSchema = z.object({
+  kind: z.literal("chart"),
+  type: ChartTypeSchema.default("column"),
+  title: z.string().optional(),
+  /** Binds to a table block by name; categories/series are derived from it. */
+  table: z.string().min(1).optional(),
+  categories: z.array(z.string().min(1)).min(2).optional(),
+  series: z
+    .array(z.object({ name: z.string().min(1), values: z.array(z.number()) }))
+    .min(1)
+    .max(4)
+    .optional(),
+  anchor: z.string().optional(),
+});
+export type ChartBlock = z.infer<typeof ChartBlockSchema>;
+
+export const ConditionalRuleSchema = z.object({
+  type: z.enum(["variance-rag", "threshold", "data-bars", "top-n"]),
+  range: z.string().min(1),
+  positiveColor: z.string().optional(),
+  negativeColor: z.string().optional(),
+  threshold: z.number().optional(),
+  direction: z.enum(["above", "below"]).optional(),
+  n: z.number().int().positive().optional(),
+  color: z.string().optional(),
+});
+export type ConditionalRule = z.infer<typeof ConditionalRuleSchema>;
+
+export const ConditionalRulesBlockSchema = z.object({
+  kind: z.literal("conditionalRules"),
+  rules: z.array(ConditionalRuleSchema).min(1),
+});
+
+export const BlockSchema = z.discriminatedUnion("kind", [
+  KpiBannerBlockSchema,
+  AssumptionsBlockSchema,
+  TableBlockSchema,
+  ChartBlockSchema,
+  ConditionalRulesBlockSchema,
+]);
+export type Block = z.infer<typeof BlockSchema>;
+
+/* ------------------------------------------------------------------ sheets */
+
+export const NativeSheetSchema = z.object({
+  name: z.string().min(1),
+  mode: z.literal("native"),
+  lockedByHuman: z.boolean().optional(),
+  /** Ranges the agent may never write, e.g. `B2:E20`. */
+  lockedRanges: z.array(z.string().min(1)).default([]),
+  blocks: z.array(BlockSchema).default([]),
+  /** Hide gridlines on executive dashboards; model tabs keep them. */
+  hideGridlines: z.boolean().optional(),
+  freeze: z.string().optional(),
+  /** Host-managed A1 cell overrides from patchCells() for cells outside structured blocks. */
+  cellOverrides: z.record(z.string(), CellValueSchema).optional(),
+});
+
+export const PassthroughSheetSchema = z.object({
+  name: z.string().min(1),
+  mode: z.literal("passthrough"),
+  /** Original workbook this tab came from; bytes are preserved. */
+  sourcePath: z.string().min(1),
+  lockedByHuman: z.boolean().default(true),
+});
+
+export const SheetSpecSchema = z.discriminatedUnion("mode", [
+  NativeSheetSchema,
+  PassthroughSheetSchema,
+]);
+export type SheetSpec = z.infer<typeof SheetSpecSchema>;
+export type NativeSheet = z.infer<typeof NativeSheetSchema>;
+export type PassthroughSheet = z.infer<typeof PassthroughSheetSchema>;
+
+export const WorkbookSpecSchema = z.object({
+  title: z.string().min(1),
+  combo: SheetComboIdSchema.default("emerald-executive"),
+  sheets: z.array(SheetSpecSchema).min(1),
+});
+export type WorkbookSpec = z.infer<typeof WorkbookSpecSchema>;
+
+/** Rows/columns whose numeric literals are almost always a fake total. */
+export const TOTAL_LABEL_PATTERN =
+  /\b(total|subtotal|net|gross\s*margin|yoy|growth|average|variance|cagr)\b/i;
+
+export function isNativeSheet(sheet: SheetSpec): sheet is NativeSheet {
+  return sheet.mode === "native";
+}
+
+export function createDefaultWorkbook(
+  title = "Forma Workbook",
+  combo: SheetComboId = "emerald-executive",
+): WorkbookSpec {
+  return {
+    title,
+    combo,
+    sheets: [
+      {
+        name: "Summary",
+        mode: "native",
+        lockedRanges: [],
+        blocks: [],
+      },
+    ],
+  };
+}
+
+/** Validates cross-block invariants Zod cannot express. */
+export function validateWorkbookSpec(spec: WorkbookSpec): string[] {
+  const problems: string[] = [];
+  const names = new Set<string>();
+
+  for (const sheet of spec.sheets) {
+    if (names.has(sheet.name)) problems.push(`Duplicate sheet name: ${sheet.name}`);
+    names.add(sheet.name);
+
+    if (!isNativeSheet(sheet)) continue;
+
+    const tableNames = new Set<string>();
+    for (const block of sheet.blocks) {
+      if (block.kind === "table") {
+        if (tableNames.has(block.name)) {
+          problems.push(`Sheet ${sheet.name}: duplicate table "${block.name}"`);
+        }
+        tableNames.add(block.name);
+
+        const keys = new Set(block.columns.map((c) => c.key));
+        for (const row of block.rows) {
+          for (const key of Object.keys(row)) {
+            if (!keys.has(key)) {
+              problems.push(`Sheet ${sheet.name}: table "${block.name}" row has unknown column "${key}"`);
+            }
+          }
+        }
+      }
+    }
+
+    for (const block of sheet.blocks) {
+      if (block.kind === "chart" && block.table && !tableNames.has(block.table)) {
+        problems.push(
+          `Sheet ${sheet.name}: chart binds unknown table "${block.table}"`,
+        );
+      }
+      if (block.kind === "chart" && !block.table && (!block.categories || !block.series)) {
+        problems.push(
+          `Sheet ${sheet.name}: chart needs either "table" or explicit "categories" + "series"`,
+        );
+      }
+    }
+  }
+
+  return problems;
+}

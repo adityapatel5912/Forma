@@ -1,0 +1,9 @@
+# Local development builds embed the craft-fonts checkout next to this repo when it exists
+# (build.rs warns and continues without it). CI and releases set CRAFT_FONTS_DIR explicitly.
+# NOTE: this crate root now lives at engine/slides-src/, so the sibling checkout at the
+# repository root is two levels up.
+[env]
+CRAFT_FONTS_DIR = { value = "../../craft-fonts", relative = true }
+
+[alias]
+xtask = "run --package xtask --"

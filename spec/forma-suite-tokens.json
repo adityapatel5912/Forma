@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "version": "0.3.0",
+  "extends": "./forma-tokens.json",
+  "apps": {
+    "forma": { "name": "Forma Suite", "accent": "#111214", "goldLock": "#C9A961" },
+    "slides": { "name": "Forma Slides", "accent": "#E84D37", "soft": "rgba(232, 77, 55, 0.12)" },
+    "sheets": { "name": "Forma Sheets", "accent": "#16A34A", "soft": "rgba(22, 163, 74, 0.12)" },
+    "docs": { "name": "Forma Docs (Reserved v0.4)", "accent": "#2563EB", "soft": "rgba(37, 99, 235, 0.12)" }
+  },
+  "layout": {
+    "railWidthPx": 44,
+    "headerHeightPx": 44,
+    "filmstripWidthPx": 204,
+    "inspectorWidthPx": 340
+  }
+}

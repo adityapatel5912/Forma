@@ -1,0 +1,63 @@
+{
+  "version": "0.3.0",
+  "benchmark": "bench-07-suite-model-sync",
+  "suiteDir": "D:\\Aditya\\Hackathon Projects\\Forma\\benchmarks\\bench-07-suite-model-sync",
+  "warmBootMs": 166.89,
+  "turn1": {
+    "toolCalls": 1,
+    "compileMs": 647.65,
+    "wallClockMs": 1159.74,
+    "sheetCount": 3,
+    "formulaCount": 68,
+    "sheetChartCount": 2,
+    "slideCount": 6,
+    "slideOverflows": 0,
+    "slideOverlaps": 0,
+    "formulaErrors": 0,
+    "hardcodedTotals": 0,
+    "truncationViolations": 0,
+    "xmlErrors": 0
+  },
+  "turn2": {
+    "toolCalls": 1,
+    "syncMs": 444.75,
+    "wallClockMs": 451.95,
+    "lockBlockedHostMutation": true,
+    "changedLinks": [
+      "q4_arr: $11.7M -> $24.3M",
+      "q4_opinc: $4.3M -> $9.0M",
+      "target_arr_2027: $18.3M -> $54.7M",
+      "arr_by_quarter: 2026 Q1,2026 Q2,2026 Q3,2026 Q4,2027 Q1,2027 Q2 -> Begin ARR:[4.8,6,7.5,9.38,11.73,14.66] | Net New ARR:[1.2,1.5,1.88,2.35,2.93,3.67] | Ending ARR:[6,7.5,9.38,11.73,14.66,18.33] -> 2026 Q1,2026 Q2,2026 Q3,2026 Q4,2027 Q1,2027 Q2 -> Begin ARR:[4.8,7.2,10.8,16.2,24.3,36.45] | Net New ARR:[2.4,3.6,5.4,8.1,12.15,18.23] | Ending ARR:[7.2,10.8,16.2,24.3,36.45,54.68]"
+    ],
+    "updatedSlides": [
+      "s02",
+      "s03",
+      "s05",
+      "s06"
+    ],
+    "staleLockedConsumers": [
+      "s01 (q4_arr)",
+      "s01 (nrr)"
+    ],
+    "lockedRangeByteDiffs": 0,
+    "lockedSlideByteDiffs": 0,
+    "crossAppMismatches": 0,
+    "formulaErrors": 0,
+    "hardcodedTotals": 0,
+    "truncationViolations": 0,
+    "xmlErrors": 0
+  },
+  "totals": {
+    "totalToolCalls": 2,
+    "totalWallClockMs": 1611.69,
+    "formulaCount": 68,
+    "formulaErrors": 0,
+    "hardcodedTotals": 0,
+    "truncationViolations": 0,
+    "crossAppMismatches": 0,
+    "lockedRangeByteDiffs": 0,
+    "lockedSlideByteDiffs": 0,
+    "passed": true
+  },
+  "verifiedBy": "static-fallback"
+}

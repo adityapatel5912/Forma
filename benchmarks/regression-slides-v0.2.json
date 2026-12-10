@@ -1,0 +1,258 @@
+{
+  "fixture": "regression-slides-v0.2",
+  "description": "Locked Forma Slides v0.2 regression baseline captured before the v0.3 Suite refactor. Slides behaviour must stay byte-for-byte identical; only folder paths may change.",
+  "capturedAt": "2026-12-09T13:02:23.222Z",
+  "git": {
+    "commit": "1d32b82ee8618f457ab10ae91fdc10e8a72e19122b0eb48b268d57b79dc88cab",
+    "branch": "main"
+  },
+  "environment": {
+    "node": "v26.13.1",
+    "platform": "win32",
+    "arch": "x64"
+  },
+  "command": "pnpm vitest run --no-file-parallelism",
+  "totals": {
+    "files": 6,
+    "tests": 20,
+    "passed": 20,
+    "failed": 0
+  },
+  "suites": [
+    {
+      "file": "mcp/src/__tests__/forma.test.ts",
+      "status": "passed",
+      "tests": [
+        {
+          "name": "Forma Core & Guardrails enforces zero React/Vite/DOM imports in src/core/",
+          "status": "passed",
+          "durationMs": 30
+        },
+        {
+          "name": "Forma Core & Guardrails passes Node stripTypeScriptTypes() on SDK and sandbox files",
+          "status": "passed",
+          "durationMs": 114
+        },
+        {
+          "name": "Linter, Auto-Fit & OpenCode DX Fixes passes valid slides in < 50ms, has zero false-positive warnings on two-column titles, and rejects WCAG violations",
+          "status": "passed",
+          "durationMs": 65
+        },
+        {
+          "name": "Linter, Auto-Fit & OpenCode DX Fixes rejects Tier 3 text overflow with maxLines, actualLines, and maxChars",
+          "status": "passed",
+          "durationMs": 7
+        },
+        {
+          "name": "Linter, Auto-Fit & OpenCode DX Fixes supports top-level returnValue, discovery helpers, dryRun, and rejects invalid motion targets",
+          "status": "passed",
+          "durationMs": 74
+        },
+        {
+          "name": "OOXML Spacing, Special Characters, Timing & Splicer auto-fits 4 KPI cards with multi-word labels, supports target:all motion, and enforces forma.lockSlide",
+          "status": "passed",
+          "durationMs": 70
+        },
+        {
+          "name": "OOXML Spacing, Special Characters, Timing & Splicer exports all 8 archetypes with flicker-free <p:timing> (fill=hold on animEffect, single click/auto sequence)",
+          "status": "passed",
+          "durationMs": 217
+        },
+        {
+          "name": "OOXML Spacing, Special Characters, Timing & Splicer separates bold headings/descriptions and bullets into distinct <a:p> paragraphs and encodes non-ASCII symbols cleanly",
+          "status": "passed",
+          "durationMs": 175
+        },
+        {
+          "name": "OOXML Spacing, Special Characters, Timing & Splicer splices passthrough + locked + remastered + native slides with 0 byte-diff on untouched slides",
+          "status": "passed",
+          "durationMs": 298
+        }
+      ]
+    },
+    {
+      "file": "mcp/src/__tests__/golden-v01.test.ts",
+      "status": "passed",
+      "tests": [
+        {
+          "name": "Golden v0.1 Animated PPTX Regression exports demo-deck/deck.forma.json with identical XML structure invariants and strict namespace-aware validation",
+          "status": "passed",
+          "durationMs": 408
+        }
+      ]
+    },
+    {
+      "file": "mcp/src/__tests__/phase1-v02.test.ts",
+      "status": "passed",
+      "tests": [
+        {
+          "name": "Phase 1: Warm Daemon, 8 Combos, Normalizer, Auto-Heal & Slim MCP/Skill enforces slim MCP (<=800 tokens) and slim SKILL.md (<=350 tokens) budgets",
+          "status": "passed",
+          "durationMs": 4
+        },
+        {
+          "name": "Phase 1: Warm Daemon, 8 Combos, Normalizer, Auto-Heal & Slim MCP/Skill enforces zero DOM/React/Vite imports and erasable TS across all core/ subdirectories",
+          "status": "passed",
+          "durationMs": 184
+        },
+        {
+          "name": "Phase 1: Warm Daemon, 8 Combos, Normalizer, Auto-Heal & Slim MCP/Skill normalizes LLM alias drift, fuzzy icons, variety streaks, and 4-stage auto-heal",
+          "status": "passed",
+          "durationMs": 126
+        },
+        {
+          "name": "Phase 1: Warm Daemon, 8 Combos, Normalizer, Auto-Heal & Slim MCP/Skill pre-warms fonts, 150+ Lucide icons, 8 combos, and compiles an 8-slide deck in < 300ms",
+          "status": "passed",
+          "durationMs": 195
+        },
+        {
+          "name": "Phase 1: Warm Daemon, 8 Combos, Normalizer, Auto-Heal & Slim MCP/Skill restyles unlocked slides with applyCombo in < 100ms while preserving locked & passthrough slides",
+          "status": "passed",
+          "durationMs": 16
+        }
+      ]
+    },
+    {
+      "file": "mcp/src/__tests__/phase2-v02.test.ts",
+      "status": "passed",
+      "tests": [
+        {
+          "name": "Phase 2: Shape Moat (8 Glued Diagrams, SVG-to-DrawingML, 12-Col Bento) & Keynote Motion compiles all 8 diagram types with 0 overlaps and valid glued <p:cxnSp> (<a:stCxn>/<a:endCxn>) XML",
+          "status": "passed",
+          "durationMs": 661
+        },
+        {
+          "name": "Phase 2: Shape Moat (8 Glued Diagrams, SVG-to-DrawingML, 12-Col Bento) & Keynote Motion compiles SVG path primitives (M/L/H/V/C/S/Q/A/Z) to DrawingML and resolves Bento collisions on 12-col grid",
+          "status": "passed",
+          "durationMs": 5
+        },
+        {
+          "name": "Phase 2: Shape Moat (8 Glued Diagrams, SVG-to-DrawingML, 12-Col Bento) & Keynote Motion exports Phase 2 Gate 8-slide mixed Bento + Glued Diagram + Lucide Vector + Morph + Eased Motion deck cleanly",
+          "status": "passed",
+          "durationMs": 432
+        }
+      ]
+    },
+    {
+      "file": "mcp/src/__tests__/phase3-cli.test.ts",
+      "status": "passed",
+      "tests": [
+        {
+          "name": "Phase 3: Forma CLI v0.2 Commands & 3-Track Bench executes init, exec, build, restyle, preview, clone-brand, diff, and bench cleanly",
+          "status": "passed",
+          "durationMs": 13875
+        }
+      ]
+    },
+    {
+      "file": "mcp/src/__tests__/phase4-studio.test.ts",
+      "status": "passed",
+      "tests": [
+        {
+          "name": "Phase 4: Browser Studio Daemon, AI Director, Combo Preview, Revert & PPTX Download serves built studio UI, supports live combo hover-preview, AI Director execution + 1-click Revert, and .pptx download",
+          "status": "passed",
+          "durationMs": 1251
+        }
+      ]
+    }
+  ],
+  "artifactHashes": {
+    "spec/forma-tokens.json": {
+      "resolvedPath": "spec/forma-tokens.json",
+      "bytes": 1990,
+      "hash": "sha256:2812e5ecb83b5e07c2449eea0f4f7df5d2914e09c5fe0796d2ed3a26ddd3230b"
+    },
+    "skills/forma-slides/SKILL.md": {
+      "resolvedPath": "skills/forma-slides/SKILL.md",
+      "bytes": 1102,
+      "hash": "sha256:06f795775019d6be4d43ad3a7281b3e6070c2d28dd0c1f0b57ac67d151ecb154"
+    },
+    "demo-deck/deck.forma.json": {
+      "resolvedPath": "demo-deck/deck.forma.json",
+      "bytes": 7724,
+      "hash": "sha256:970ffdb40ec66194f5bea0752e17ea98a0a2f5137d04f056282c6250ea4de565"
+    },
+    "demo-deck/forma-demo.pptx": {
+      "resolvedPath": "demo-deck/forma-demo.pptx",
+      "bytes": 47502,
+      "hash": "sha256:b99c77f02b37b317bf9a0c45b547f6e8f235f7d44c662c1dc8480b816c6b4d93"
+    },
+    "benchmarks/prompts.json": {
+      "resolvedPath": "benchmarks/prompts.json",
+      "bytes": 16102,
+      "hash": "sha256:ce2a3342b34ddb9a3a2c20d95389e8507f5f046819bba810aceb9941d34e7d9c"
+    },
+    "benchmarks/baseline-v0.1.json": {
+      "resolvedPath": "benchmarks/baseline-v0.1.json",
+      "bytes": 1254,
+      "hash": "sha256:745d6b8499f777e481cb6d6168c4c10df9a3e5c769bc1d6dc999b24ed7c35e89"
+    },
+    "benchmarks/results-v0.2.json": {
+      "resolvedPath": "benchmarks/results-v0.2.json",
+      "bytes": 2578,
+      "hash": "sha256:519acffe4fe162262c05ea80c9dab1699f4c0de3dc8472c9c1f0d16c21ecf806"
+    },
+    "bench-06/summary.json": {
+      "resolvedPath": "benchmarks/Bench-06-Official/summary.json",
+      "bytes": 3751,
+      "hash": "sha256:52d350521299dd4dcafc2ae6958f5ae20e43bccdca6bc2a9a19104dd0fba6c1a"
+    },
+    "bench-06/comparison.md": {
+      "resolvedPath": "benchmarks/Bench-06-Official/comparison.md",
+      "bytes": 4854,
+      "hash": "sha256:588610a83d0771301764cd846d1019ba48d9311213cf4fe1b234981490ea7200"
+    },
+    "bench-06/opencode-forma/deck.forma.json": {
+      "resolvedPath": "benchmarks/Bench-06-Official/opencode-forma/deck.forma.json",
+      "bytes": 16792,
+      "hash": "sha256:d93dcec3302e977dca1b9bba2b66992adb836df20ff179575540c80cd112945f"
+    },
+    "bench-06/opencode-forma/deck-v1.pptx": {
+      "resolvedPath": "benchmarks/Bench-06-Official/opencode-forma/deck-v1.pptx",
+      "bytes": 68745,
+      "hash": "sha256:d7e128272455283227644556934b8b624e5b6ada7f91130cef22f4c53eaf2976"
+    },
+    "bench-06/opencode-forma/deck-v2.pptx": {
+      "resolvedPath": "benchmarks/Bench-06-Official/opencode-forma/deck-v2.pptx",
+      "bytes": 69536,
+      "hash": "sha256:979bd2637e4eb4d305e2c84e0746c38b52bbe6f004e7d6776c7a3ddbe4bf53d8"
+    },
+    "bench-06/opencode-forma/metrics.json": {
+      "resolvedPath": "benchmarks/Bench-06-Official/opencode-forma/metrics.json",
+      "bytes": 3802,
+      "hash": "sha256:e2cfc1d22ab6fbb850eab06bbc52cd4d14dbca960f4c7e33b488c0891f1053f8"
+    },
+    "assets/fonts/Arimo-Regular.ttf": {
+      "resolvedPath": "assets/fonts/Arimo-Regular.ttf",
+      "bytes": 21504,
+      "hash": "sha256:40a7a6606019f32750d67ab44c802e25565f0d1422976942bd6da83ba9c0d33d"
+    },
+    "assets/fonts/Arimo-Bold.ttf": {
+      "resolvedPath": "assets/fonts/Arimo-Bold.ttf",
+      "bytes": 21652,
+      "hash": "sha256:18eb8d0f54da961c63bf2e8e3a9dfb533c41c0982dbae9e79c9d4ef8751bf72b"
+    },
+    "assets/fonts/Carlito-Regular.ttf": {
+      "resolvedPath": "assets/fonts/Carlito-Regular.ttf",
+      "bytes": 628032,
+      "hash": "sha256:f6418f708baede9789daef5d458c0f53d2a888af9820e8062934e504fedc6595"
+    },
+    "assets/fonts/Carlito-Bold.ttf": {
+      "resolvedPath": "assets/fonts/Carlito-Bold.ttf",
+      "bytes": 88488,
+      "hash": "sha256:f0413def590e7e05ca5793533f23a8051315df206f35a3cb382f8e71a4431be2"
+    }
+  },
+  "engineBinaries": {
+    "forma-slides.exe": {
+      "resolvedPath": "engine/forma-slides.exe",
+      "bytes": 205153792,
+      "hash": "sha256:9f6818dd7e39c9ec3b6d7be050eccebbb8ea8b24dfafcc02470d0887021c75a8"
+    },
+    "forma-slides-cli.exe": {
+      "resolvedPath": "engine/forma-cli.exe",
+      "bytes": 97725952,
+      "hash": "sha256:c4cf6dc01baba058efa361c748a49448c035ea31131a9838563eeca348be3c5d"
+    }
+  }
+}

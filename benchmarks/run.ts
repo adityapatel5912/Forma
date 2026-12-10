@@ -1,8 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { PureTsPptxAdapter } from "../mcp/src/core/adapter.js";
-import { createDefaultDeck } from "../mcp/src/core/schema.js";
+import { PureTsPptxAdapter } from "../mcp/src/core/slides/adapter.js";
+import { createDefaultDeck } from "../mcp/src/core/slides/schema.js";
 import { executeFormaScript } from "../mcp/src/sandbox/executor.js";
 
 interface BenchmarkPrompt {

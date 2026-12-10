@@ -1,0 +1,144 @@
+name: Build Forma Sheets Engine (Cloud Rust Build)
+
+on:
+  workflow_dispatch:
+    inputs:
+      gridcraft_repo:
+        description: "GridCraft repository (point at your fork once it exists)"
+        type: string
+        required: false
+        default: "storytold/gridcraft"
+      gridcraft_ref:
+        description: "PINNED GridCraft tag or commit SHA (e.g. v0.20.3). Do not use a moving branch for releases."
+        type: string
+        required: true
+      build_cli:
+        description: "Also build forma-sheets-cli.exe (the formula oracle; slower)"
+        type: boolean
+        required: false
+        default: true
+      desktop_package:
+        description: "Cargo package name of the GridCraft desktop app"
+        type: string
+        required: false
+        default: "gridcraft"
+      cli_package:
+        description: "Cargo package name of the GridCraft CLI"
+        type: string
+        required: false
+        default: "gridcraft-cli"
+
+permissions:
+  contents: read
+
+jobs:
+  build-sheets-engine:
+    runs-on: windows-latest
+    env:
+      CARGO_TERM_COLOR: always
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_RELEASE_LTO: "false"
+      CARGO_PROFILE_RELEASE_OPT_LEVEL: "2"
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+    steps:
+      - name: Speed up Windows I/O (Defender exclusions)
+        run: |
+          try {
+            Add-MpPreference -ExclusionPath "${{ github.workspace }}"
+            Add-MpPreference -ExclusionPath "$env:USERPROFILE\.cargo"
+          } catch {
+            Write-Host "Skipping Defender exclusion: $_"
+          }
+
+      - name: Checkout Forma
+        uses: actions/checkout@v4
+
+      - name: Checkout GridCraft (pinned)
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ inputs.gridcraft_repo }}
+          ref: ${{ inputs.gridcraft_ref }}
+          path: gridcraft-src
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust Cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: gridcraft-src
+
+      - name: Apply engine/sheets-patch (*.patch)
+        shell: pwsh
+        run: |
+          $patches = Get-ChildItem engine/sheets-patch -Filter *.patch -File -ErrorAction SilentlyContinue
+          if (-not $patches) {
+            Write-Host "No .patch files in engine/sheets-patch - nothing to apply."
+            exit 0
+          }
+          foreach ($patch in $patches) {
+            Write-Host "Applying $($patch.Name)"
+            git -C gridcraft-src apply --whitespace=nowarn "$($patch.FullName)"
+          }
+
+      - name: Apply Forma Sheets brand (icon + display strings)
+        shell: pwsh
+        run: |
+          & engine/sheets-patch/rebrand.ps1 `
+            -SourceRoot gridcraft-src `
+            -IconSource assets/brand/sheets/icon.png `
+            -TargetsFile engine/sheets-patch/rebrand-targets.txt
+
+      - name: Build forma-sheets.exe
+        working-directory: gridcraft-src
+        run: |
+          $pkgs = @("${{ inputs.desktop_package }}")
+          if ("${{ inputs.build_cli }}" -eq "true") { $pkgs += "${{ inputs.cli_package }}" }
+          $args = @("build", "--release")
+          foreach ($p in $pkgs) { $args += @("-p", $p) }
+          Write-Host "cargo $($args -join ' ')"
+          cargo @args
+
+      - name: Collect and rename binaries
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path engine-out | Out-Null
+          $desktop = "gridcraft-src/target/release/${{ inputs.desktop_package }}.exe"
+          $cli = "gridcraft-src/target/release/${{ inputs.cli_package }}.exe"
+          if (-not (Test-Path $desktop)) {
+            Write-Host "::error::Desktop binary not found at $desktop - check desktop_package input."
+            Get-ChildItem gridcraft-src/target/release -Filter *.exe -ErrorAction SilentlyContinue |
+              Select-Object -ExpandProperty Name
+            exit 1
+          }
+          Copy-Item $desktop engine-out/forma-sheets.exe
+          if (Test-Path $cli) {
+            Copy-Item $cli engine-out/forma-sheets-cli.exe
+          } else {
+            Write-Host "::warning::CLI binary not built (build_cli was false or package name differs)."
+          }
+
+      - name: Verify the formula oracle
+        shell: pwsh
+        run: |
+          $cli = "engine-out/forma-sheets-cli.exe"
+          if (-not (Test-Path $cli)) {
+            Write-Host "::warning::forma-sheets-cli.exe absent - skipping oracle verification."
+            exit 0
+          }
+          Write-Host "--- version ---"
+          & $cli version
+          Write-Host "--- eval =SUM(1,2,3) ---"
+          $result = & $cli eval '=SUM(1,2,3)'
+          Write-Host "eval returned: $result"
+          if ("$result".Trim() -ne "6") {
+            Write-Host "::error::Oracle eval returned '$result', expected 6."
+            exit 1
+          }
+
+      - name: Upload Windows Engine Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: forma-sheets-windows-x86_64
+          path: engine-out/*
+          if-no-files-found: error

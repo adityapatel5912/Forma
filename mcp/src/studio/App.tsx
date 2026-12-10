@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import type { CompiledElement, CompiledSlide } from "../core/archetypes.js";
-import type { DeckDocument, Slide } from "../core/schema.js";
+import type { CompiledElement, CompiledSlide } from "../core/slides/archetypes.js";
+import type { DeckDocument, Slide } from "../core/slides/schema.js";
 
 interface StudioState {
   deck: DeckDocument;

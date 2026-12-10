@@ -13,6 +13,12 @@
   --ink-secondary: #52555E;
   --ink-muted: #858894;
 
+  --accent-slides: #E84D37;
+  --accent-sheets: #16A34A;
+  --accent-sheets-soft: rgba(22, 163, 74, 0.12);
+  --accent-sheets-glow: rgba(22, 163, 74, 0.25);
+  --accent-docs: #2563EB;
+
   --accent-coral: #E84D37;
   --accent-coral-soft: rgba(232, 77, 55, 0.12);
   --accent-coral-glow: rgba(232, 77, 55, 0.25);
@@ -45,12 +51,18 @@
   --ink-secondary: #A1A1AA;
   --ink-muted: #71717A;
 
+  --accent-slides: #E84D37;
+  --accent-sheets: #22C55E;
+  --accent-sheets-soft: rgba(34, 197, 94, 0.15);
+  --accent-sheets-glow: rgba(34, 197, 94, 0.28);
+  --accent-docs: #3B82F6;
+
   --accent-coral: #E84D37;
-  --accent-coral-soft: rgba(232, 77, 55, 0.18);
+  --accent-coral-soft: rgba(232, 77, 55, 0.16);
   --accent-coral-glow: rgba(232, 77, 55, 0.30);
 
   --lock-gold: #C9A961;
-  --lock-gold-soft: rgba(201, 169, 97, 0.22);
+  --lock-gold-soft: rgba(201, 169, 97, 0.20);
 
   --health-emerald: #22C55E;
   --health-emerald-soft: rgba(34, 197, 94, 0.15);
@@ -95,6 +107,52 @@ body,
   background: var(--chrome-bg);
   gap: 10px;
   z-index: 30;
+}
+
+.forma-hub-body {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 44px 1fr;
+}
+
+.forma-suite-rail {
+  width: 44px;
+  border-right: 1px solid var(--card-border);
+  background: var(--chrome-bg);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 10px 0;
+  gap: 8px;
+  z-index: 25;
+}
+
+.forma-rail-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ink-secondary);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  position: relative;
+  transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+}
+
+.forma-rail-btn:hover {
+  background: var(--control-fill);
+  color: var(--ink-primary);
+}
+
+.forma-rail-btn.active {
+  background: var(--card-bg);
+  border-color: var(--card-border);
+  color: var(--ink-primary);
+  box-shadow: 0 2px 6px rgba(17, 18, 20, 0.06);
 }
 
 .forma-workspace {
@@ -194,6 +252,75 @@ body,
   border-color: #D33F2A;
 }
 
+.forma-btn-emerald {
+  background: var(--accent-sheets);
+  color: #FFFFFF;
+  border-color: var(--accent-sheets);
+  font-weight: 600;
+}
+
+.forma-btn-emerald:hover:not(:disabled) {
+  background: #15803D;
+  border-color: #15803D;
+}
+
+.forma-hub-shell {
+  display: flex;
+  flex-direction: row;
+  height: 100vh;
+  overflow: hidden;
+  background: var(--chrome-bg);
+}
+
+.forma-rail {
+  width: 44px;
+  min-width: 44px;
+  border-right: 1px solid var(--card-border);
+  background: var(--chrome-bg);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 8px 0;
+  gap: 8px;
+  z-index: 40;
+}
+
+.forma-rail-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ink-secondary);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  position: relative;
+  padding: 0;
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+
+.forma-rail-btn:hover {
+  background: var(--control-hover);
+  color: var(--ink-primary);
+}
+
+.forma-rail-btn.active {
+  background: var(--card-bg);
+  border-color: var(--card-border);
+  color: var(--ink-primary);
+  box-shadow: 0 2px 6px rgba(17, 18, 20, 0.08);
+}
+
+.forma-hub-main {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
 .forma-pill {
   display: inline-flex;
   align-items: center;
@@ -260,4 +387,9 @@ body,
 .composer-box:focus-within {
   border-color: var(--accent-coral);
   box-shadow: 0 0 0 3px var(--accent-coral-glow);
+}
+
+.composer-box.sheets:focus-within {
+  border-color: var(--accent-sheets);
+  box-shadow: 0 0 0 3px var(--accent-sheets-glow);
 }

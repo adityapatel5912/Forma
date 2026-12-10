@@ -2,11 +2,11 @@ import fs from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { listAllCombos } from "../core/combos/index.js";
-import { warmUpFormaRuntime } from "../core/daemon.js";
-import { normalizeSlideInput } from "../core/normalizer/index.js";
-import { createDefaultDeck } from "../core/schema.js";
-import { getLucideIconCount, resolveLucideIcon } from "../core/shapes/lucide.js";
+import { listAllCombos } from "../core/slides/combos/index.js";
+import { warmUpFormaRuntime } from "../daemon/index.js";
+import { normalizeSlideInput } from "../core/slides/normalizer/index.js";
+import { createDefaultDeck } from "../core/slides/schema.js";
+import { getLucideIconCount, resolveLucideIcon } from "../core/slides/shapes/lucide.js";
 import { executeFormaScript } from "../sandbox/executor.js";
 
 function collectTsFiles(dir: string): string[] {

@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { unzipSync } from "fflate";
 import { describe, expect, it } from "vitest";
-import { validateSlideXml } from "../core/ooxml-motion.js";
+import { validateSlideXml } from "../core/slides/ooxml-motion.js";
 import { startStudioServer } from "../studio/server.js";
 
 describe("Phase 4: Browser Studio Daemon, AI Director, Combo Preview, Revert & PPTX Download", () => {
@@ -18,7 +18,7 @@ describe("Phase 4: Browser Studio Daemon, AI Director, Combo Preview, Revert & P
       const htmlRes = await fetch(base);
       expect(htmlRes.status).toBe(200);
       const html = await htmlRes.text();
-      expect(html).toContain("Forma Studio v0.2");
+      expect(html).toContain("Forma Slides Studio v0.2");
 
       const stateRes = await fetch(`${base}/api/deck`);
       const state = (await stateRes.json()) as {

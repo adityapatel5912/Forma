@@ -2,18 +2,18 @@ import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { PureTsPptxAdapter } from "../core/adapter.js";
-import { loadSavedCombos } from "../core/brand.js";
+import { PureTsPptxAdapter } from "../core/slides/adapter.js";
+import { loadSavedCombos } from "../core/slides/brand.js";
 import {
   applyComboToDeck,
   getComboPreset,
   listAllCombos,
   type ComboPreset,
-} from "../core/combos/index.js";
-import { warmUpFormaRuntime } from "../core/daemon.js";
-import { ingestSourceDocument, loadCachedSourcesSync } from "../core/ingest.js";
-import { lintDeck, type LintResult } from "../core/linter.js";
-import { autoHealDeck } from "../core/normalizer/index.js";
+} from "../core/slides/combos/index.js";
+import { warmUpFormaRuntime } from "../daemon/index.js";
+import { ingestSourceDocument, loadCachedSourcesSync } from "../core/shared/ingest.js";
+import { lintDeck, type LintResult } from "../core/slides/linter.js";
+import { autoHealDeck } from "../core/slides/normalizer/index.js";
 import {
   ArchetypeSchema,
   createDefaultDeck,
@@ -21,9 +21,26 @@ import {
   SlideMotionSchema,
   validateArchetypeSlots,
   type DeckDocument,
-} from "../core/schema.js";
-import { importPptxToCache } from "../core/splicer.js";
+} from "../core/slides/schema.js";
+import { importPptxToCache } from "../core/slides/splicer.js";
+import { findProjectManifestPath, loadProjectManifest } from "../core/shared/project.js";
+import { registryFromManifest } from "../core/shared/links.js";
+import { syncProjectOnDisk } from "../core/shared/sync.js";
+import { createSheetsHostSdk } from "../core/sheets/sdk.js";
+import { normalizeComboId } from "../core/sheets/normalizer.js";
+import type { WorkbookSpec } from "../core/sheets/schema.js";
 import { executeFormaScript } from "../sandbox/executor.js";
+import {
+  buildSheetsStatePayload,
+  buildSuiteStatePayload,
+  exportWorkbookBuffer,
+  loadOrCreateWorkbook,
+  resolveBrandAssetPath,
+  runUnlockAndSync,
+  saveProjectManifest,
+  synthesizeSheetsDirectorScript,
+  type SheetHistorySnapshot,
+} from "./sheets-routes.js";
 
 const MIME_TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -52,12 +69,18 @@ function readBody(req: http.IncomingMessage): Promise<string> {
 }
 
 function loadOrCreateDeck(projectDir: string): { deckPath: string; deck: DeckDocument } {
-  const deckPath = path.join(projectDir, "deck.forma.json");
+  const manifest = loadProjectManifest(projectDir);
+  let deckPath = path.join(projectDir, "deck.forma.json");
+  if (manifest?.artifacts.slides[0]) {
+    const mPath = findProjectManifestPath(projectDir);
+    const root = mPath ? path.dirname(mPath) : projectDir;
+    deckPath = path.resolve(root, manifest.artifacts.slides[0].path);
+  }
   if (!fs.existsSync(deckPath)) {
     const starter = createDefaultDeck("Forma v0.2 Studio Deck");
     starter.version = "2.0";
     applyComboToDeck(starter, "swiss-keynote");
-    fs.mkdirSync(projectDir, { recursive: true });
+    fs.mkdirSync(path.dirname(deckPath), { recursive: true });
     fs.writeFileSync(deckPath, JSON.stringify(starter, null, 2), "utf-8");
     return { deckPath, deck: starter };
   }
@@ -72,12 +95,25 @@ function loadDesignTokens(): unknown {
     path.resolve(process.cwd(), "spec/forma-tokens.json"),
     path.resolve(process.cwd(), "../spec/forma-tokens.json"),
   ];
+  let base: Record<string, unknown> = {};
   for (const p of candidates) {
     if (fs.existsSync(p)) {
-      return JSON.parse(fs.readFileSync(p, "utf-8"));
+      base = JSON.parse(fs.readFileSync(p, "utf-8")) as Record<string, unknown>;
+      break;
     }
   }
-  return {};
+  const suiteCandidates = [
+    path.resolve(here, "../../../spec/forma-suite-tokens.json"),
+    path.resolve(process.cwd(), "spec/forma-suite-tokens.json"),
+    path.resolve(process.cwd(), "../spec/forma-suite-tokens.json"),
+  ];
+  for (const sp of suiteCandidates) {
+    if (fs.existsSync(sp)) {
+      const suite = JSON.parse(fs.readFileSync(sp, "utf-8")) as Record<string, unknown>;
+      return { ...base, apps: suite.apps };
+    }
+  }
+  return base;
 }
 
 function compileDeckMap(lint: LintResult): Record<string, unknown> {
@@ -393,6 +429,17 @@ export async function startStudioServer(
   const here = path.dirname(fileURLToPath(import.meta.url));
   const distStudio = path.resolve(here, "../../dist/studio-ui");
   const historyStack: HistorySnapshot[] = [];
+  const sheetHistoryStack: SheetHistorySnapshot[] = [];
+
+  const pushSheetHistory = (label: string, wbSnapshot: WorkbookSpec): void => {
+    sheetHistoryStack.push({
+      id: `shist_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      label,
+      timestamp: new Date().toISOString(),
+      workbook: structuredClone(wbSnapshot),
+    });
+    if (sheetHistoryStack.length > 30) sheetHistoryStack.shift();
+  };
 
   const pushHistory = (label: string, deckSnapshot: DeckDocument): void => {
     historyStack.push({
@@ -408,6 +455,309 @@ export async function startStudioServer(
     const urlPath = (req.url ?? "/").split("?")[0];
 
     try {
+      // Brand assets route (`/brand/{forma,slides,sheets}/{icon,logo,banner}.png`)
+      if (urlPath.startsWith("/brand/") && req.method === "GET") {
+        const parts = urlPath.slice("/brand/".length).split("/");
+        if (parts.length === 2) {
+          const assetPath = resolveBrandAssetPath(parts[0], parts[1]);
+          if (assetPath) {
+            res.writeHead(200, { "Content-Type": "image/png" });
+            fs.createReadStream(assetPath).pipe(res);
+            return;
+          }
+        }
+        res.writeHead(404, { "Content-Type": "text/plain" });
+        res.end("Brand asset not found");
+        return;
+      }
+
+      if (urlPath === "/api/suite" && req.method === "GET") {
+        const { deck } = loadOrCreateDeck(projectDir);
+        const { workbook } = loadOrCreateWorkbook(projectDir);
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            ...buildSuiteStatePayload(projectDir, deck, workbook),
+            deckState: buildStatePayload(deck, projectDir, historyStack.length),
+            sheetsState: buildSheetsStatePayload(workbook, projectDir, sheetHistoryStack.length),
+          }),
+        );
+        return;
+      }
+
+      if (urlPath === "/api/sheets" && req.method === "GET") {
+        const { workbook } = loadOrCreateWorkbook(projectDir);
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify(buildSheetsStatePayload(workbook, projectDir, sheetHistoryStack.length)));
+        return;
+      }
+
+      if (urlPath === "/api/sheets/combo" && req.method === "POST") {
+        const body = JSON.parse(await readBody(req)) as { comboId: string; preview?: boolean };
+        const { bookPath, workbook } = loadOrCreateWorkbook(projectDir);
+        const working = body.preview ? structuredClone(workbook) : workbook;
+        const nextCombo = normalizeComboId(body.comboId);
+        if (!body.preview) {
+          pushSheetHistory(`Apply sheet combo ${nextCombo}`, workbook);
+          working.combo = nextCombo;
+          fs.mkdirSync(path.dirname(bookPath), { recursive: true });
+          fs.writeFileSync(bookPath, JSON.stringify(working, null, 2) + "\n", "utf-8");
+        } else {
+          working.combo = nextCombo;
+        }
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            preview: Boolean(body.preview),
+            ...buildSheetsStatePayload(working, projectDir, sheetHistoryStack.length),
+          }),
+        );
+        return;
+      }
+
+      if (urlPath === "/api/sheets/cell" && req.method === "POST") {
+        const body = JSON.parse(await readBody(req)) as {
+          sheet: string;
+          cell: string;
+          value: string | number;
+        };
+        const { bookPath, workbook } = loadOrCreateWorkbook(projectDir);
+        const before = structuredClone(workbook);
+        const sdk = createSheetsHostSdk(workbook);
+        try {
+          sdk.patchCells(body.sheet, { [body.cell]: body.value });
+        } catch (err) {
+          res.writeHead(400, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ error: err instanceof Error ? err.message : String(err) }));
+          return;
+        }
+        pushSheetHistory(`Edit ${body.sheet}!${body.cell}`, before);
+        fs.mkdirSync(path.dirname(bookPath), { recursive: true });
+        fs.writeFileSync(bookPath, JSON.stringify(workbook, null, 2) + "\n", "utf-8");
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify(buildSheetsStatePayload(workbook, projectDir, sheetHistoryStack.length)));
+        return;
+      }
+
+      if (urlPath === "/api/sheets/lock" && req.method === "POST") {
+        const body = JSON.parse(await readBody(req)) as {
+          sheet: string;
+          range?: string;
+          locked?: boolean;
+        };
+        const { bookPath, workbook } = loadOrCreateWorkbook(projectDir);
+        const before = structuredClone(workbook);
+        const sdk = createSheetsHostSdk(workbook);
+        sdk.lockRange(body.sheet, body.range ?? "*", body.locked ?? true);
+        pushSheetHistory(`${body.locked === false ? "Unlock" : "Lock"} ${body.sheet}`, before);
+        fs.mkdirSync(path.dirname(bookPath), { recursive: true });
+        fs.writeFileSync(bookPath, JSON.stringify(workbook, null, 2) + "\n", "utf-8");
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify(buildSheetsStatePayload(workbook, projectDir, sheetHistoryStack.length)));
+        return;
+      }
+
+      if (urlPath === "/api/sheets/director" && req.method === "POST") {
+        const t0 = performance.now();
+        const body = JSON.parse(await readBody(req)) as {
+          prompt: string;
+          comboId?: string;
+          selectedSheet?: string;
+        };
+        const prompt = (body.prompt ?? "").trim();
+        const { bookPath, workbook } = loadOrCreateWorkbook(projectDir);
+        const { deckPath, deck } = loadOrCreateDeck(projectDir);
+        const manifest = loadProjectManifest(projectDir);
+        const links = registryFromManifest(manifest);
+        const sources = loadCachedSourcesSync(path.join(projectDir, ".forma-cache", "sources"));
+
+        const beforeWb = structuredClone(workbook);
+        const plan = synthesizeSheetsDirectorScript({
+          prompt,
+          comboId: body.comboId,
+          selectedSheet: body.selectedSheet,
+          workbook,
+        });
+
+        const result = await executeFormaScript(plan.code, deck, sources, {
+          links,
+          manifest,
+          workbook,
+        });
+        const elapsed = Math.max(2, Math.round(performance.now() - t0));
+
+        if (!result.ok) {
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end(
+            JSON.stringify({
+              ok: false,
+              execution: {
+                id: `sexec_${Date.now()}`,
+                prompt,
+                status: "error",
+                summary: result.error ?? "Sheets execution blocked",
+                durationMs: elapsed,
+                formulaCount: result.sheetLint?.formulaCount ?? 0,
+                autoHeals: 0,
+                changedTabs: [],
+                badges: ["Blocked"],
+                script: plan.code,
+                errors: result.sheetLint?.errors ?? [],
+                warnings: result.sheetLint?.warnings ?? [],
+              },
+              sheetsState: buildSheetsStatePayload(beforeWb, projectDir, sheetHistoryStack.length),
+            }),
+          );
+          return;
+        }
+
+        if (result.workbook) {
+          pushSheetHistory(prompt.slice(0, 40) || "Sheets AI Director", beforeWb);
+          fs.mkdirSync(path.dirname(bookPath), { recursive: true });
+          fs.writeFileSync(bookPath, JSON.stringify(result.workbook, null, 2) + "\n", "utf-8");
+        }
+        if (result.manifestTouched && result.manifest) {
+          const mPath = findProjectManifestPath(projectDir);
+          saveProjectManifest(mPath ? path.dirname(mPath) : projectDir, result.manifest);
+        }
+        if (result.deck.slides.length > 0 && JSON.stringify(result.deck) !== JSON.stringify(deck)) {
+          fs.writeFileSync(deckPath, JSON.stringify(result.deck, null, 2), "utf-8");
+        }
+
+        const nextWb = result.workbook ?? workbook;
+        const sheetsState = buildSheetsStatePayload(nextWb, projectDir, sheetHistoryStack.length);
+        const changedTabs = nextWb.sheets
+          .filter((s, i) => JSON.stringify(s) !== JSON.stringify(beforeWb.sheets[i]))
+          .map((s) => s.name);
+
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            ok: true,
+            execution: {
+              id: `sexec_${Date.now()}`,
+              prompt,
+              status: sheetsState.audit.warnings.length > 0 ? "healed" : "success",
+              summary: plan.summary,
+              durationMs: elapsed,
+              formulaCount: sheetsState.audit.formulaCount,
+              autoHeals: sheetsState.audit.warnings.length,
+              changedTabs: changedTabs.length > 0 ? changedTabs : nextWb.sheets.map((s) => s.name),
+              badges: plan.badges,
+              script: plan.code,
+              errors: [],
+              warnings: sheetsState.audit.warnings,
+              syncReport: result.syncReport,
+            },
+            sheetsState,
+            suiteState: buildSuiteStatePayload(projectDir, result.deck, nextWb),
+          }),
+        );
+        return;
+      }
+
+      if (urlPath === "/api/sheets/revert" && req.method === "POST") {
+        const snap = sheetHistoryStack.pop();
+        const { bookPath, workbook } = loadOrCreateWorkbook(projectDir);
+        const restored = snap ? snap.workbook : workbook;
+        if (snap) {
+          fs.mkdirSync(path.dirname(bookPath), { recursive: true });
+          fs.writeFileSync(bookPath, JSON.stringify(restored, null, 2) + "\n", "utf-8");
+        }
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            ok: Boolean(snap),
+            revertedLabel: snap?.label,
+            ...buildSheetsStatePayload(restored, projectDir, sheetHistoryStack.length),
+          }),
+        );
+        return;
+      }
+
+      if (urlPath === "/api/sheets/export" && req.method === "POST") {
+        const { workbook } = loadOrCreateWorkbook(projectDir);
+        const manifest = loadProjectManifest(projectDir);
+        const outRel = manifest?.artifacts.sheets[0]?.exportPath ?? "book.xlsx";
+        const outPath = path.resolve(projectDir, outRel);
+        const exported = await exportWorkbookBuffer(workbook, outPath);
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ ok: true, outPath, verifiedBy: exported.verifiedBy }));
+        return;
+      }
+
+      if (urlPath === "/api/sheets/export/download" && req.method === "GET") {
+        const { workbook } = loadOrCreateWorkbook(projectDir);
+        const exported = await exportWorkbookBuffer(workbook);
+        const safeName = (workbook.title || "forma-model").replace(/[^a-zA-Z0-9-_]+/g, "-").toLowerCase();
+        res.writeHead(200, {
+          "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+          "Content-Disposition": `attachment; filename="${safeName}.xlsx"`,
+          "Content-Length": exported.buffer.byteLength,
+        });
+        res.end(Buffer.from(exported.buffer));
+        return;
+      }
+
+      if (urlPath === "/api/links/sync" && req.method === "POST") {
+        const manifestPath = findProjectManifestPath(projectDir);
+        if (manifestPath) {
+          const syncReport = await syncProjectOnDisk(manifestPath);
+          const { deck } = loadOrCreateDeck(projectDir);
+          const { workbook } = loadOrCreateWorkbook(projectDir);
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end(
+            JSON.stringify({
+              ok: syncReport.ok,
+              syncReport,
+              suiteState: buildSuiteStatePayload(projectDir, deck, workbook),
+              deckState: buildStatePayload(deck, projectDir, historyStack.length),
+              sheetsState: buildSheetsStatePayload(workbook, projectDir, sheetHistoryStack.length),
+            }),
+          );
+          return;
+        }
+        const { deck } = loadOrCreateDeck(projectDir);
+        const { workbook } = loadOrCreateWorkbook(projectDir);
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            ok: true,
+            syncReport: {
+              ok: true,
+              verifiedBy: "static-fallback",
+              changedLinks: [],
+              updatedSlides: [],
+              staleLockedConsumers: [],
+              formulaCount: 0,
+              errors: [],
+              durationMs: 1,
+            },
+            suiteState: buildSuiteStatePayload(projectDir, deck, workbook),
+          }),
+        );
+        return;
+      }
+
+      if (urlPath === "/api/links/unlock-and-sync" && req.method === "POST") {
+        const body = JSON.parse(await readBody(req)) as { slideId: string };
+        const { deckPath, deck } = loadOrCreateDeck(projectDir);
+        pushHistory(`Unlock & Sync ${body.slideId}`, deck);
+        const syncReport = await runUnlockAndSync(projectDir, body.slideId, deckPath, deck);
+        const { deck: updatedDeck } = loadOrCreateDeck(projectDir);
+        const { workbook } = loadOrCreateWorkbook(projectDir);
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            ok: true,
+            syncReport,
+            suiteState: buildSuiteStatePayload(projectDir, updatedDeck, workbook),
+            deckState: buildStatePayload(updatedDeck, projectDir, historyStack.length),
+          }),
+        );
+        return;
+      }
+
       if (urlPath === "/api/deck" && req.method === "GET") {
         const { deck } = loadOrCreateDeck(projectDir);
         res.writeHead(200, { "Content-Type": "application/json" });
@@ -837,7 +1187,7 @@ export async function startStudioServer(
 
   await new Promise<void>((resolve) => {
     server.listen(port, "127.0.0.1", () => {
-      console.log(`Forma v0.2 Studio Daemon running at http://127.0.0.1:${port}`);
+      console.log(`Forma Slides v0.2 Studio Daemon running at http://127.0.0.1:${port}`);
       resolve();
     });
   });

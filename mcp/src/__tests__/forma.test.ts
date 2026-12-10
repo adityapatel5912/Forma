@@ -4,19 +4,30 @@ import os from "node:os";
 import path from "node:path";
 import { unzipSync } from "fflate";
 import { describe, expect, it } from "vitest";
-import { PureTsPptxAdapter } from "../core/adapter.js";
-import { lintDeck } from "../core/linter.js";
-import { validateSlideXml } from "../core/ooxml-motion.js";
-import { createDefaultDeck } from "../core/schema.js";
-import { importPptxToCache } from "../core/splicer.js";
+import { PureTsPptxAdapter } from "../core/slides/adapter.js";
+import { lintDeck } from "../core/slides/linter.js";
+import { validateSlideXml } from "../core/slides/ooxml-motion.js";
+import { createDefaultDeck } from "../core/slides/schema.js";
+import { importPptxToCache } from "../core/slides/splicer.js";
 import { executeFormaScript } from "../sandbox/executor.js";
+
+function collectTsFiles(dir: string): string[] {
+  const out: string[] = [];
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) out.push(...collectTsFiles(full));
+    else if (entry.isFile() && entry.name.endsWith(".ts")) out.push(full);
+  }
+  return out;
+}
 
 describe("Forma Core & Guardrails", () => {
   it("enforces zero React/Vite/DOM imports in src/core/", () => {
     const coreDir = path.resolve(process.cwd(), "src/core");
-    const files = fs.readdirSync(coreDir).filter((f) => f.endsWith(".ts"));
+    const files = collectTsFiles(coreDir);
+    expect(files.length).toBeGreaterThan(0);
     for (const file of files) {
-      const content = fs.readFileSync(path.join(coreDir, file), "utf-8");
+      const content = fs.readFileSync(file, "utf-8");
       expect(content).not.toMatch(/from\s+["']react["']/);
       expect(content).not.toMatch(/from\s+["']react-dom["']/);
       expect(content).not.toMatch(/from\s+["']vite["']/);
@@ -26,7 +37,11 @@ describe("Forma Core & Guardrails", () => {
   });
 
   it("passes Node stripTypeScriptTypes() on SDK and sandbox files", () => {
-    for (const rel of ["src/core/sdk.ts", "src/sandbox/executor.ts", "src/core/schema.ts"]) {
+    for (const rel of [
+      "src/core/slides/sdk.ts",
+      "src/sandbox/executor.ts",
+      "src/core/slides/schema.ts",
+    ]) {
       const code = fs.readFileSync(path.resolve(process.cwd(), rel), "utf-8");
       const stripped = stripTypeScriptTypes(code, { mode: "strip" });
       expect(stripped.length).toBeGreaterThan(100);

@@ -1,12 +1,12 @@
 import { unzipSync } from "fflate";
 import { describe, expect, it } from "vitest";
-import { PureTsPptxAdapter } from "../core/adapter.js";
-import { warmUpFormaRuntime } from "../core/daemon.js";
-import { lintDeck } from "../core/linter.js";
-import { validateSlideXml } from "../core/ooxml-motion.js";
-import { createDefaultDeck, type DiagramType } from "../core/schema.js";
-import { resolveCollisions } from "../core/shapes/bento.js";
-import { compileSvgPathToDrawingMlCommands } from "../core/shapes/svg.js";
+import { PureTsPptxAdapter } from "../core/slides/adapter.js";
+import { warmUpFormaRuntime } from "../daemon/index.js";
+import { lintDeck } from "../core/slides/linter.js";
+import { validateSlideXml } from "../core/slides/ooxml-motion.js";
+import { createDefaultDeck, type DiagramType } from "../core/slides/schema.js";
+import { resolveCollisions } from "../core/slides/shapes/bento.js";
+import { compileSvgPathToDrawingMlCommands } from "../core/slides/shapes/svg.js";
 import { executeFormaScript } from "../sandbox/executor.js";
 
 describe("Phase 2: Shape Moat (8 Glued Diagrams, SVG-to-DrawingML, 12-Col Bento) & Keynote Motion", () => {

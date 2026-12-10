@@ -6,13 +6,14 @@
 
 <p align="center">
   <strong>AI-agent-native office files that humans can still edit.</strong><br/>
-  Starting with <strong>Forma Slides (v0.2)</strong> — a deterministic TypeScript + QuickJS presentation compiler paired with an Editorial Browser Studio and a native Rust/Skia desktop engine.
+  <strong>Forma v0.3 Suite</strong> unites <strong>Forma Slides (v0.2)</strong> and <strong>Forma Sheets (v0.1)</strong> around <code>forma.links</code> — a deterministic TypeScript + QuickJS compiler suite paired with a Unified Editorial Browser Hub and native Rust desktop engines.
 </p>
 
 <p align="center">
-  <a href="https://github.com/adityapatel5912/Forma/actions/workflows/build-engine.yml"><img alt="Build Forma Engine" src="https://github.com/adityapatel5912/Forma/actions/workflows/build-engine.yml/badge.svg" /></a>
-  <img alt="Version v0.2" src="https://img.shields.io/badge/release-v0.2-E84D37" />
-  <img alt="Vitest 20/20 passing" src="https://img.shields.io/badge/vitest-20%2F20%20passing-16A34A" />
+  <a href="https://github.com/adityapatel5912/Forma/actions/workflows/build-slides-engine.yml"><img alt="Build Forma Slides Engine" src="https://github.com/adityapatel5912/Forma/actions/workflows/build-slides-engine.yml/badge.svg" /></a>
+  <a href="https://github.com/adityapatel5912/Forma/actions/workflows/build-sheets-engine.yml"><img alt="Build Forma Sheets Engine" src="https://github.com/adityapatel5912/Forma/actions/workflows/build-sheets-engine.yml/badge.svg" /></a>
+  <img alt="Version v0.3" src="https://img.shields.io/badge/release-v0.3%20Suite-16A34A" />
+  <img alt="Vitest 50/50 passing" src="https://img.shields.io/badge/vitest-50%2F50%20passing-16A34A" />
   <img alt="Node 22.18+" src="https://img.shields.io/badge/node-22.18%2B-339933" />
   <a href="LICENSE"><img alt="License MIT" src="https://img.shields.io/badge/license-MIT-111214" /></a>
 </p>
@@ -29,9 +30,10 @@ Forma is an **AI-agent-native Office suite** sharing one Git-friendly blueprint 
 
 | Module | Status | Scope & Capabilities |
 | :--- | :--- | :--- |
-| **Forma Slides** | **v0.2 (Live)** | Deterministic `.pptx` compiler, 8 glued `<p:cxnSp>` diagrams, 150+ `<a:custGeom>` Lucide vectors, `p159:morph` motion, Browser Studio & Rust/Skia desktop viewer |
-| **Forma Sheets** | **v0.1 (Next)** | Formula-verified `.xlsx` engine + `forma.links` live data sync from spreadsheet cells directly into Slides charts & KPI cards |
-| **Forma Docs** | **Planned** | Pagination-linted `.docx` / `.pdf` briefs synchronized to the same project sources and design tokens |
+| **Forma Slides** | **v0.2 (Live)** | Deterministic `.pptx` compiler, 8 glued `<p:cxnSp>` diagrams, 150+ `<a:custGeom>` Lucide vectors, `p159:morph` motion, `lockedByHuman` OOXML splicer & Rust/Skia viewer |
+| **Forma Sheets** | **v0.1 (Live)** | Deterministic `.xlsx` compiler, 6 4D Sheet Combos, recursive formula auditor + zero-`###` `opentype.js` auto-width, non-overlapping chart solver, host-enforced `lockedRanges` |
+| **Forma Links** | **v1.0 (Live)** | Shared `project.forma.json` reactive bus syncing live spreadsheet cells & chart series into unlocked Slides KPIs/charts while keeping locked slides `0`-byte-diff + stale-flagged |
+| **Forma Docs** | **Planned (v0.4)** | Pagination-linted `.docx` / `.pdf` briefs synchronized to the same project sources and design tokens |
 
 ---
 
@@ -74,45 +76,46 @@ In [Benchmark 06](benchmarks/bench-06-investor-3way/comparison.md), all three pl
 
 ---
 
+## Verified v0.3 Suite Benchmark: Cross-App SaaS Model + Deck Sync (`Bench 07`)
+
+In [`benchmarks/bench-07-suite-model-sync/`](benchmarks/bench-07-suite-model-sync/summary.md), a single `execute()` script authors a **3-tab SaaS financial model (`Assumptions`, `ARR_Model`, `Executive_Summary`)** with **68 live formulas + 2 native charts** alongside a **6-slide linked investor deck**. Turn 2 locks `Assumptions!B2:B5` and Slide `s01`, updates the unlocked growth driver `Assumptions!B6` (`25% → 50%`), and runs `forma sync`:
+
+| Metric | Measured Result |
+| :--- | :--- |
+| **Total Tool Calls** | **`2` turns** (`1` create + `1` `forma sync`) |
+| **Workbook & Deck Scope** | **`3` tabs · `68` live formulas · `2` charts · `6` linked slides** |
+| **Formula Errors / Hardcoded Totals / `###`** | **`0` errors · `0` hardcoded totals · `0` truncations** |
+| **Cross-App Number Mismatches** | **`0`** (`s02`, `s03`, `s05`, `s06` + PowerPoint chart `<c:v>` XML updated automatically) |
+| **Locked Integrity (`Assumptions!B2:B5` & `s01`)** | **`0 B` byte diff** on locked cells & `slide1.xml` + stale-consumer alerts on `s01` |
+
+Reproduce directly via: `node mcp/dist/cli/index.js bench --suite benchmarks/bench-07-suite-model-sync --json`
+
+---
+
 ## 1-Turn Code Mode Ergonomics
 
-Instead of calling 40 coordinate-tweaking tools, an AI agent executes **one synchronous script** inside Forma's 32 MB QuickJS sandbox:
+Instead of calling 40 coordinate-tweaking tools, an AI agent executes **one synchronous script** inside Forma's 32 MB QuickJS sandbox across Sheets, Links, and Slides:
 
 ```ts
-forma.createDeck({
-  title: "Forma — Series Seed Pitch",
-  combo: "swiss-keynote", // 4D preset: palette + type + shape + Keynote motion
-  slides: [
-    { id: "s01", archetype: "title", slots: { title: "Forma", subtitle: "Deterministic Office Engine" } },
-    {
-      id: "s02",
-      archetype: "bento",
-      slots: {
-        heading: "Traction & Speed",
-        blocks: [
-          { colSpan: 4, rowSpan: 1, kind: "metric", label: "Warm Compile", value: "84ms", delta: "0 retries", icon: "zap" },
-          { colSpan: 8, rowSpan: 1, kind: "chart", title: "ARR ($M)", chart: { type: "bar", labels: ["Q1", "Q2", "Q3", "Q4"], series: [{ name: "ARR", values: [0.4, 1.2, 2.9, 7.2] }] } },
-        ],
-      },
-    },
-    {
-      id: "s03",
-      archetype: "diagram",
-      slots: {
-        heading: "Brain & Body",
-        diagramType: "architecture",
-        nodes: [
-          { id: "mcp", label: "MCP Agent", icon: "terminal", morphKey: "mcp" },
-          { id: "core", label: "TS Core", sublabel: "QuickJS + OOXML", icon: "cpu", highlight: true, morphKey: "core" },
-          { id: "ppt", label: "PowerPoint", icon: "file-check", morphKey: "ppt" },
-        ],
-        edges: [{ from: "mcp", to: "core" }, { from: "core", to: "ppt" }],
-      },
-    },
+forma.sheets.createWorkbook({
+  title: "Acme Cloud SaaS Model",
+  combo: "emerald-executive",
+  sheets: [
+    { name: "Assumptions", blocks: [{ kind: "assumptions", rows: [{ key: "BaseARR", label: "Q1 ARR", value: 4.8, format: "currency_m" }] }] },
+    { name: "ARR_Model", blocks: [{ kind: "table", name: "QuarterlyARR", columns: [/* ... */], rows: [/* ... */], summaryRow: { label: "Total", ops: { ending_arr: "AVERAGE" } } }, { kind: "chart", type: "column", title: "Quarterly ARR ($M)", table: "QuarterlyARR" }] },
   ],
 });
-forma.morphFrom("s03", { heading: "Zero-Repair OOXML Deep Dive" }); // auto-prefixes !!forma_ keys + p159:morph
-forma.lockSlide("s01"); // Host-enforced 0-byte-diff protection across all future agent edits
+forma.links.publishScalar("q4_arr", { sheet: "ARR_Model", cell: "D5", formatType: "currency_m" });
+forma.links.publishSeries("arr_by_quarter", { sheet: "ARR_Model", range: "A1:D7" });
+forma.createDeck({
+  title: "Forma — Series B Investor Deck",
+  combo: "swiss-keynote",
+  slides: [
+    { id: "s01", archetype: "title", slots: { title: "Forma", subtitle: "Q4 ARR: {{links.q4_arr}}" } },
+    { id: "s02", archetype: "bento", slots: { heading: "Traction", blocks: [{ colSpan: 4, rowSpan: 1, kind: "metric", label: "Q4 ARR", value: "{{links.q4_arr}}", icon: "zap" }, { colSpan: 8, rowSpan: 1, kind: "chart", chart: { type: "bar", dataLink: "arr_by_quarter", labels: ["Q1", "Q2"], series: [{ name: "ARR", values: [1, 2] }] } }] } },
+  ],
+});
+forma.lockSlide("s01"); // 0-byte-diff protection; future `forma sync` reports s01 as stale instead of overwriting
 ```
 
 ---
@@ -147,20 +150,22 @@ Build `mcp/` first (`cd mcp && pnpm install && pnpm build`), then register `mcp/
 }
 ```
 
-> Agent instructions live in [`skills/forma-slides/SKILL.md`](skills/forma-slides/SKILL.md) (`~307` tokens) and are embedded directly in the MCP server instructions.
+> Agent instructions live in [`skills/forma-slides/SKILL.md`](skills/forma-slides/SKILL.md), [`skills/forma-sheets/SKILL.md`](skills/forma-sheets/SKILL.md), and [`skills/forma-suite/SKILL.md`](skills/forma-suite/SKILL.md); progressive MCP contracts are served via `describe("slides" | "sheets" | "suite")` + `execute(code)`.
 
 ---
 
-## Browser Studio & Native Rust Desktop App
+## Unified Forma Hub Studio & Native Rust Engines
 
 <p align="center">
-  <img src="assets/showcase/browser-studio.png" alt="Forma v0.2 Browser Studio showing 3-pane workspace, Morph filmstrip badge, and Editorial AI Director" width="100%" />
+  <img src="assets/showcase/browser-studio.png" alt="Forma Hub Browser Studio showing 3-pane workspace, Morph filmstrip badge, and Editorial AI Director" width="100%" />
 </p>
 
-- **3-Pane Editorial Studio (`apps/browser/`):** **Warm Paper & Ink** light chrome (`#FAF9F6` / `#F3F1EC` dot-grid / `#E84D37` coral / `#C9A961` gold locks) plus **Obsidian** dark toggle backed by [`spec/forma-tokens.json`](spec/forma-tokens.json).
-- **Editorial AI Director:** Structured Execution Cards with 1-click **Revert**, live 4-step progress bar, `@context` composer chips, and canvas-anchored **`Ctrl+K`** floating prompt popover.
-- **Live Motion & Morph:** Interactive **Motion Scrubber**, vertical coral **`↕ Morph`** filmstrip badges, and hover-preview **2×4 Combo Gallery** across all 8 presets (`swiss-keynote`, `obsidian-architect`, `boardroom-editorial`, `venture-pitch`, `academic-clarity`, `blueprint-spec`, `minimal-story`, `data-warroom`).
-- **Native Rust Desktop (`engine/`):** Hardware-accelerated Skia canvas (`forma.exe`) and headless PNG renderer (`forma-cli.exe`), compiled in the cloud on `windows-latest` via [`.github/workflows/build-engine.yml`](.github/workflows/build-engine.yml).
+- **Unified 44px Suite Switcher Rail (`apps/browser/`):** Switch cleanly between **Forma Slides** (`#E84D37` Coral), **Forma Sheets** (`#16A34A` Emerald), and the **Links Dependency Drawer** (`Sheet Cell → Link Key → Slide Target`, stale-lock alerts, and 1-click **Sync All** / **Unlock & Sync**), backed by [`spec/forma-tokens.json`](spec/forma-tokens.json) and [`spec/forma-suite-tokens.json`](spec/forma-suite-tokens.json).
+- **Forma Sheets Studio & Combo Gallery:** Live **`fx` Formula Bar**, semantic input/formula/lock tinting, gold lock badges on `lockedRanges`/`lockedByHuman`, interactive **2×3 Sheet Combo Gallery** (`emerald-executive`, `wall-street-model`, `swiss-clean`, `obsidian-ledger`, `boardroom-financial`, `ops-warroom`), live SVG charts, health badge (`✓ N formulas · 0 errors`), and `.xlsx` export.
+- **Editorial AI Director (Slides & Sheets):** Structured white Execution Cards with 1-click **Revert**, clickable changed-slide/tab pills, `@context` chips, and `Ctrl+K` canvas prompt.
+- **Cloud-Built Native Rust Desktop Engines (`engine/`):**
+  - **Forma Slides (`engine/slides/`):** Hardware-accelerated Skia canvas (`forma-slides.exe` + `forma-slides-cli.exe`), built on `windows-latest` via [`.github/workflows/build-slides-engine.yml`](.github/workflows/build-slides-engine.yml).
+  - **Forma Sheets (`engine/sheets/`):** Forked MIT/Apache-2.0 GridCraft desktop spreadsheet + formula oracle (`forma-sheets.exe` + `forma-sheets-cli.exe`), built on `windows-latest` via [`.github/workflows/build-sheets-engine.yml`](.github/workflows/build-sheets-engine.yml) (with an MIT `exceljs` `static-fallback` mode when local binaries are absent).
 
 ---
 
@@ -169,10 +174,10 @@ Build `mcp/` first (`cd mcp && pnpm install && pnpm build`), then register `mcp/
 ### Prerequisites
 - **Node.js** `>= 22.18` (or `24 LTS`) + **pnpm**
 
-| Platform | What Runs Natively | Desktop / PNG Renderer |
+| Platform | What Runs Natively | Desktop / Renderer / Oracle |
 | :--- | :--- | :--- |
-| **macOS & Linux** | Full TypeScript brain, QuickJS sandbox, `forma` MCP server, CLI `.pptx` export, SVG fallbacks, and Browser Studio (`forma serve`) | Full browser & `.pptx` workflow without `.exe` binaries |
-| **Windows** | Everything above **plus** native desktop editor & Skia slide rendering | Download `forma.exe` / `forma-cli.exe` from GitHub Releases or [Cloud Rust Build](.github/workflows/build-engine.yml) artifacts into `engine/` |
+| **macOS & Linux** | Full TypeScript brain, QuickJS sandbox, 2-tool `forma` MCP server, CLI `.pptx`/`.xlsx` export, `forma sync`, SVG fallbacks, and Unified Hub Studio | Full browser & `.pptx`/`.xlsx` workflow without `.exe` binaries (`exceljs` `static-fallback`) |
+| **Windows** | Everything above **plus** native Skia slide & GridCraft spreadsheet apps | Download artifacts from [`build-slides-engine.yml`](.github/workflows/build-slides-engine.yml) into `engine/slides/` and [`build-sheets-engine.yml`](.github/workflows/build-sheets-engine.yml) into `engine/sheets/` |
 
 ### Install, Build & Test
 
@@ -180,37 +185,35 @@ Build `mcp/` first (`cd mcp && pnpm install && pnpm build`), then register `mcp/
 cd mcp
 pnpm install
 pnpm build
-pnpm test
+pnpm vitest run --no-file-parallelism
 ```
 
-### `forma` CLI Examples
+### `forma` CLI v0.3 Examples
 
-Run via `pnpm forma ...` inside `mcp/` (or `pnpm --dir mcp forma ...` from the repo root), or link the `"bin"` entry globally once with `cd mcp && npm link`:
+Run via `node mcp/dist/cli/index.js ...` (or `pnpm --dir mcp forma ...`):
 
 ```bash
-# Show CLI commands
-pnpm --dir mcp forma --help
+# Initialize a linked Suite workspace (project.forma.json + sheets/ + slides/)
+node mcp/dist/cli/index.js init --type project my-suite --combo emerald-executive
 
-# Initialize a v0.2 workspace with a 4D Combo Preset
-pnpm --dir mcp forma init my-deck --combo swiss-keynote
+# Sheets lifecycle: init, build, restyle (respects lockedRanges), audit formulas, eval, diff
+node mcp/dist/cli/index.js sheets build my-suite/sheets/model.forma.json -o my-suite/exports/model.xlsx
+node mcp/dist/cli/index.js sheets audit my-suite/exports/model.xlsx --json
+node mcp/dist/cli/index.js sheets restyle my-suite/sheets/model.forma.json --combo wall-street-model
 
-# Build OOXML-validated .pptx with telemetry (slides · ms · overflows · heals)
-pnpm --dir mcp forma build benchmarks/bench-06-investor-3way/opencode-forma/deck.forma.json -o out.pptx
+# Propagate updated spreadsheet assumptions -> project.forma.json -> unlocked Slides (.pptx)
+node mcp/dist/cli/index.js sync my-suite --json
 
-# Non-destructive restyle (skips lockedByHuman & passthrough corporate slides)
-pnpm --dir mcp forma restyle my-deck --combo obsidian-architect -o dark.pptx
+# Slides commands (also preserved as root aliases: `forma build`, `forma restyle`, `forma diff`)
+node mcp/dist/cli/index.js slides build my-suite/slides/deck.forma.json -o my-suite/exports/deck.pptx
+node mcp/dist/cli/index.js slides diff v1.pptx v2.pptx
 
-# Diff two .pptx exports to prove 0-byte changes on locked/passthrough slides
-pnpm --dir mcp forma diff out.pptx dark.pptx
+# Launch Unified Browser Hub Studio + daemon for a Suite project
+node mcp/dist/cli/index.js serve -p my-suite/project.forma.json --port 4173
 
-# Render PNG previews (uses engine/forma-cli.exe on Windows, pure-TS SVG fallback elsewhere)
-pnpm --dir mcp forma preview out.pptx --slides 1,3,6 --png
-
-# Launch Browser Studio + Editorial AI Director daemon
-pnpm --dir mcp forma serve -d benchmarks/bench-06-investor-3way/opencode-forma --port 4173
-
-# Run the 3-track A/B + 50-prompt regression suite
-pnpm --dir mcp forma bench --suite benchmarks
+# Run v0.2 Slides 3-track benchmark OR v0.3 Benchmark 07 Suite Model Sync
+node mcp/dist/cli/index.js bench --suite benchmarks
+node mcp/dist/cli/index.js bench --suite benchmarks/bench-07-suite-model-sync --json
 ```
 
 ---
@@ -219,29 +222,36 @@ pnpm --dir mcp forma bench --suite benchmarks
 
 ```text
 Forma/
-├── AGENTS.md                        # Hard engineering guardrails (erasable TS, sync sandbox, OOXML safety)
-├── FORMA_SPEC.md                    # Core architecture specification & slide blueprint model
+├── AGENTS.md                           # Hard engineering guardrails (8 GB rule, erasable TS, MIT purity, OOXML safety)
+├── FORMA_SPEC.md                       # Core slide architecture & blueprint model
 ├── spec/
-│   ├── v0.2-upgrade.md              # Forma v0.2 upgrade specification
-│   └── forma-tokens.json            # Unified Warm Paper & Ink + Obsidian Studio design tokens
-├── STATUS.md                        # Milestone & verification log
-├── LICENSE                          # MIT License
-├── NOTICE                           # Third-party software & font attribution notices
-├── opencode.json                    # Reference OpenCode local MCP configuration
+│   ├── v0.2-upgrade.md                 # Forma v0.2 Slides specification
+│   ├── v0.3-suite-and-sheets.md        # Forma v0.3 Suite & Sheets specification
+│   ├── forma-tokens.json               # Locked Warm Paper & Ink + Obsidian Studio tokens
+│   └── forma-suite-tokens.json         # Suite per-app accent tokens (Coral Slides, Emerald Sheets)
+├── STATUS.md                           # Rolling milestone & verification log
+├── LICENSE                             # MIT License
+├── NOTICE                              # Attributions (DeckCraft, GridCraft, Lucide, fonts, npm deps)
+├── opencode.json                       # Reference OpenCode local MCP configuration
 ├── .github/workflows/
-│   └── build-engine.yml             # Cloud Windows Rust build for forma.exe / forma-cli.exe
-├── apps/browser/                    # React + Vite 3-Pane Browser Studio & Editorial AI Director
-├── skills/forma-slides/SKILL.md     # <=350-token 1-turn agent execution skill
+│   ├── build-slides-engine.yml         # Cloud Windows Rust build -> forma-slides*.exe
+│   └── build-sheets-engine.yml         # Cloud Windows Rust build (GridCraft) -> forma-sheets*.exe
+├── apps/browser/                       # Unified Forma Hub (44px Rail, Slides Studio, Sheets Studio, Links Drawer)
+├── skills/
+│   ├── forma-slides/SKILL.md           # Forma Slides 1-turn execution guide
+│   ├── forma-sheets/SKILL.md           # Forma Sheets guardrails guide
+│   └── forma-suite/SKILL.md            # Cross-app project + links guide
+├── assets/brand/{forma,slides,sheets}/ # Official brand logos + drop-in icons
 ├── benchmarks/
-│   ├── bench-06-investor-3way/      # Verified 3-way pitch benchmark (Forma vs Manus 2.0 vs Gemini)
-│   └── ...                          # 50-prompt regression & baseline telemetry
-├── assets/
-│   ├── benchmarks/                  # Bench-06 speed & OOXML scorecard visual
-│   ├── showcase/                    # Bench-06 side-by-side renders & Browser Studio screenshot
-│   └── fonts/                       # Bundled Carlito & Arimo TTF metrics for opentype.js
-├── demo-deck/                       # Golden v0.1 animated showcase deck
-├── engine/                          # Native Rust Skia desktop & CLI engine workspace
-└── mcp/                             # TypeScript Brain: QuickJS sandbox, MCP server, CLI, Studio server & Vitest
+│   ├── bench-07-suite-model-sync/      # Verified v0.3 3-tab SaaS model + 6-slide reactive sync proof
+│   ├── bench-06-investor-3way/         # Verified 3-way pitch benchmark (Forma vs Manus 2.0 vs Gemini)
+│   └── lock-slides-regression.mjs      # v0.2 Slides artifact & test regression lock verifier
+├── engine/
+│   ├── slides/                         # Pre-built forma-slides.exe + forma-slides-cli.exe
+│   ├── slides-src/                     # Rebranded DeckCraft Rust workspace
+│   ├── sheets/                         # Cloud-built forma-sheets.exe + forma-sheets-cli.exe drop-in target
+│   └── sheets-patch/                   # Surgical CI icon & string rebrand scripts for GridCraft
+└── mcp/                                # TypeScript Brain (core/shared, core/slides, core/sheets, sandbox, MCP, CLI, studio)
 ```
 
 ---
@@ -249,7 +259,8 @@ Forma/
 ## Acknowledgments & Third-Party Licenses
 
 Forma is released under the [MIT License](LICENSE). See [NOTICE](NOTICE) for full attributions covering:
-- **ArtCraft DeckCraft / [`storytold/craft-libs`](https://github.com/storytold/craft-libs)** (`engine/`, MIT OR Apache-2.0)
-- **Lucide Icons** (ISC License, [`mcp/src/core/shapes/lucide.ts`](mcp/src/core/shapes/lucide.ts))
+- **ArtCraft DeckCraft / [`storytold/craft-libs`](https://github.com/storytold/craft-libs)** (`engine/slides-src/`, MIT OR Apache-2.0)
+- **ArtCraft GridCraft / [`storytold/gridcraft`](https://github.com/storytold/gridcraft)** (Forma Sheets engine oracle & desktop shell built in CI, MIT OR Apache-2.0)
+- **Lucide Icons** (ISC License, [`mcp/src/core/slides/shapes/lucide.ts`](mcp/src/core/slides/shapes/lucide.ts))
 - **Inter** (SIL OFL 1.1), **Carlito** (SIL OFL 1.1), and **Arimo** (Apache-2.0) fonts
-- **QuickJS / `quickjs-emscripten`**, `opentype.js`, `PptxGenJS`, `fflate`, `fast-xml-parser`, `officeparser`, and `@modelcontextprotocol/sdk`
+- **QuickJS / `quickjs-emscripten`**, `opentype.js`, `PptxGenJS`, `exceljs` (MIT), `fflate`, `fast-xml-parser`, `officeparser`, and `@modelcontextprotocol/sdk`
