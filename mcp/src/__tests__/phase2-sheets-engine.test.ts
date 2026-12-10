@@ -144,15 +144,37 @@ describe("Phase 2: Forma Sheets Engine Adapter", () => {
 
       expect(result.ok).toBe(true);
       expect(result.verifiedBy).toBe("static-fallback");
-      expect(result.nativeCharts).toBe(0);
-      // The fallback must admit it cannot author native charts.
-      expect(result.warnings.some((w) => w.includes("Native chart"))).toBe(true);
+      expect(result.nativeCharts).toBe(1);
+      expect(result.warnings.some((w) => w.includes("Native chart"))).toBe(false);
 
-      // A real, openable workbook.
+      // A real, openable workbook with native OOXML chart + drawing parts.
       const files = unzipSync(result.buffer);
       expect(Object.keys(files).some((k) => k.endsWith("xl/workbook.xml"))).toBe(true);
+      expect(files["xl/charts/chart1.xml"]).toBeDefined();
+      expect(files["xl/drawings/drawing1.xml"]).toBeDefined();
+      expect(files["xl/drawings/_rels/drawing1.xml.rels"]).toBeDefined();
 
-      // Live formula AND cached value must both be present.
+      const sheet2Xml = new TextDecoder("utf-8").decode(files["xl/worksheets/sheet2.xml"]);
+      const drawingPos = sheet2Xml.indexOf("<drawing ");
+      expect(drawingPos).toBeGreaterThan(-1);
+      for (const forbiddenBefore of [
+        "<legacyDrawing",
+        "<legacyDrawingHF",
+        "<drawingHF",
+        "<picture",
+        "<oleObjects",
+        "<controls",
+        "<webPublishItems",
+        "<tableParts",
+        "<extLst",
+      ]) {
+        const tagPos = sheet2Xml.indexOf(forbiddenBefore);
+        if (tagPos !== -1) {
+          expect(drawingPos).toBeLessThan(tagPos);
+        }
+      }
+
+      // Live formula, cached value, and ZERO "chart:" text fallbacks.
       const wb = new ExcelJS.Workbook();
       const workbookBytes = Buffer.from(result.buffer) as unknown as Parameters<
         typeof wb.xlsx.load
@@ -160,6 +182,15 @@ describe("Phase 2: Forma Sheets Engine Adapter", () => {
       await wb.xlsx.load(workbookBytes);
       const summary = wb.getWorksheet("Summary");
       expect(summary).toBeDefined();
+      for (const ws of wb.worksheets) {
+        ws.eachRow((row) => {
+          row.eachCell((cell) => {
+            if (typeof cell.value === "string") {
+              expect(cell.value.startsWith("chart:")).toBe(false);
+            }
+          });
+        });
+      }
       const total = summary!.getCell("B5").value as { formula?: string; result?: number };
       expect(total.formula).toBe("SUM(B2:B4)");
       expect(total.result).toBe(7.3);

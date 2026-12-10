@@ -196,6 +196,8 @@ function resolveChartInPlace(
   chart.labels = [...series.categories];
   chart.series = series.series.map((s) => ({ name: s.name, values: [...s.values] }));
   if (series.numberFormat) chart.numberFormat = series.numberFormat;
+  chart.sourceSheet = series.source.sheet;
+  if (series.source.range) chart.sourceRange = series.source.range;
 
   report.resolved.push({ slideId, slot: slotPath, key, kind: "series" });
 }

@@ -616,6 +616,8 @@ export function applyComboToDeck(
   options?: { themeOverrides?: Partial<ThemeTokens> },
 ): { updatedSlides: number; skippedLocked: number; combo: ComboPreset } {
   const combo = getComboPreset(comboId);
+  const hasOverrides = Boolean(options?.themeOverrides) &&
+    Object.keys(options?.themeOverrides ?? {}).length > 0;
   deck.combo = combo.id;
   deck.theme = structuredClone({
     ...combo.theme,
@@ -628,6 +630,9 @@ export function applyComboToDeck(
       ...combo.theme.typeScalePt,
       ...(options?.themeOverrides?.typeScalePt ?? {}),
     },
+    // An overridden deck owns its theme: `compileNativeSlide` must not swap it
+    // back to the combo preset (v0.2 silently discarded `themeOverrides`).
+    ...(hasOverrides ? { source: `combo:${combo.id}+custom` } : {}),
   });
 
   let updatedSlides = 0;

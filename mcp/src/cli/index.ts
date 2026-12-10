@@ -57,6 +57,7 @@ const VALUE_FLAGS = new Set([
   "--suite",
   "--type",
   "--in",
+  "--locked-ranges",
   "-e",
 ]);
 
@@ -214,11 +215,12 @@ Forma Sheets Commands:
   forma sheets restyle <model.forma.json|dir> --combo <id> [-o out.xlsx] [--json]
   forma sheets audit <model.xlsx|model.forma.json> [--json]
   forma sheets eval <expr> [--in model.xlsx|model.forma.json] [--json]
-  forma sheets diff <old.xlsx> <new.xlsx> [-f model.forma.json | -d dir] [--json]
+  forma sheets diff <old.xlsx> <new.xlsx> [--locked-ranges Sheet!B2:B5] [-f model.forma.json | -d dir] [--json]
   forma sheets import <file.xlsx> [-d dir] [--json]
 
 Forma Slides Commands (also aliased at root):
-  forma slides init | build | restyle | preview | clone-brand | diff | lint | open | import`);
+  forma slides init | build | restyle | preview | clone-brand | diff | lint | open | import
+  forma diff --xlsx <old.xlsx> <new.xlsx> [--locked-ranges Sheet!B2:B5] [--json]`);
 }
 
 async function buildGridFromXlsx(xlsxPath: string): Promise<{ grid: CellGrid; defaultSheet: string }> {
@@ -322,7 +324,7 @@ async function handleSheetsCommand(args: string[], jsonMode: boolean, rawProject
     const prevBytes = fs.existsSync(outFile) ? new Uint8Array(fs.readFileSync(outFile)) : undefined;
 
     const adapter = createSheetEngineAdapter();
-    const res = await adapter.runBatch(compiled.commands, outFile);
+    const res = await adapter.runBatch(compiled.commands, outFile, { comboId: spec.combo });
     if (!res.ok) {
       if (jsonMode) {
         console.log(JSON.stringify({ ok: false, errors: res.errors, verifiedBy: res.verifiedBy }, null, 2));
@@ -400,7 +402,7 @@ async function handleSheetsCommand(args: string[], jsonMode: boolean, rawProject
     fs.writeFileSync(bookPath, `${JSON.stringify(spec, null, 2)}\n`, "utf-8");
 
     const adapter = createSheetEngineAdapter();
-    const res = await adapter.runBatch(compiled.commands, outFile);
+    const res = await adapter.runBatch(compiled.commands, outFile, { comboId: spec.combo });
     if (!res.ok) {
       throw new Error(res.errors.join("; "));
     }
@@ -544,23 +546,11 @@ async function handleSheetsCommand(args: string[], jsonMode: boolean, rawProject
     const oldArg = positional[0];
     const newArg = positional[1];
     if (!oldArg || !newArg) {
-      throw new Error("Usage: forma sheets diff <old.xlsx> <new.xlsx> [-f model.forma.json | -d dir] [--json]");
-    }
-    const fileFlag = parseFlag(args, "-f");
-    const { bookPath } = resolveBookTarget(fileFlag, rawProjectFlag ?? path.dirname(path.resolve(newArg)));
-    const spec = readBookFile(bookPath);
-    const oldBuf = new Uint8Array(fs.readFileSync(path.resolve(oldArg)));
-    const newBuf = new Uint8Array(fs.readFileSync(path.resolve(newArg)));
-    const { diffWorkbooks } = await import("../core/sheets/splicer.js");
-    const report = await diffWorkbooks(oldBuf, newBuf, spec);
-    if (jsonMode) {
-      console.log(JSON.stringify(report, null, 2));
-    } else {
-      console.log(
-        `Sheets Diff: ${report.protectedTabs.length} protected tabs · ${report.protectedRanges.length} protected ranges · ${report.violations.length} violations`,
+      throw new Error(
+        "Usage: forma sheets diff <old.xlsx> <new.xlsx> [--locked-ranges Sheet!B2:B5] [-f model.forma.json | -d dir] [--json]",
       );
     }
-    if (!report.ok) process.exit(1);
+    await runXlsxDiffCommand(oldArg, newArg, args, jsonMode, rawProjectFlag);
     return;
   }
 
@@ -591,6 +581,94 @@ async function handleSheetsCommand(args: string[], jsonMode: boolean, rawProject
   }
 
   throw new Error(`Unknown sheets subcommand "${sub}". Run "forma sheets --help".`);
+}
+
+async function runXlsxDiffCommand(
+  oldArg: string,
+  newArg: string,
+  args: string[],
+  jsonMode: boolean,
+  rawProjectFlag?: string,
+): Promise<void> {
+  const fileFlag = parseFlag(args, "-f");
+  const lockedFlag = parseFlag(args, "--locked-ranges");
+  const oldBuf = new Uint8Array(fs.readFileSync(path.resolve(oldArg)));
+  const newBuf = new Uint8Array(fs.readFileSync(path.resolve(newArg)));
+  const { diffWorkbooks, extractRangeCellXml } = await import("../core/sheets/splicer.js");
+
+  let spec: WorkbookSpec | undefined;
+  try {
+    const { bookPath } = resolveBookTarget(
+      fileFlag,
+      rawProjectFlag ?? path.dirname(path.resolve(newArg)),
+    );
+    if (fs.existsSync(bookPath)) {
+      spec = readBookFile(bookPath);
+    }
+  } catch {
+    spec = undefined;
+  }
+
+  const baseReport = spec
+    ? await diffWorkbooks(oldBuf, newBuf, spec)
+    : {
+        ok: true,
+        protectedTabs: [] as string[],
+        protectedRanges: [] as Array<{ sheet: string; range: string }>,
+        xmlByteIdenticalTabs: [] as string[],
+        violations: [] as Array<{
+          sheet: string;
+          scope: "passthrough" | "lockedSheet" | "lockedRange";
+          ref: string;
+          before: string;
+          after: string;
+        }>,
+      };
+
+  const extraProtectedRanges: Array<{ sheet: string; range: string }> = [];
+  if (lockedFlag) {
+    for (const token of lockedFlag
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean)) {
+      const bang = token.indexOf("!");
+      const sheetName =
+        bang !== -1
+          ? token.slice(0, bang).replace(/^'|'$/g, "")
+          : spec?.sheets[0]?.name ?? "Assumptions";
+      const rangeRef = bang !== -1 ? token.slice(bang + 1) : token;
+      extraProtectedRanges.push({ sheet: sheetName, range: rangeRef });
+      const oldXmlMap = extractRangeCellXml(oldBuf, sheetName, rangeRef);
+      const newXmlMap = extractRangeCellXml(newBuf, sheetName, rangeRef);
+      for (const [cellA1, oldCellXml] of oldXmlMap.entries()) {
+        const newCellXml = newXmlMap.get(cellA1) ?? "";
+        if (newCellXml !== oldCellXml) {
+          baseReport.violations.push({
+            sheet: sheetName,
+            scope: "lockedRange",
+            ref: cellA1,
+            before: oldCellXml,
+            after: newCellXml,
+          });
+        }
+      }
+    }
+  }
+
+  const report = {
+    ...baseReport,
+    protectedRanges: [...baseReport.protectedRanges, ...extraProtectedRanges],
+    ok: baseReport.violations.length === 0,
+  };
+
+  if (jsonMode) {
+    console.log(JSON.stringify(report, null, 2));
+  } else {
+    console.log(
+      `Sheets Diff: ${report.protectedTabs.length} protected tabs · ${report.protectedRanges.length} protected ranges · ${report.violations.length} violations`,
+    );
+  }
+  if (!report.ok) process.exit(1);
 }
 
 async function runSlidesCommand(
@@ -947,7 +1025,11 @@ async function runSlidesCommand(
     const oldArg = positional[0];
     const newArg = positional[1];
     if (!oldArg || !newArg) {
-      throw new Error("Usage: forma diff <old.pptx> <new.pptx> [-d dir] [--json]");
+      throw new Error("Usage: forma diff <old.pptx|old.xlsx> <new.pptx|new.xlsx> [--locked-ranges Sheet!B2:B5] [-d dir] [--json]");
+    }
+    if (args.includes("--xlsx") || (oldArg.toLowerCase().endsWith(".xlsx") && newArg.toLowerCase().endsWith(".xlsx"))) {
+      await runXlsxDiffCommand(oldArg, newArg, args, jsonMode, rawProjectFlag);
+      return true;
     }
     const projectDir = path.resolve(rawProjectFlag ?? path.dirname(path.resolve(newArg)));
     const deckPath = getDeckPath(projectDir);
@@ -1211,26 +1293,42 @@ async function main(): Promise<void> {
       fs.mkdirSync(path.dirname(bookPath), { recursive: true });
       fs.writeFileSync(bookPath, JSON.stringify(result.workbook, null, 2), "utf-8");
     }
-    if (result.manifestTouched && result.manifest) {
-      saveProjectManifest(projectRoot, result.manifest);
+    const manifestToSave = result.manifest ?? manifest;
+    if (manifestToSave && (result.manifestTouched || result.layoutMap)) {
+      const nextManifest = structuredClone(manifestToSave);
+      if (result.layoutMap) {
+        nextManifest.lastLayoutMap = result.layoutMap;
+      }
+      saveProjectManifest(projectRoot, nextManifest);
     }
 
     let xlsxOut: string | undefined;
     let pptxOut: string | undefined;
-    if (manifest || args.includes("--export")) {
+    if (manifest || args.includes("--export") || result.outputs) {
       if (result.workbookTouched && result.workbook && result.compiledSheets) {
         const { createSheetEngineAdapter } = await import("../core/sheets/adapter.js");
-        const xlsxRel = manifest?.artifacts.sheets[0]?.exportPath ?? "exports/model.xlsx";
+        const { spliceWorkbookIntoXlsx } = await import("../core/sheets/splicer.js");
+        const xlsxRel = result.outputs?.workbook ?? manifest?.artifacts.sheets[0]?.exportPath ?? "exports/model.xlsx";
         xlsxOut = path.resolve(projectRoot, xlsxRel);
+        const prevBytes = fs.existsSync(xlsxOut) ? new Uint8Array(fs.readFileSync(xlsxOut)) : undefined;
         const adapter = createSheetEngineAdapter();
-        const batchOut = await adapter.runBatch(result.compiledSheets.commands, xlsxOut);
+        const batchOut = await adapter.runBatch(result.compiledSheets.commands, xlsxOut, {
+          comboId: result.workbook.combo,
+        });
         if (!batchOut.ok) {
           throw new Error(`Sheets export failed: ${batchOut.errors.join("; ")}`);
         }
+        if (
+          prevBytes &&
+          result.workbook.sheets.some((s) => !isNativeSheet(s) || s.lockedByHuman || s.lockedRanges.length > 0)
+        ) {
+          const spliced = spliceWorkbookIntoXlsx(prevBytes, batchOut.buffer, result.workbook);
+          fs.writeFileSync(xlsxOut, spliced);
+        }
       }
-      if (result.compileDeck.slides.length > 0) {
+      if (result.compileDeck.slides.length > 0 && (manifest || args.includes("--export") || result.outputs?.deck)) {
         const { PureTsPptxAdapter } = await import("../core/slides/adapter.js");
-        const pptxRel = manifest?.artifacts.slides[0]?.exportPath ?? "exports/deck.pptx";
+        const pptxRel = result.outputs?.deck ?? manifest?.artifacts.slides[0]?.exportPath ?? "exports/deck.pptx";
         pptxOut = path.resolve(projectRoot, pptxRel);
         fs.mkdirSync(path.dirname(pptxOut), { recursive: true });
         const exported = await new PureTsPptxAdapter().exportPptx(result.compileDeck, {

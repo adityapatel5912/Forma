@@ -16,14 +16,18 @@ import {
   type PlacedTableBlock,
   type SheetLayout,
 } from "./layout.js";
+import { lowerFormulaSemanticRefs, lowerWorkbookSemanticRefs, type WorkbookLayoutMap } from "./semantic-refs.js";
 import type { SheetRect } from "./a1.js";
 import {
   isNativeSheet,
+  parseSummaryOp,
   TOTAL_LABEL_PATTERN,
   type CellValue,
   type ColumnType,
   type NativeSheet,
+  type SummaryOp,
   type TableBlock,
+  type TableColumn,
   type WorkbookSpec,
 } from "./schema.js";
 
@@ -73,6 +77,8 @@ export interface SheetLintResult {
   requiredWidths: Record<string, Record<string, number>>;
   layouts: Record<string, SheetLayout>;
   evaluatedCells: Record<string, CellValue>;
+  /** Pass 1 semantic layout map — returned to the agent so it never guesses A1. */
+  layoutMap: WorkbookLayoutMap;
 }
 
 export interface AutoHealWorkbookResult {
@@ -108,25 +114,52 @@ export function resolveTableFormulaTemplate(
   return template.replaceAll("{row}", String(row)).replaceAll("{col}", colLetter);
 }
 
+/**
+ * Resolves the summary op for one column, falling back to the semantic default
+ * (`SUM` for additive types, `AVERAGE` for rates, `NONE` for text).
+ */
+export function resolveSummaryOpForColumn(block: TableBlock, col: TableColumn): SummaryOp {
+  const raw = block.summaryRow?.ops?.[col.key];
+  if (raw !== undefined) return parseSummaryOp(raw, col.key);
+  if (!isNumericColumnType(col.type)) return "NONE";
+  return col.type === "percent" || col.type === "multiple" ? "AVERAGE" : "SUM";
+}
+
 export function buildSummaryFormula(
-  op: "SUM" | "AVERAGE" | "MARGIN" | "NONE",
+  op: SummaryOp,
   colIdx: number,
   placed: PlacedTableBlock,
+  block?: TableBlock,
 ): string | undefined {
   if (op === "NONE") return undefined;
   const col = placed.colLetters[colIdx];
   const range = `${col}${placed.firstDataRow}:${col}${placed.lastDataRow}`;
   if (op === "SUM") return `=SUM(${range})`;
   if (op === "AVERAGE") return `=AVERAGE(${range})`;
-  if (op === "MARGIN") {
-    if (colIdx >= 2) {
-      const revCol = placed.colLetters[colIdx - 2];
-      const gpCol = placed.colLetters[colIdx - 1];
-      return `=IFERROR(SUM(${gpCol}${placed.firstDataRow}:${gpCol}${placed.lastDataRow})/SUM(${revCol}${placed.firstDataRow}:${revCol}${placed.lastDataRow}),0)`;
-    }
-    return `=AVERAGE(${range})`;
+
+  // RATIO — explicit numerator/denominator columns, never positional.
+  if (!block) {
+    throw new Error(
+      'A { op: "RATIO" } summary op requires the table block so its numerator/denominator columns can be resolved.',
+    );
   }
-  return undefined;
+  const validKeys = block.columns.map((c) => c.key).join(", ");
+  const numIdx = block.columns.findIndex((c) => c.key === op.numerator);
+  const denIdx = block.columns.findIndex((c) => c.key === op.denominator);
+  if (numIdx === -1) {
+    throw new Error(
+      `RATIO numerator "${op.numerator}" is not a column of table "${block.name}". Valid keys: ${validKeys}.`,
+    );
+  }
+  if (denIdx === -1) {
+    throw new Error(
+      `RATIO denominator "${op.denominator}" is not a column of table "${block.name}". Valid keys: ${validKeys}.`,
+    );
+  }
+  const numLetter = placed.colLetters[numIdx];
+  const denLetter = placed.colLetters[denIdx];
+  const fallback = op.fallback ?? 0;
+  return `=IFERROR(SUM(${numLetter}${placed.firstDataRow}:${numLetter}${placed.lastDataRow})/SUM(${denLetter}${placed.firstDataRow}:${denLetter}${placed.lastDataRow}),${fallback})`;
 }
 
 /**
@@ -174,8 +207,15 @@ export function buildWorkbookCellGrid(spec: WorkbookSpec): {
   layouts: Record<string, SheetLayout>;
   definedNamesRecord: Record<string, string>;
   formulaCount: number;
+  /** Pass 2 output: every `@...` ref already lowered to A1. */
+  spec: WorkbookSpec;
+  /** Pass 1 output: the semantic layout map every `@...` ref resolved against. */
+  layoutMap: WorkbookLayoutMap;
 } {
   const combo = getSheetCombo(spec.combo);
+  // Pass 1 (layout map) + Pass 2 (semantic ref lowering) happen here, so every
+  // downstream grid, audit and command pass only ever sees concrete A1 refs.
+  const { spec: loweredSpec, layoutMap } = lowerWorkbookSemanticRefs(spec);
   const grid: CellGrid = {
     cells: new Map(),
     definedNames: new Map(),
@@ -184,7 +224,7 @@ export function buildWorkbookCellGrid(spec: WorkbookSpec): {
   const definedNamesRecord: Record<string, string> = {};
   let formulaCount = 0;
 
-  for (const sheet of spec.sheets) {
+  for (const sheet of loweredSpec.sheets) {
     if (!isNativeSheet(sheet)) continue;
     const layout = resolveSheetLayout(sheet, combo);
     layouts[sheet.name] = layout;
@@ -195,9 +235,9 @@ export function buildWorkbookCellGrid(spec: WorkbookSpec): {
       const rawBlock = sheet.blocks[placed.blockIndex];
 
       if (placed.kind === "assumptions" && rawBlock.kind === "assumptions") {
-        grid.cells.set(`${sheet.name}!A${placed.headerRow}`, "Assumption");
-        grid.cells.set(`${sheet.name}!B${placed.headerRow}`, "Value");
-        grid.cells.set(`${sheet.name}!C${placed.headerRow}`, "Unit");
+        placed.headers.forEach((header, ci) => {
+          grid.cells.set(`${sheet.name}!${placed.colLetters[ci]}${placed.headerRow}`, header);
+        });
 
         placed.rows.forEach((pRow, idx) => {
           const aRow = rawBlock.rows[idx];
@@ -206,10 +246,24 @@ export function buildWorkbookCellGrid(spec: WorkbookSpec): {
           grid.cells.set(`${sheet.name}!${pRow.labelCell}`, aRow.label);
           grid.cells.set(`${sheet.name}!${pRow.valueCell}`, val);
           grid.cells.set(`${sheet.name}!${pRow.unitCell}`, aRow.unit ?? "");
+          (rawBlock.extraColumns ?? []).forEach((extraCol, ei) => {
+            const cell = pRow.extraCells[ei];
+            if (!cell) return;
+            const extraVal =
+              extraCol.key === "formulaName"
+                ? (aRow.formulaName ?? "")
+                : (aRow.extra?.[extraCol.key] ?? "");
+            grid.cells.set(`${sheet.name}!${cell}`, extraVal);
+          });
           const defName = `Assump_${aRow.key}`;
           const targetRef = `${sheet.name}!${pRow.valueCell}`;
           grid.definedNames.set(defName.toLowerCase(), targetRef);
           definedNamesRecord[defName] = targetRef;
+          if (aRow.formulaName) {
+            const altName = aRow.formulaName;
+            grid.definedNames.set(altName.toLowerCase(), targetRef);
+            definedNamesRecord[altName] = targetRef;
+          }
           if (isFormulaString(val)) formulaCount += 1;
         });
       } else if (placed.kind === "table" && rawBlock.kind === "table") {
@@ -225,7 +279,10 @@ export function buildWorkbookCellGrid(spec: WorkbookSpec): {
             const overrideVal = overrides[cellA1];
             let effective: CellValue = overrideVal !== undefined ? overrideVal : (rawVal ?? null);
             if (!isFormulaString(effective) && col.formula && overrideVal === undefined) {
-              effective = resolveTableFormulaTemplate(col.formula, excelRow, placed.colLetters[ci]);
+              effective = lowerFormulaSemanticRefs(
+                resolveTableFormulaTemplate(col.formula, excelRow, placed.colLetters[ci]),
+                { layoutMap, sheet: sheet.name, blockId: rawBlock.name, row: excelRow },
+              );
             }
             if (isFormulaString(effective)) formulaCount += 1;
             grid.cells.set(`${sheet.name}!${cellA1}`, effective);
@@ -239,14 +296,8 @@ export function buildWorkbookCellGrid(spec: WorkbookSpec): {
           );
           rawBlock.columns.forEach((col, ci) => {
             if (ci === 0) return;
-            const op =
-              rawBlock.summaryRow!.ops[col.key] ??
-              (isNumericColumnType(col.type)
-                ? col.type === "percent" || col.type === "multiple"
-                  ? "AVERAGE"
-                  : "SUM"
-                : "NONE");
-            const formula = buildSummaryFormula(op, ci, placed);
+            const op = resolveSummaryOpForColumn(rawBlock, col);
+            const formula = buildSummaryFormula(op, ci, placed, rawBlock);
             if (formula) {
               formulaCount += 1;
               grid.cells.set(`${sheet.name}!${placed.colLetters[ci]}${placed.summaryRow}`, formula);
@@ -277,12 +328,16 @@ export function buildWorkbookCellGrid(spec: WorkbookSpec): {
     }
   }
 
-  return { grid, layouts, definedNamesRecord, formulaCount };
+  return { grid, layouts, definedNamesRecord, formulaCount, spec: loweredSpec, layoutMap };
 }
 
 /**
  * Computes required Excel column widths using `core/shared/fonts.ts` (`opentype.js`)
  * with an 18% safety buffer (`* 1.18`) so `###` truncation never occurs.
+ *
+ * Measures **every** populated cell — block headers, AutoFilter arrow allowance,
+ * assumption `extraColumns`, KPI banners, host `cellOverrides`, and the summary
+ * row — not just block-owned data cells.
  */
 export function computeSheetColumnWidths(
   spec: WorkbookSpec,
@@ -308,6 +363,7 @@ export function computeSheetColumnWidths(
     if (!isNativeSheet(sheet)) continue;
     const layout = layouts[sheet.name];
     const maxCharsPerCol = new Map<string, number>();
+    const explicitWidths = new Map<string, number>();
 
     const bump = (colLetter: string, chars: number): void => {
       const prev = maxCharsPerCol.get(colLetter) ?? 0;
@@ -318,9 +374,13 @@ export function computeSheetColumnWidths(
       const rawBlock = sheet.blocks[placed.blockIndex];
 
       if (placed.kind === "assumptions" && rawBlock.kind === "assumptions") {
-        bump("A", measureChars("Assumption", true));
-        bump("B", measureChars("Value", true));
-        bump("C", measureChars("Unit", true));
+        placed.headers.forEach((header, ci) => {
+          bump(placed.colLetters[ci], measureChars(header, true));
+        });
+        for (const [letter, width] of Object.entries(rawBlock.columnWidths ?? {})) {
+          explicitWidths.set(letter.toUpperCase(), width);
+        }
+
         placed.rows.forEach((pRow, idx) => {
           const row = rawBlock.rows[idx];
           bump("A", measureChars(row.label, false));
@@ -328,11 +388,26 @@ export function computeSheetColumnWidths(
           const formatted = formatCellForWidth(evalVal, row.format ?? "decimal");
           bump("B", measureChars(formatted, false));
           if (row.unit) bump("C", measureChars(row.unit, false));
+          (rawBlock.extraColumns ?? []).forEach((extraCol, ei) => {
+            const cell = pRow.extraCells[ei];
+            if (!cell) return;
+            const letter = placed.colLetters[3 + ei];
+            const raw =
+              extraCol.key === "formulaName"
+                ? (row.formulaName ?? "")
+                : (row.extra?.[extraCol.key] ?? "");
+            const evalExtra = evaluatedCells[`${sheet.name}!${cell}`] ?? raw;
+            bump(letter, measureChars(formatCellForWidth(evalExtra, undefined), false));
+          });
         });
       } else if (placed.kind === "table" && rawBlock.kind === "table") {
         rawBlock.columns.forEach((col, ci) => {
           const colLetter = placed.colLetters[ci];
+          // +2.5 chars covers the Excel AutoFilter dropdown arrow.
           bump(colLetter, measureChars(col.label, true) + 2.5);
+          if (typeof col.width === "number" && col.width > 0) {
+            explicitWidths.set(colLetter, col.width);
+          }
 
           for (let r = placed.firstDataRow; r <= placed.lastDataRow; r += 1) {
             const evalVal = evaluatedCells[`${sheet.name}!${colLetter}${r}`] ?? null;
@@ -361,6 +436,14 @@ export function computeSheetColumnWidths(
       }
     }
 
+    // Host-managed overrides live outside every block but must never truncate.
+    for (const [a1, val] of Object.entries(sheet.cellOverrides ?? {})) {
+      const parsed = parseCellRef(a1);
+      if (!parsed) continue;
+      const evalVal = evaluatedCells[`${sheet.name}!${parsed.colStr}${parsed.row}`] ?? val;
+      bump(parsed.colStr, measureChars(formatCellForWidth(evalVal, undefined), false));
+    }
+
     const sheetBuf: Record<string, number> = {};
     const sheetRaw: Record<string, number> = {};
     for (const [col, chars] of maxCharsPerCol.entries()) {
@@ -368,6 +451,11 @@ export function computeSheetColumnWidths(
       sheetRaw[col] = base;
       const withBuffer = Math.min(64, Math.max(col === "A" ? 14 : 10, Math.ceil(chars * 1.18 + 2)));
       sheetBuf[col] = withBuffer;
+    }
+
+    // An explicit width always wins, but never below the measured minimum.
+    for (const [col, width] of explicitWidths.entries()) {
+      sheetBuf[col] = Math.max(width, sheetRaw[col] ?? 0);
     }
 
     layout.columnWidths = sheetBuf;
@@ -487,7 +575,7 @@ export function lintWorkbook(
   },
 ): SheetLintResult {
   const combo = getSheetCombo(spec.combo);
-  const { grid, layouts, formulaCount } = buildWorkbookCellGrid(spec);
+  const { grid, layouts, formulaCount, spec: lowered, layoutMap } = buildWorkbookCellGrid(spec);
   const evalResult = evaluateGrid(grid);
   const evaluatedCells: Record<string, CellValue> = {
     ...evalResult.cells,
@@ -522,7 +610,7 @@ export function lintWorkbook(
 
   // 2. Anti-hardcoded-total + 4. Chart overlap checks
   let hardcodedTotalsCount = 0;
-  for (const sheet of spec.sheets) {
+  for (const sheet of lowered.sheets) {
     if (!isNativeSheet(sheet)) continue;
     const layout = layouts[sheet.name];
     hardcodedTotalsCount += scanHardcodedTotals(sheet, layout, errors);
@@ -564,7 +652,7 @@ export function lintWorkbook(
 
   // 3. Zero ### Column Truncation check
   const { buffered, rawMin } = computeSheetColumnWidths(
-    spec,
+    lowered,
     layouts,
     evaluatedCells,
     combo,
@@ -600,6 +688,7 @@ export function lintWorkbook(
     requiredWidths: rawMin,
     layouts,
     evaluatedCells,
+    layoutMap,
   };
 }
 

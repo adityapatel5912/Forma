@@ -71,6 +71,12 @@ export interface ChartInsertCommand {
   /** Anchor cell of the chart's top-left corner, e.g. `G2`. */
   anchor: string;
   numberFormat?: string;
+  /** Live category range (sheet-qualified), e.g. `ARR_Model!$A$2:$A$7`. */
+  categoriesRef?: string;
+  /** Live value ranges, one per series, aligned with `series`. */
+  seriesRefs?: string[];
+  /** Live series-name cells, aligned with `series`. */
+  seriesNameRefs?: string[];
 }
 
 export interface FreezePanesCommand {

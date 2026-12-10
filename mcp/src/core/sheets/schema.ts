@@ -62,12 +62,30 @@ export const AssumptionRowSchema = z.object({
   value: CellValueSchema,
   unit: z.string().optional(),
   format: ColumnTypeSchema.optional(),
+  /** Registers an extra Defined Name (e.g. `Assump_GrowthRate`) and shows it in a column. */
+  formulaName: z.string().min(1).optional(),
+  /** Values for the block's `extraColumns`, keyed by extra column key. */
+  extra: z.record(z.string(), CellValueSchema).optional(),
   lockedByHuman: z.boolean().optional(),
 });
 export type AssumptionRow = z.infer<typeof AssumptionRowSchema>;
 
+export const AssumptionsExtraColumnSchema = z.object({
+  key: z.string().min(1),
+  header: z.string().min(1),
+});
+export type AssumptionsExtraColumn = z.infer<typeof AssumptionsExtraColumnSchema>;
+
 export const AssumptionsBlockSchema = z.object({
   kind: z.literal("assumptions"),
+  /** Semantic id used by `@<id>.<key>` refs. */
+  id: z.string().min(1).default("Assumptions"),
+  /** Overrides the default `["Assumption", "Value", "Unit"]` header labels. */
+  headers: z.array(z.string().min(1)).optional(),
+  /** Extra label columns rendered to the right of `Unit` (e.g. `Formula Name`). */
+  extraColumns: z.array(AssumptionsExtraColumnSchema).default([]),
+  /** Explicit Excel column widths (characters) keyed by column letter. */
+  columnWidths: z.record(z.string(), z.number().positive()).optional(),
   rows: z.array(AssumptionRowSchema).min(1),
 });
 
@@ -77,11 +95,49 @@ export const TableColumnSchema = z.object({
   type: ColumnTypeSchema.default("text"),
   /** Per-cell formula template using `{row}` and `{col}` placeholders. */
   formula: z.string().optional(),
+  /** Marks the column that `@<TableId>.<colKey>["<rowKey>"]` matches against. */
+  isRowKey: z.boolean().optional(),
+  /** Explicit Excel column width (characters). */
+  width: z.number().positive().optional(),
 });
 export type TableColumn = z.infer<typeof TableColumnSchema>;
 
-export const SummaryOpSchema = z.enum(["SUM", "AVERAGE", "MARGIN", "NONE"]);
-export type SummaryOp = z.infer<typeof SummaryOpSchema>;
+/* --------------------------------------------------------------- summary ops */
+
+export const RatioSummaryOpSchema = z.object({
+  op: z.literal("RATIO"),
+  /** Column key of the numerator. */
+  numerator: z.string().min(1),
+  /** Column key of the denominator. */
+  denominator: z.string().min(1),
+  /** Value used when the denominator is zero (defaults to `0`). */
+  fallback: z.number().optional(),
+});
+export type RatioSummaryOp = z.infer<typeof RatioSummaryOpSchema>;
+
+export type SummaryOp = "SUM" | "AVERAGE" | "NONE" | RatioSummaryOp;
+
+export const MARGIN_MIGRATION_ERROR =
+  'summaryRow.ops "MARGIN" was removed in v0.3.1 because it divided positionally (colIdx-1 / colIdx-2), which silently produced wrong margins. Use { op: "RATIO", numerator: "<colKey>", denominator: "<colKey>", fallback?: number } to state the exact columns.';
+
+/** Parses one `summaryRow.ops` entry, failing loudly on the removed `"MARGIN"`. */
+export function parseSummaryOp(value: unknown, colKey: string): SummaryOp {
+  if (typeof value === "string") {
+    const up = value.trim().toUpperCase();
+    if (up === "MARGIN") throw new Error(MARGIN_MIGRATION_ERROR);
+    if (up === "SUM" || up === "AVERAGE" || up === "NONE") return up;
+    throw new Error(
+      `Invalid summary op "${value}" for column "${colKey}". Use "SUM" | "AVERAGE" | "NONE" | { op: "RATIO", numerator, denominator, fallback? }.`,
+    );
+  }
+  const parsed = RatioSummaryOpSchema.safeParse(value);
+  if (!parsed.success) {
+    throw new Error(
+      `Invalid summary op for column "${colKey}": expected "SUM" | "AVERAGE" | "NONE" | { op: "RATIO", numerator, denominator, fallback? }.`,
+    );
+  }
+  return parsed.data;
+}
 
 export const TableBlockSchema = z.object({
   kind: z.literal("table"),
@@ -91,28 +147,46 @@ export const TableBlockSchema = z.object({
   summaryRow: z
     .object({
       label: z.string().default("Total"),
-      ops: z.record(z.string(), SummaryOpSchema).default({}),
+      /** `"SUM" | "AVERAGE" | "NONE" | { op: "RATIO", ... }` — validated by `parseSummaryOp`. */
+      ops: z.record(z.string(), z.unknown()).default({}),
     })
     .optional(),
   lockedByHuman: z.boolean().optional(),
 });
 export type TableBlock = z.infer<typeof TableBlockSchema>;
 
-export const ChartBlockSchema = z.object({
+export const ChartAnchorSchema = z.object({
+  /** Column letter (`"G"`) or 0-based column index. */
+  col: z.union([z.string().min(1), z.number().int().min(0)]),
+  row: z.number().int().min(1),
+  widthCols: z.number().int().positive().optional(),
+  heightRows: z.number().int().positive().optional(),
+});
+export type ChartAnchor = z.infer<typeof ChartAnchorSchema>;
+
+export const SheetChartSchema = z.object({
   kind: z.literal("chart"),
   type: ChartTypeSchema.default("column"),
   title: z.string().optional(),
   /** Binds to a table block by name; categories/series are derived from it. */
   table: z.string().min(1).optional(),
+  /** Semantic source (table id or `@...` ref) — the v0.3.1 spelling of `table`. */
+  source: z.string().min(1).optional(),
   categories: z.array(z.string().min(1)).min(2).optional(),
   series: z
     .array(z.object({ name: z.string().min(1), values: z.array(z.number()) }))
     .min(1)
     .max(4)
     .optional(),
-  anchor: z.string().optional(),
+  /** Live category range (A1 or `@...` semantic ref). */
+  categoriesRef: z.string().min(1).optional(),
+  /** Live series ranges (A1 or `@...` semantic refs), one per series. */
+  seriesRefs: z.array(z.string().min(1)).min(1).max(4).optional(),
+  anchor: z.union([z.string().min(1), ChartAnchorSchema]).optional(),
 });
-export type ChartBlock = z.infer<typeof ChartBlockSchema>;
+export type ChartBlock = z.infer<typeof SheetChartSchema>;
+/** @deprecated v0.3 name for `SheetChartSchema`; kept for import compatibility. */
+export const ChartBlockSchema = SheetChartSchema;
 
 export const ConditionalRuleSchema = z.object({
   type: z.enum(["variance-rag", "threshold", "data-bars", "top-n"]),
@@ -135,7 +209,7 @@ export const BlockSchema = z.discriminatedUnion("kind", [
   KpiBannerBlockSchema,
   AssumptionsBlockSchema,
   TableBlockSchema,
-  ChartBlockSchema,
+  SheetChartSchema,
   ConditionalRulesBlockSchema,
 ]);
 export type Block = z.infer<typeof BlockSchema>;
@@ -151,7 +225,10 @@ export const NativeSheetSchema = z.object({
   blocks: z.array(BlockSchema).default([]),
   /** Hide gridlines on executive dashboards; model tabs keep them. */
   hideGridlines: z.boolean().optional(),
+  /** First cell of the scrollable pane, e.g. `B3`. */
   freeze: z.string().optional(),
+  /** Explicit print area; derived across all blocks + overrides when omitted. */
+  printArea: z.string().optional(),
   /** Host-managed A1 cell overrides from patchCells() for cells outside structured blocks. */
   cellOverrides: z.record(z.string(), CellValueSchema).optional(),
 });
@@ -217,12 +294,14 @@ export function validateWorkbookSpec(spec: WorkbookSpec): string[] {
     if (!isNativeSheet(sheet)) continue;
 
     const tableNames = new Set<string>();
+    const blockIds = new Set<string>();
     for (const block of sheet.blocks) {
       if (block.kind === "table") {
         if (tableNames.has(block.name)) {
           problems.push(`Sheet ${sheet.name}: duplicate table "${block.name}"`);
         }
         tableNames.add(block.name);
+        blockIds.add(block.name);
 
         const keys = new Set(block.columns.map((c) => c.key));
         for (const row of block.rows) {
@@ -232,18 +311,37 @@ export function validateWorkbookSpec(spec: WorkbookSpec): string[] {
             }
           }
         }
+
+        if (block.summaryRow) {
+          for (const [colKey, op] of Object.entries(block.summaryRow.ops)) {
+            try {
+              parseSummaryOp(op, colKey);
+            } catch (err) {
+              problems.push(
+                `Sheet ${sheet.name}: table "${block.name}" — ${err instanceof Error ? err.message : String(err)}`,
+              );
+            }
+          }
+        }
+      } else if (block.kind === "assumptions") {
+        if (blockIds.has(block.id)) {
+          problems.push(`Sheet ${sheet.name}: duplicate assumptions block id "${block.id}"`);
+        }
+        blockIds.add(block.id);
       }
     }
 
     for (const block of sheet.blocks) {
-      if (block.kind === "chart" && block.table && !tableNames.has(block.table)) {
-        problems.push(
-          `Sheet ${sheet.name}: chart binds unknown table "${block.table}"`,
-        );
+      if (block.kind !== "chart") continue;
+      const boundTable = block.table ?? block.source;
+      if (boundTable && !tableNames.has(boundTable) && !boundTable.startsWith("@")) {
+        problems.push(`Sheet ${sheet.name}: chart binds unknown table "${boundTable}"`);
       }
-      if (block.kind === "chart" && !block.table && (!block.categories || !block.series)) {
+      const hasExplicitData =
+        (block.categories && block.series) || (block.categoriesRef && block.seriesRefs);
+      if (!boundTable && !hasExplicitData) {
         problems.push(
-          `Sheet ${sheet.name}: chart needs either "table" or explicit "categories" + "series"`,
+          `Sheet ${sheet.name}: chart needs either "table"/"source", "categories" + "series", or "categoriesRef" + "seriesRefs"`,
         );
       }
     }

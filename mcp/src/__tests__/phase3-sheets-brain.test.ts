@@ -298,6 +298,8 @@ describe("Phase 3: Forma Sheets Brain, Linter, Combos & Host Locks", () => {
           blocks: [
             {
               kind: "assumptions",
+              id: "Assumptions",
+              extraColumns: [],
               rows: [
                 { key: "BaseARR", label: "Base ARR", value: 4.2, format: "currency_m", lockedByHuman: true },
                 { key: "NrrFloor", label: "NRR Floor", value: 1.15, format: "percent" },

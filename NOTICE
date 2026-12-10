@@ -37,9 +37,16 @@ binaries and the patch.
 ================================================================================
 3. Bundled Fonts & Typography Metrics (`assets/fonts/`, `engine/slides-src/OFL-*.txt`)
 ================================================================================
-- Inter (`engine/slides-src/OFL-inter.txt`)
+- Inter (`assets/fonts/Inter-{Regular,Medium,SemiBold,Bold}.ttf`, `engine/slides-src/OFL-inter.txt`)
   Copyright (c) 2016 The Inter Project Authors (https://github.com/rsms/inter)
   License: SIL Open Font License, Version 1.1
+  Bundled from the upstream `Inter-4.1` release (`extras/ttf/`).
+
+  `assets/fonts/Inter-*.ttf` is opt-in: `core/shared/fonts.ts` defaults to
+  `fontFallbackMode: "legacy-arimo"` so the frozen v0.2 regression artifacts keep
+  measuring with Arimo. Set `FORMA_FONT_MODE=bundled-inter` to measure with the
+  bundled Inter faces. Every substitution is reported in
+  `audit.slides.fontSubstitutions[]`.
 
 - Carlito (`assets/fonts/Carlito-*.ttf`, `engine/slides-src/OFL-carlito.txt`)
   Copyright 2013 The Carlito Project Authors (https://github.com/googlefonts/carlito)

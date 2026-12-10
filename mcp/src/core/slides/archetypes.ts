@@ -1,4 +1,5 @@
 import { getComboPreset, getSlideThemeForCombo, type ComboShapeLanguage } from "./combos/index.js";
+import { resolveAccessibleTextColor, type ContrastAdjustment } from "./contrast.js";
 import { compileBentoBlocks } from "./shapes/bento.js";
 import { compileDiagramElements, type DiagramEdgeInput, type DiagramNodeInput } from "./shapes/diagrams.js";
 import type {
@@ -134,6 +135,9 @@ export interface CompiledChartElement {
   colors: string[];
   textColor: string;
   bgColor: string;
+  dataLink?: string;
+  sourceSheet?: string;
+  sourceRange?: string;
 }
 
 export type CompiledElement =
@@ -799,6 +803,9 @@ function compileChartTakeawaySlide(slide: NativeSlide, theme: ThemeTokens): Comp
       title?: string;
       labels: string[];
       series: Array<{ name: string; values: number[] }>;
+      dataLink?: string;
+      sourceSheet?: string;
+      sourceRange?: string;
     };
     takeaways: string[];
   };
@@ -842,6 +849,9 @@ function compileChartTakeawaySlide(slide: NativeSlide, theme: ThemeTokens): Comp
     colors: [theme.colors.primary, theme.colors.accent, theme.colors.textPrimary, theme.colors.textMuted],
     textColor: theme.colors.textPrimary,
     bgColor: theme.colors.surface,
+    ...(s.chart.dataLink ? { dataLink: s.chart.dataLink } : {}),
+    ...(s.chart.sourceSheet ? { sourceSheet: s.chart.sourceSheet } : {}),
+    ...(s.chart.sourceRange ? { sourceRange: s.chart.sourceRange } : {}),
   });
 
   elements.push({
@@ -1009,23 +1019,78 @@ const ARCHETYPE_COMPILERS: Record<
 export function compileNativeSlide(
   slide: NativeSlide,
   theme: ThemeTokens,
-  options?: { comboId?: string; slideIndex?: number },
+  options?: {
+    comboId?: string;
+    slideIndex?: number;
+    contrastLog?: ContrastAdjustment[];
+    /** Step below-threshold text colours instead of letting the linter fail. */
+    autoHealContrast?: boolean;
+  },
 ): CompiledSlide {
   const effectiveComboId = slide.combo ?? options?.comboId;
   const combo = effectiveComboId ? getComboPreset(effectiveComboId) : undefined;
-  const effectiveTheme = combo
+  // `deck.theme` is the single source of truth. The combo theme is only
+  // substituted while the deck theme is still the untouched combo theme; a deck
+  // that merged `themeOverrides` (`source: "combo:<id>+custom"`) keeps its own
+  // palette instead of being silently overwritten.
+  const lockedComboPreserved = Boolean(
+    slide.lockedByHuman && slide.combo && !theme.source.endsWith("+custom"),
+  );
+  const isComboOwnedTheme =
+    combo !== undefined &&
+    (lockedComboPreserved ||
+      theme.source === combo.theme.source ||
+      theme.source === combo.altDarkTheme?.source);
+  const resolvedTheme = isComboOwnedTheme
     ? getSlideThemeForCombo(combo, options?.slideIndex ?? 0, slide.archetype === "title")
     : theme;
-  const resolvedTheme =
-    combo && (theme.source === combo.theme.source || theme.source.startsWith("combo:"))
-      ? effectiveTheme
-      : theme;
 
   const compiler = ARCHETYPE_COMPILERS[slide.archetype];
+  const elements = compiler(slide, resolvedTheme, combo?.shapeLanguage);
+
+  // Unified contrast policy: every text element (including `metric-cards`
+  // deltas and `timeline` badges) goes through the same WCAG guard. Auto-heal
+  // is opt-in so `forma lint` still reports genuine violations.
+  const contrastLog = options?.contrastLog;
+  const healContrast = options?.autoHealContrast === true;
+  for (const el of elements) {
+    if (el.kind !== "text" || !healContrast) continue;
+    const required = el.fontSizePt >= 24 ? 3.0 : 4.5;
+
+    const base = resolveAccessibleTextColor(el.color, el.bgColor, { minRatio: required });
+    if (base.adjusted) {
+      contrastLog?.push({
+        slideId: slide.id,
+        slotPath: el.slotPath,
+        from: el.color,
+        to: base.color,
+        ratio: Math.round(base.ratio * 100) / 100,
+        required,
+      });
+      el.color = base.color;
+    }
+
+    for (const run of el.runs) {
+      if (!run.color) continue;
+      const res = resolveAccessibleTextColor(run.color, el.bgColor, { minRatio: required });
+      if (res.adjusted) {
+        contrastLog?.push({
+          slideId: slide.id,
+          slotPath: el.slotPath,
+          from: run.color,
+          to: res.color,
+          ratio: Math.round(res.ratio * 100) / 100,
+          required,
+        });
+        run.color = res.color;
+      }
+    }
+  }
+
   return {
     slideId: slide.id,
     archetype: slide.archetype,
     background: resolvedTheme.colors.background,
-    elements: compiler(slide, resolvedTheme, combo?.shapeLanguage),
+    elements,
   };
 }

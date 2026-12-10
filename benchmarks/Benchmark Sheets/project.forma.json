@@ -1,0 +1,254 @@
+{
+  "version": "1.0",
+  "meta": {
+    "name": "Acme Cloud Series B Suite",
+    "activeComboFamily": "swiss"
+  },
+  "artifacts": {
+    "sheets": [
+      {
+        "id": "model",
+        "path": "book.forma.json",
+        "exportPath": "v1.xlsx"
+      }
+    ],
+    "slides": [
+      {
+        "id": "deck",
+        "path": "deck.forma.json",
+        "exportPath": "v1.pptx"
+      }
+    ]
+  },
+  "links": {
+    "q4_arr": {
+      "kind": "scalar",
+      "source": {
+        "artifactId": "model",
+        "sheet": "ARR_Model",
+        "ref": "D5"
+      },
+      "formula": "=ROUND(B5+C5,2)",
+      "raw": 11.73,
+      "formatted": "$11.7M",
+      "formatType": "currency_m",
+      "hash": "sha256:e1aec8e4a3275135bcb2183c1d823c4ea2b35d26e85f013dd8fc30d0a67cc460",
+      "verifiedBy": "static-fallback",
+      "consumers": [
+        {
+          "artifactId": "deck",
+          "slideId": "s01",
+          "slot": "subtitle"
+        },
+        {
+          "artifactId": "deck",
+          "slideId": "s02",
+          "slot": "blocks[0].value"
+        },
+        {
+          "artifactId": "deck",
+          "slideId": "s03",
+          "slot": "cards[0].value"
+        },
+        {
+          "artifactId": "deck",
+          "slideId": "s05",
+          "slot": "blocks[0].items[0]"
+        },
+        {
+          "artifactId": "deck",
+          "slideId": "s06",
+          "slot": "rows[0].values[0]"
+        }
+      ]
+    },
+    "q4_opinc": {
+      "kind": "scalar",
+      "source": {
+        "artifactId": "model",
+        "sheet": "ARR_Model",
+        "ref": "G5"
+      },
+      "formula": "=ROUND(E5-F5,2)",
+      "raw": 4.34,
+      "formatted": "$4.3M",
+      "formatType": "currency_m",
+      "hash": "sha256:7f520af371df9d46cd3d917198efc19a717d5bf80962a62cac6e6205e3283452",
+      "verifiedBy": "static-fallback",
+      "consumers": [
+        {
+          "artifactId": "deck",
+          "slideId": "s02",
+          "slot": "blocks[1].value"
+        },
+        {
+          "artifactId": "deck",
+          "slideId": "s05",
+          "slot": "blocks[0].items[1]"
+        }
+      ]
+    },
+    "target_arr_2027": {
+      "kind": "scalar",
+      "source": {
+        "artifactId": "model",
+        "sheet": "ARR_Model",
+        "ref": "D7"
+      },
+      "formula": "=ROUND(B7+C7,2)",
+      "raw": 18.33,
+      "formatted": "$18.3M",
+      "formatType": "currency_m",
+      "hash": "sha256:6776837c45815c755712685835fd89aeea0b8531592201b86d83f47c54864bc5",
+      "verifiedBy": "static-fallback",
+      "consumers": [
+        {
+          "artifactId": "deck",
+          "slideId": "s03",
+          "slot": "cards[2].value"
+        },
+        {
+          "artifactId": "deck",
+          "slideId": "s05",
+          "slot": "blocks[0].items[2]"
+        },
+        {
+          "artifactId": "deck",
+          "slideId": "s06",
+          "slot": "heading"
+        },
+        {
+          "artifactId": "deck",
+          "slideId": "s06",
+          "slot": "rows[0].values[1]"
+        }
+      ]
+    },
+    "gross_margin": {
+      "kind": "scalar",
+      "source": {
+        "artifactId": "model",
+        "sheet": "Assumptions",
+        "ref": "B3"
+      },
+      "raw": 0.82,
+      "formatted": "82.0%",
+      "formatType": "percent",
+      "hash": "sha256:772233b05d61ca84141f21b2b1adc800d23fea5428d987a8b95d97e736ec6449",
+      "verifiedBy": "static-fallback",
+      "consumers": [
+        {
+          "artifactId": "deck",
+          "slideId": "s02",
+          "slot": "blocks[1].delta"
+        },
+        {
+          "artifactId": "deck",
+          "slideId": "s03",
+          "slot": "cards[1].value"
+        },
+        {
+          "artifactId": "deck",
+          "slideId": "s05",
+          "slot": "blocks[0].items[0]"
+        },
+        {
+          "artifactId": "deck",
+          "slideId": "s06",
+          "slot": "rows[1].values[0]"
+        },
+        {
+          "artifactId": "deck",
+          "slideId": "s06",
+          "slot": "rows[1].values[1]"
+        }
+      ]
+    },
+    "nrr": {
+      "kind": "scalar",
+      "source": {
+        "artifactId": "model",
+        "sheet": "Assumptions",
+        "ref": "B4"
+      },
+      "raw": 1.24,
+      "formatted": "124.0%",
+      "formatType": "percent",
+      "hash": "sha256:20fb65183b00e2ef3f2a93dd1d8003452b73294455d55de6c713ddaa67503f2c",
+      "verifiedBy": "static-fallback",
+      "consumers": [
+        {
+          "artifactId": "deck",
+          "slideId": "s01",
+          "slot": "subtitle"
+        },
+        {
+          "artifactId": "deck",
+          "slideId": "s02",
+          "slot": "blocks[0].delta"
+        }
+      ]
+    },
+    "arr_by_quarter": {
+      "kind": "series",
+      "source": {
+        "artifactId": "model",
+        "sheet": "ARR_Model",
+        "range": "A1:D7"
+      },
+      "categories": [
+        "2026 Q1",
+        "2026 Q2",
+        "2026 Q3",
+        "2026 Q4",
+        "2027 Q1",
+        "2027 Q2"
+      ],
+      "series": [
+        {
+          "name": "Begin ARR",
+          "values": [
+            4.8,
+            6,
+            7.5,
+            9.38,
+            11.73,
+            14.66
+          ]
+        },
+        {
+          "name": "Net New ARR",
+          "values": [
+            1.2,
+            1.5,
+            1.88,
+            2.35,
+            2.93,
+            3.67
+          ]
+        },
+        {
+          "name": "Ending ARR",
+          "values": [
+            6,
+            7.5,
+            9.38,
+            11.73,
+            14.66,
+            18.33
+          ]
+        }
+      ],
+      "numberFormat": "$#,##0.0\"M\"",
+      "hash": "sha256:c9608e0db6b0869e53178389c408229dc9557c0270c01999262152c268af869b",
+      "verifiedBy": "static-fallback",
+      "consumers": [
+        {
+          "artifactId": "deck",
+          "slideId": "s02",
+          "slot": "blocks[3].chart"
+        }
+      ]
+    }
+  }
+}

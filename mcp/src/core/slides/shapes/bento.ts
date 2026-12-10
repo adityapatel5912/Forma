@@ -41,6 +41,9 @@ export interface BentoBlockInput {
     title?: string;
     labels: string[];
     series: Array<{ name: string; values: number[] }>;
+    dataLink?: string;
+    sourceSheet?: string;
+    sourceRange?: string;
   };
 }
 
@@ -357,6 +360,9 @@ export function compileBentoBlocks(
         colors: [theme.colors.primary, theme.colors.accent, theme.colors.textPrimary, theme.colors.textMuted],
         textColor: theme.colors.textPrimary,
         bgColor: theme.colors.surface,
+        ...(blk.chart.dataLink ? { dataLink: blk.chart.dataLink } : {}),
+        ...(blk.chart.sourceSheet ? { sourceSheet: blk.chart.sourceSheet } : {}),
+        ...(blk.chart.sourceRange ? { sourceRange: blk.chart.sourceRange } : {}),
       });
       return;
     }

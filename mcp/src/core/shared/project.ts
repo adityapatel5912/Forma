@@ -105,6 +105,8 @@ export const ProjectManifestSchema = z.object({
     slides: z.array(ArtifactRefSchema).default([]),
   }),
   links: z.record(z.string(), LinkEntrySchema).default({}),
+  /** Persisted resolved A1 layout map from the latest execution/sync (templates stay semantic). */
+  lastLayoutMap: z.record(z.string(), z.unknown()).optional(),
 });
 export type ProjectManifest = z.infer<typeof ProjectManifestSchema>;
 

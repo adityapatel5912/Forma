@@ -6,7 +6,10 @@ import {
   type CompiledSlide,
   type CompiledTextElement,
 } from "./archetypes.js";
+import { contrastRatio, type ContrastAdjustment } from "./contrast.js";
 import { ARCHETYPE_DESCRIPTIONS, type DeckDocument, type NativeSlide } from "./schema.js";
+
+export { contrastRatio, type ContrastAdjustment };
 
 export interface LintError {
   slideId: string;
@@ -32,6 +35,8 @@ export interface LintResult {
   errors: LintError[];
   warnings: LintWarning[];
   compiledSlides: Map<string, CompiledSlide>;
+  /** Accent colours the unified WCAG guard stepped, per slide/slot. */
+  contrastAdjustments: ContrastAdjustment[];
 }
 
 const PT_TO_IN = 1 / 72;
@@ -60,30 +65,6 @@ export function preloadLinterFonts(fontsDir?: string): string[] {
     }
   }
   return loaded;
-}
-
-function hexToRgb(hex: string): [number, number, number] {
-  const clean = hex.replace("#", "");
-  const r = Number.parseInt(clean.slice(0, 2), 16);
-  const g = Number.parseInt(clean.slice(2, 4), 16);
-  const b = Number.parseInt(clean.slice(4, 6), 16);
-  return [r, g, b];
-}
-
-function relativeLuminance(hex: string): number {
-  const [r, g, b] = hexToRgb(hex).map((v) => {
-    const s = v / 255;
-    return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
-  });
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-}
-
-export function contrastRatio(fgHex: string, bgHex: string): number {
-  const l1 = relativeLuminance(fgHex);
-  const l2 = relativeLuminance(bgHex);
-  const lighter = Math.max(l1, l2);
-  const darker = Math.min(l1, l2);
-  return (lighter + 0.05) / (darker + 0.05);
 }
 
 interface TextMeasurement {
@@ -195,15 +176,26 @@ function countMatchingElements(compiled: CompiledSlide, target: string): number 
 export function lintSlide(
   slide: NativeSlide,
   deck: DeckDocument,
-  options?: { fontsDir?: string; slideIndex?: number },
+  options?: {
+    fontsDir?: string;
+    slideIndex?: number;
+    /** Skip text-fit measurement on unresolved `{{links.*}}` placeholders. */
+    suppressLinkPlaceholders?: boolean;
+    /** Step below-threshold text colours and report them instead of failing. */
+    autoHealContrast?: boolean;
+  },
 ): {
   errors: LintError[];
   warnings: LintWarning[];
   compiled: CompiledSlide;
+  contrastAdjustments: ContrastAdjustment[];
 } {
+  const contrastAdjustments: ContrastAdjustment[] = [];
   const compiled = compileNativeSlide(slide, deck.theme, {
     comboId: slide.combo ?? deck.combo,
     slideIndex: options?.slideIndex,
+    contrastLog: contrastAdjustments,
+    autoHealContrast: options?.autoHealContrast === true,
   });
   const errors: LintError[] = [];
   const warnings: LintWarning[] = [];
@@ -223,6 +215,16 @@ export function lintSlide(
     }
 
     // 2. 3-tier text fit measurement
+    // An unresolved `{{links.*}}` placeholder is not the text that ships: the
+    // authoritative lint runs once, on the link-resolved deck. Measuring it here
+    // only produced a false-positive warning stream.
+    if (
+      options?.suppressLinkPlaceholders &&
+      el.runs.some((run) => run.text.includes("{{links."))
+    ) {
+      continue;
+    }
+
     const padV = slide.layoutHints?.padTight ? 0.06 : CELL_PAD_V_IN;
     const availH = Math.max(0.25, el.h - padV);
     const baseSpacing = slide.layoutHints?.lineSpacing ?? el.lineSpacingMultiple ?? 1.18;
@@ -306,15 +308,16 @@ export function lintSlide(
     }
   }
 
-  return { errors, warnings, compiled };
+  return { errors, warnings, compiled, contrastAdjustments };
 }
 
 export function lintDeck(
   deck: DeckDocument,
-  options?: { fontsDir?: string },
+  options?: { fontsDir?: string; suppressLinkPlaceholders?: boolean; autoHealContrast?: boolean },
 ): LintResult {
   const errors: LintError[] = [];
   const warnings: LintWarning[] = [];
+  const contrastAdjustments: ContrastAdjustment[] = [];
   const compiledSlides = new Map<string, CompiledSlide>();
 
   for (let i = 0; i < deck.slides.length; i++) {
@@ -323,6 +326,7 @@ export function lintDeck(
     const res = lintSlide(slide, deck, { ...options, slideIndex: i });
     errors.push(...res.errors);
     warnings.push(...res.warnings);
+    contrastAdjustments.push(...res.contrastAdjustments);
     compiledSlides.set(slide.id, res.compiled);
   }
 
@@ -331,5 +335,6 @@ export function lintDeck(
     errors,
     warnings,
     compiledSlides,
+    contrastAdjustments,
   };
 }

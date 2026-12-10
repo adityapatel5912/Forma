@@ -1,6 +1,6 @@
-import { colIndexToLetter, parseCellRef, rectsOverlap, type SheetRect } from "./a1.js";
+import { colIndexToLetter, letterToColIndex, parseCellRef, rectsOverlap, type SheetRect } from "./a1.js";
 import type { SheetComboPreset } from "./combos.js";
-import type { Block, NativeSheet } from "./schema.js";
+import type { Block, ChartAnchor, NativeSheet } from "./schema.js";
 
 /**
  * Occupied cell-grid bounding box solver for Forma Sheets.
@@ -12,6 +12,8 @@ import type { Block, NativeSheet } from "./schema.js";
  */
 
 export type CellBox = SheetRect;
+
+export const DEFAULT_ASSUMPTION_HEADERS = ["Assumption", "Value", "Unit"];
 
 export interface PlacedKpiBlock {
   kind: "kpi-banner";
@@ -27,7 +29,19 @@ export interface PlacedAssumptionsBlock {
   rect: SheetRect;
   box: SheetRect;
   headerRow: number;
-  rows: Array<{ key: string; row: number; labelCell: string; valueCell: string; unitCell: string }>;
+  /** Resolved header labels (defaults + `extraColumns`). */
+  headers: string[];
+  /** Column letters for every header cell, in order. */
+  colLetters: string[];
+  rows: Array<{
+    key: string;
+    row: number;
+    labelCell: string;
+    valueCell: string;
+    unitCell: string;
+    /** Cells for each `extraColumns` entry, aligned with `colLetters[3..]`. */
+    extraCells: string[];
+  }>;
 }
 
 export interface PlacedTableBlock {
@@ -84,6 +98,41 @@ export function boxesCollideWithGutter(a: SheetRect, b: SheetRect, gutter = 1): 
   return rectsOverlap(a, b, gutter);
 }
 
+/** Resolves a chart `anchor` (A1 string or `{ col, row, widthCols, heightRows }`). */
+export function resolveChartAnchor(
+  anchor: string | ChartAnchor | undefined,
+): { col: number; row: number; widthCols: number; heightRows: number; label: string } | undefined {
+  if (!anchor) return undefined;
+
+  if (typeof anchor === "string") {
+    const parsed = parseCellRef(anchor);
+    if (!parsed) return undefined;
+    return {
+      col: parsed.col,
+      row: parsed.row,
+      widthCols: CHART_WIDTH_COLS,
+      heightRows: CHART_HEIGHT_ROWS,
+      label: `${parsed.colStr}${parsed.row}`,
+    };
+  }
+
+  const col =
+    typeof anchor.col === "string"
+      ? /^[A-Za-z]+$/.test(anchor.col.trim())
+        ? letterToColIndex(anchor.col.trim())
+        : Number.parseInt(anchor.col, 10) + 1
+      : anchor.col + 1; // numeric anchors are 0-based column indices
+  if (!Number.isFinite(col) || col < 1) return undefined;
+
+  return {
+    col,
+    row: anchor.row,
+    widthCols: anchor.widthCols ?? CHART_WIDTH_COLS,
+    heightRows: anchor.heightRows ?? CHART_HEIGHT_ROWS,
+    label: `${colIndexToLetter(col)}${anchor.row}`,
+  };
+}
+
 export function resolveSheetLayout(
   sheet: NativeSheet,
   _combo?: SheetComboPreset,
@@ -129,15 +178,26 @@ export function resolveSheetLayout(
       cursorRow = r2 + 2; // 1-row visual gutter
     } else if (block.kind === "assumptions") {
       hasAssumptions = true;
+      const extraCols = block.extraColumns ?? [];
+      const colCount = 3 + extraCols.length;
       const r1 = cursorRow;
       const r2 = r1 + block.rows.length;
-      const rect: SheetRect = { r1, c1: 1, r2, c2: 3 };
+      const rect: SheetRect = { r1, c1: 1, r2, c2: colCount };
       occupied.push(rect);
-      maxContentCol = Math.max(maxContentCol, 3);
+      maxContentCol = Math.max(maxContentCol, colCount);
       if (firstTableHeaderRow === undefined) {
         firstTableHeaderRow = r1;
-        firstTableCols = 3;
+        firstTableCols = colCount;
       }
+
+      const colLetters = Array.from({ length: colCount }, (_, i) => colIndexToLetter(i + 1));
+      const headers = [
+        ...(block.headers && block.headers.length > 0
+          ? block.headers.slice(0, 3)
+          : DEFAULT_ASSUMPTION_HEADERS),
+      ];
+      while (headers.length < 3) headers.push(DEFAULT_ASSUMPTION_HEADERS[headers.length]);
+      headers.push(...extraCols.map((c) => c.header));
 
       placed.push({
         kind: "assumptions",
@@ -145,6 +205,8 @@ export function resolveSheetLayout(
         rect,
         box: rect,
         headerRow: r1,
+        headers,
+        colLetters,
         rows: block.rows.map((row, idx) => {
           const r = r1 + 1 + idx;
           return {
@@ -153,6 +215,7 @@ export function resolveSheetLayout(
             labelCell: `A${r}`,
             valueCell: `B${r}`,
             unitCell: `C${r}`,
+            extraCells: extraCols.map((_, ei) => `${colLetters[3 + ei]}${r}`),
           };
         }),
       });
@@ -204,26 +267,25 @@ export function resolveSheetLayout(
     let chosenBox: SheetRect | null = null;
     let movedFrom: string | undefined;
 
-    if (block.anchor) {
-      const parsed = parseCellRef(block.anchor);
-      if (parsed) {
-        const candidate: SheetRect = {
-          r1: parsed.row,
-          c1: parsed.col,
-          r2: parsed.row + CHART_HEIGHT_ROWS - 1,
-          c2: parsed.col + CHART_WIDTH_COLS - 1,
-        };
-        if (isBoxFree(candidate)) {
-          chosenBox = candidate;
-        } else {
-          movedFrom = block.anchor.toUpperCase();
-          chartsAdjusted += 1;
-        }
+    const explicit = resolveChartAnchor(block.anchor);
+    if (explicit) {
+      const candidate: SheetRect = {
+        r1: explicit.row,
+        c1: explicit.col,
+        r2: explicit.row + explicit.heightRows - 1,
+        c2: explicit.col + explicit.widthCols - 1,
+      };
+      if (isBoxFree(candidate)) {
+        chosenBox = candidate;
+      } else {
+        movedFrom = explicit.label;
+        chartsAdjusted += 1;
       }
     }
 
     if (!chosenBox) {
-      const targetTableBox = block.table ? tableBoxes.get(block.table) : undefined;
+      const boundTable = block.table ?? block.source;
+      const targetTableBox = boundTable ? tableBoxes.get(boundTable) : undefined;
       const rightStartCol = (targetTableBox ? targetTableBox.c2 : maxContentCol) + 2;
       const preferredStartRow = targetTableBox ? targetTableBox.r1 : 1;
 
@@ -266,13 +328,21 @@ export function resolveSheetLayout(
 
   placed.sort((a, b) => a.blockIndex - b.blockIndex);
 
+  // Host-managed cell overrides live outside structured blocks but must still be
+  // inside the print area and must never be clipped by a column-width pass.
+  for (const a1 of Object.keys(sheet.cellOverrides ?? {})) {
+    const parsed = parseCellRef(a1);
+    if (!parsed) continue;
+    occupied.push({ r1: parsed.row, c1: parsed.col, r2: parsed.row, c2: parsed.col });
+  }
+
   const maxRow = Math.max(1, occupied.reduce((m, b) => Math.max(m, b.r2), 1));
   const maxCol = Math.max(1, occupied.reduce((m, b) => Math.max(m, b.c2), 1));
 
   const freezeRow = (firstTableHeaderRow ?? 1) + 1;
   const freezeCol = firstTableCols >= 2 ? "B" : "A";
   const freezeCell = sheet.freeze ?? `${freezeCol}${freezeRow}`;
-  const printArea = `A1:${colIndexToLetter(maxCol)}${maxRow}`;
+  const printArea = sheet.printArea ?? `A1:${colIndexToLetter(maxCol)}${maxRow}`;
   const isDashboard = hasKpiOrChart && !hasAssumptions;
 
   return {

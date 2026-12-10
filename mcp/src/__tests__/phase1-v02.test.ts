@@ -156,7 +156,7 @@ describe("Phase 1: Warm Daemon, 8 Combos, Normalizer, Auto-Heal & Slim MCP/Skill
   });
 
   it("enforces slim MCP (<=800 tokens) and slim SKILL.md (<=350 tokens) budgets", () => {
-    const serverSrc = fs.readFileSync(path.resolve(process.cwd(), "src/mcp/server.ts"), "utf-8");
+    const serverSrc = fs.readFileSync(path.resolve(process.cwd(), "src/mcp/contracts.ts"), "utf-8");
     const match = /const FORMA_SDK_CONTRACT = `([\s\S]*?)`\.trim\(\);/.exec(serverSrc);
     expect(match).not.toBeNull();
     const contractText = match![1];

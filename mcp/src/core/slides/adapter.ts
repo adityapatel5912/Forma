@@ -198,6 +198,163 @@ function renderCompiledElement(
   }
 }
 
+interface ChartProvenanceEntry {
+  dataLink?: string;
+  sourceSheet?: string;
+  sourceRange?: string;
+}
+
+function sanitizeExcelSheetTabName(raw: string): string {
+  const cleaned = raw.replace(/[:\\/?*[\]]/g, "_").trim().slice(0, 31);
+  return cleaned.length > 0 ? cleaned : "Sheet1";
+}
+
+function formatExcelSheetFormulaPrefix(tabName: string): string {
+  return /^[A-Za-z0-9_]+$/.test(tabName) ? `${tabName}!` : `'${tabName.replaceAll("'", "''")}'!`;
+}
+
+function escapeXmlAttr(value: string): string {
+  return value
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&apos;");
+}
+
+async function applyLinkedChartProvenance(
+  files: Record<string, Uint8Array>,
+  entries: ChartProvenanceEntry[],
+): Promise<void> {
+  const linked = entries.filter((e) => e.dataLink || e.sourceSheet || e.sourceRange);
+  if (linked.length === 0) return;
+
+  const decoder = new TextDecoder("utf-8");
+  const encoder = new TextEncoder();
+
+  const chartKeys = Object.keys(files)
+    .filter((k) => /^ppt\/charts\/chart\d+\.xml$/.test(k))
+    .sort((a, b) => Number.parseInt(a.replace(/\D+/g, ""), 10) - Number.parseInt(b.replace(/\D+/g, ""), 10));
+
+  for (let i = 0; i < chartKeys.length && i < entries.length; i += 1) {
+    const meta = entries[i];
+    if (!meta || (!meta.sourceSheet && !meta.dataLink && !meta.sourceRange)) continue;
+
+    const chartKey = chartKeys[i];
+    if (meta.sourceSheet) {
+      const tabName = sanitizeExcelSheetTabName(meta.sourceSheet);
+      if (tabName !== "Sheet1") {
+        const prefix = formatExcelSheetFormulaPrefix(tabName);
+        const rawChartXml = decoder.decode(files[chartKey]);
+        const patchedChartXml = rawChartXml
+          .replace(/<c:f>'?Sheet1'?!/g, `<c:f>${escapeXmlAttr(prefix)}`)
+          .replace(/<c:f>Sheet1!/g, `<c:f>${escapeXmlAttr(prefix)}`);
+        files[chartKey] = encoder.encode(patchedChartXml);
+
+        const chartFile = chartKey.split("/").pop() as string;
+        const chartRelsKey = `ppt/charts/_rels/${chartFile}.rels`;
+        if (files[chartRelsKey]) {
+          const relsText = decoder.decode(files[chartRelsKey]);
+          const targetMatch = /Target="([^"]*embeddings\/[^"]+)"/.exec(relsText);
+          if (targetMatch?.[1]) {
+            const embedKey = targetMatch[1].startsWith("..")
+              ? `ppt/${targetMatch[1].replace(/^\.\.\//, "")}`
+              : targetMatch[1];
+            if (files[embedKey]) {
+              const { default: ExcelJS } = await import("exceljs");
+              const wb = new ExcelJS.Workbook();
+              await wb.xlsx.load(
+                Buffer.from(files[embedKey]) as unknown as Parameters<typeof wb.xlsx.load>[0],
+              );
+              const ws = wb.worksheets[0];
+              if (ws) {
+                ws.name = tabName;
+                const rewritten = await wb.xlsx.writeBuffer();
+                files[embedKey] =
+                  rewritten instanceof Uint8Array
+                    ? rewritten
+                    : Buffer.isBuffer(rewritten)
+                      ? new Uint8Array(rewritten)
+                      : new Uint8Array(rewritten as ArrayBuffer);
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  // Stamp custom properties recording forma:sourceLink & forma:sourceRef
+  const props: Array<{ name: string; value: string }> = [];
+  if (linked.length === 1) {
+    if (linked[0].dataLink) props.push({ name: "forma:sourceLink", value: linked[0].dataLink });
+    const fullRef =
+      linked[0].sourceSheet && linked[0].sourceRange
+        ? `${linked[0].sourceSheet}!${linked[0].sourceRange}`
+        : (linked[0].sourceSheet ?? linked[0].sourceRange ?? "");
+    if (fullRef) props.push({ name: "forma:sourceRef", value: fullRef });
+  } else {
+    props.push({
+      name: "forma:sourceLink",
+      value: linked.map((e) => e.dataLink ?? "").filter(Boolean).join(","),
+    });
+    props.push({
+      name: "forma:sourceRef",
+      value: linked
+        .map((e) => (e.sourceSheet && e.sourceRange ? `${e.sourceSheet}!${e.sourceRange}` : ""))
+        .filter(Boolean)
+        .join(","),
+    });
+    linked.forEach((e, idx) => {
+      if (e.dataLink) props.push({ name: `forma:chart${idx + 1}:sourceLink`, value: e.dataLink });
+      if (e.sourceSheet && e.sourceRange) {
+        props.push({ name: `forma:chart${idx + 1}:sourceRef`, value: `${e.sourceSheet}!${e.sourceRange}` });
+      }
+    });
+  }
+
+  if (props.length > 0) {
+    const propXml = props
+      .map(
+        (p, idx) =>
+          `<property fmtid="{D5CDD505-2E9C-101B-9397-08002B2CF9AE}" pid="${idx + 2}" name="${escapeXmlAttr(p.name)}"><vt:lpwstr>${escapeXmlAttr(p.value)}</vt:lpwstr></property>`,
+      )
+      .join("");
+    files["docProps/custom.xml"] = encoder.encode(
+      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/custom-properties" xmlns:vt="http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes">${propXml}</Properties>`,
+    );
+
+    if (files["[Content_Types].xml"]) {
+      const ct = decoder.decode(files["[Content_Types].xml"]);
+      if (!ct.includes('PartName="/docProps/custom.xml"')) {
+        files["[Content_Types].xml"] = encoder.encode(
+          ct.replace(
+            "</Types>",
+            '<Override PartName="/docProps/custom.xml" ContentType="application/vnd.openxmlformats-officedocument.custom-properties+xml"/></Types>',
+          ),
+        );
+      }
+    }
+
+    if (files["_rels/.rels"]) {
+      const topRels = decoder.decode(files["_rels/.rels"]);
+      if (!topRels.includes("docProps/custom.xml")) {
+        let maxId = 0;
+        for (const m of topRels.matchAll(/Id="rId(\d+)"/g)) {
+          const n = Number.parseInt(m[1], 10);
+          if (Number.isFinite(n) && n > maxId) maxId = n;
+        }
+        files["_rels/.rels"] = encoder.encode(
+          topRels.replace(
+            "</Relationships>",
+            `<Relationship Id="rId${maxId + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/custom-properties" Target="docProps/custom.xml"/></Relationships>`,
+          ),
+        );
+      }
+    }
+  }
+}
+
 function createPptxInstance(title: string): PptxInstance {
   const pptx = new PptxGenJS();
   pptx.defineLayout({ name: "FORMA_16_9", width: SLIDE_WIDTH_IN, height: SLIDE_HEIGHT_IN });
@@ -233,7 +390,9 @@ export class PureTsPptxAdapter implements DeckEngineAdapter {
   readonly name = "pure-ts-pptx";
 
   async exportPptx(deck: DeckDocument, options?: ExportOptions): Promise<ExportResult> {
-    const lint = lintDeck(deck, { fontsDir: options?.fontsDir });
+    // Export must never roll back on a brand accent that is merely too light:
+    // the unified WCAG guard steps it and reports the adjustment.
+    const lint = lintDeck(deck, { fontsDir: options?.fontsDir, autoHealContrast: true });
     if (!lint.ok) {
       const summary = lint.errors.map((e) => `${e.slideId}.${e.slot}: ${e.reason}`).join(" | ");
       throw new Error(`Deck failed linter checks: ${summary}`);
@@ -274,6 +433,14 @@ export class PureTsPptxAdapter implements DeckEngineAdapter {
             files[k] = new TextEncoder().encode(encodeNonAsciiXml(cXml));
           }
         }
+        const slideCharts = compiled.elements
+          .filter((el): el is Extract<CompiledElement, { kind: "chart" }> => el.kind === "chart")
+          .map((el) => ({
+            dataLink: el.dataLink,
+            sourceSheet: el.sourceSheet,
+            sourceRange: el.sourceRange,
+          }));
+        await applyLinkedChartProvenance(files, slideCharts);
         nativeSlidePptxMap.set(slide.id, zipSync(files, { level: 6 }));
         validatedSlides++;
       }
@@ -320,6 +487,18 @@ export class PureTsPptxAdapter implements DeckEngineAdapter {
         files[k] = new TextEncoder().encode(encodeNonAsciiXml(cXml));
       }
     }
+
+    const nativeChartEntries: ChartProvenanceEntry[] = nativeSlides.flatMap((slide) => {
+      const compiled = lint.compiledSlides.get(slide.id) as CompiledSlide;
+      return compiled.elements
+        .filter((el): el is Extract<CompiledElement, { kind: "chart" }> => el.kind === "chart")
+        .map((el) => ({
+          dataLink: el.dataLink,
+          sourceSheet: el.sourceSheet,
+          sourceRange: el.sourceRange,
+        }));
+    });
+    await applyLinkedChartProvenance(files, nativeChartEntries);
 
     const buffer = zipSync(files, { level: 6 });
     return { buffer, lint, validatedSlides, motionMatchedSteps, motionMatchedShapes };

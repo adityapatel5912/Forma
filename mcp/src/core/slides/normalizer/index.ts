@@ -1,5 +1,5 @@
 import { getComboPreset } from "../combos/index.js";
-import { lintSlide, type LintError, type LintResult, type LintWarning } from "../linter.js";
+import { lintSlide, type ContrastAdjustment, type LintError, type LintResult, type LintWarning } from "../linter.js";
 import { resolveLucideIcon } from "../shapes/lucide.js";
 import {
   ArchetypeSchema,
@@ -436,10 +436,16 @@ function splitSentences(text: string): string[] {
  */
 export function autoHealDeck(
   deck: DeckDocument,
-  options?: { fontsDir?: string },
+  options?: { fontsDir?: string; suppressLinkPlaceholders?: boolean; autoHealContrast?: boolean },
 ): { healCount: number; warnings: LintWarning[]; lint: LintResult } {
   const warnings: LintWarning[] = [];
   const finalErrors: LintError[] = [];
+  const contrastAdjustments: ContrastAdjustment[] = [];
+  const lintNow = (target: NativeSlide, slideIndex: number) => {
+    const res = lintSlide(target, deck, { ...options, slideIndex, autoHealContrast: options?.autoHealContrast ?? true });
+    contrastAdjustments.push(...res.contrastAdjustments);
+    return res;
+  };
   const compiledSlides = new Map<string, CompiledSlide>();
   let healCount = 0;
   const combo = getComboPreset(deck.combo);
@@ -452,14 +458,14 @@ export function autoHealDeck(
     idx++;
     if (slide.mode !== "native") continue;
     if (slide.lockedByHuman) {
-      const lockedRes = lintSlide(slide, deck, { ...options, slideIndex });
+      const lockedRes = lintNow(slide, slideIndex);
       finalErrors.push(...lockedRes.errors);
       warnings.push(...lockedRes.warnings);
       compiledSlides.set(slide.id, lockedRes.compiled);
       continue;
     }
 
-    let res = lintSlide(slide, deck, { ...options, slideIndex });
+    let res = lintNow(slide, slideIndex);
     const hasOverflow = () =>
       res.errors.some((e) => e.maxLines !== undefined || e.reason.includes("overflow"));
 
@@ -476,7 +482,7 @@ export function autoHealDeck(
       fontPt: Math.min(bodyMin, Math.max(12, deck.theme.typeScalePt.bodyMin - 2)),
       lineSpacing: 1.06,
     };
-    res = lintSlide(slide, deck, { ...options, slideIndex });
+    res = lintNow(slide, slideIndex);
     if (!hasOverflow()) {
       healCount++;
       warnings.push({
@@ -497,7 +503,7 @@ export function autoHealDeck(
       fontPt: Math.max(11, (slide.layoutHints.fontPt ?? bodyMin) - 1),
       lineSpacing: 1.02,
     };
-    res = lintSlide(slide, deck, { ...options, slideIndex });
+    res = lintNow(slide, slideIndex);
     if (!hasOverflow()) {
       healCount++;
       warnings.push({
@@ -520,7 +526,7 @@ export function autoHealDeck(
       } else if (rightErr && !leftErr) {
         slide.layoutHints.leftWidthRatio = 0.35;
       }
-      res = lintSlide(slide, deck, { ...options, slideIndex });
+      res = lintNow(slide, slideIndex);
       if (!hasOverflow()) {
         healCount++;
         warnings.push({
@@ -545,7 +551,7 @@ export function autoHealDeck(
         }
       }
       if (expanded) {
-        res = lintSlide(slide, deck, { ...options, slideIndex });
+        res = lintNow(slide, slideIndex);
         if (!hasOverflow()) {
           healCount++;
           warnings.push({
@@ -571,7 +577,7 @@ export function autoHealDeck(
         slot: "auto-heal",
         message: split.reason ?? `Stage 4 Auto-Heal: split overflow onto ${split.continuation.id}`,
       });
-      res = lintSlide(slide, deck, { ...options, slideIndex });
+      res = lintNow(slide, slideIndex);
     }
     finalErrors.push(...res.errors);
     warnings.push(...res.warnings);
@@ -583,6 +589,7 @@ export function autoHealDeck(
     errors: finalErrors,
     warnings,
     compiledSlides,
+    contrastAdjustments,
   };
 
   return { healCount, warnings, lint };

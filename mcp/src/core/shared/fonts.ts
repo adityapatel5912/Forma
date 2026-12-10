@@ -10,10 +10,47 @@ import opentype, { type Font as OpentypeFont } from "opentype.js";
  * Sheets (zero-`###` column auto-width), so both apps measure glyphs against
  * exactly the same metrics from a single warm cache.
  *
+ * v0.3.1 adds two things:
+ *   - **Font substitution telemetry.** A deck that asks for `Inter` while the
+ *     bundle only has `Arimo` used to substitute silently; the mismatch between
+ *     measured and rendered metrics is now reported in
+ *     `audit.slides.fontSubstitutions[]`.
+ *   - **`fontFallbackMode`.** `"legacy-arimo"` (default) reproduces the exact
+ *     v0.2 measurement ladder so all 17/17 frozen regression hashes stay
+ *     identical; `"bundled-inter"` prefers the bundled SIL OFL `Inter` faces.
+ *     Set `FORMA_FONT_MODE=bundled-inter` to opt in.
+ *
  * Pure core: no React / Vite / DOM imports, erasable TypeScript only.
  */
 
 const fontCache = new Map<string, OpentypeFont>();
+
+export type FontFallbackMode = "legacy-arimo" | "bundled-inter";
+
+export interface FontSubstitution {
+  requested: string;
+  resolved: string;
+  bold: boolean;
+  reason: string;
+}
+
+const substitutionRegistry = new Map<string, FontSubstitution>();
+
+export function resolveFontFallbackMode(): FontFallbackMode {
+  const raw = (process.env.FORMA_FONT_MODE ?? "").trim().toLowerCase();
+  return raw === "bundled-inter" || raw === "inter" ? "bundled-inter" : "legacy-arimo";
+}
+
+/** Every substitution observed since the last `resetFontSubstitutions()`. */
+export function getFontSubstitutions(): FontSubstitution[] {
+  return [...substitutionRegistry.values()].sort((a, b) =>
+    `${a.requested}:${a.bold}`.localeCompare(`${b.requested}:${b.bold}`),
+  );
+}
+
+export function resetFontSubstitutions(): void {
+  substitutionRegistry.clear();
+}
 
 /**
  * Resolves the bundled `assets/fonts` directory.
@@ -67,8 +104,20 @@ export function loadFontFile(fileName: string, fontsDir?: string): OpentypeFont 
   return parseFontFile(fullPath);
 }
 
+function recordSubstitution(
+  requested: string,
+  resolved: string,
+  bold: boolean,
+  reason: string,
+): void {
+  if (requested === resolved) return;
+  const key = `${requested}:${bold ? "B" : "R"}`;
+  if (substitutionRegistry.has(key)) return;
+  substitutionRegistry.set(key, { requested, resolved, bold, reason });
+}
+
 /**
- * Resolves a logical font face (with the v0.2 substitution ladder) to a parsed font.
+ * Resolves a logical font face to a parsed font and reports every substitution.
  *
  * Throws when even the Carlito hard fallback is missing — identical to v0.2
  * behaviour, so a broken font bundle still fails loudly instead of silently
@@ -76,18 +125,36 @@ export function loadFontFile(fileName: string, fontsDir?: string): OpentypeFont 
  */
 export function getFontForFace(fontFace: string, bold: boolean, fontsDir?: string): OpentypeFont {
   const dir = fontsDir ?? resolveFontsDir();
+  const mode = resolveFontFallbackMode();
+
+  const interFirst = mode === "bundled-inter";
   const tryOrder =
     fontFace === "Inter"
-      ? ["Inter", "Arimo", "Carlito"]
+      ? interFirst
+        ? ["Inter", "Arimo", "Carlito"]
+        : ["Arimo", "Carlito"]
       : fontFace === "Arimo"
         ? ["Arimo", "Carlito"]
         : ["Carlito", "Arimo"];
 
   for (const face of tryOrder) {
     const font = loadFontFile(`${face}-${bold ? "Bold" : "Regular"}.ttf`, dir);
-    if (font) return font;
+    if (font) {
+      recordSubstitution(
+        fontFace,
+        face,
+        bold,
+        face === fontFace
+          ? ""
+          : fontFace === "Inter" && !interFirst
+            ? 'fontFallbackMode is "legacy-arimo" (set FORMA_FONT_MODE=bundled-inter to measure with the bundled Inter faces)'
+            : `${fontFace}-${bold ? "Bold" : "Regular"}.ttf is not bundled in assets/fonts`,
+      );
+      return font;
+    }
   }
 
+  recordSubstitution(fontFace, "Carlito", bold, "hard fallback: no bundled face matched");
   return parseFontFile(path.join(dir, `Carlito-${bold ? "Bold" : "Regular"}.ttf`));
 }
 

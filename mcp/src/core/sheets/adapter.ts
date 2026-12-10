@@ -5,6 +5,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import ExcelJS from "exceljs";
 import { resolveSheetsCliEngineBinary } from "../shared/engine.js";
+import { getSheetCombo } from "./combos.js";
 import {
   parseCheckJson,
   serializeBatch,
@@ -13,6 +14,7 @@ import {
   type EvaluatedCells,
   type SheetCommand,
 } from "./commands.js";
+import { injectNativeCharts, type NativeChartSpec } from "./ooxml-charts.js";
 
 /**
  * `SheetEngineAdapter` - the single entry point that turns a batch script into a
@@ -53,6 +55,12 @@ export interface RunBatchOptions {
   print?: string;
   /** Milliseconds before the batch call is abandoned. */
   timeoutMs?: number;
+  /** Active Sheet Combo id used to theme injected native charts. */
+  comboId?: string;
+  /** Explicit chart palette override (`#RRGGBB[]`). */
+  chartColors?: string[];
+  widthCols?: number;
+  heightRows?: number;
 }
 
 export interface CliRunnerResult {
@@ -209,7 +217,7 @@ export class ExcelJsSheetAdapter implements SheetEngineAdapter {
   async runBatch(
     commands: SheetCommand[],
     outPath?: string,
-    _options?: RunBatchOptions,
+    options?: RunBatchOptions,
   ): Promise<SheetEngineResult> {
     const start = performance.now();
     const errors: string[] = [];
@@ -223,7 +231,7 @@ export class ExcelJsSheetAdapter implements SheetEngineAdapter {
       return existing ?? workbook.addWorksheet(name);
     };
 
-    let chartCount = 0;
+    const pendingCharts: NativeChartSpec[] = [];
 
     for (const command of commands) {
       try {
@@ -326,15 +334,19 @@ export class ExcelJsSheetAdapter implements SheetEngineAdapter {
             break;
           }
           case "insert.chart": {
-            // exceljs cannot author native charts. The data range is written so
-            // the model is complete, and the limitation is reported loudly.
-            const sheet = sheetFor(command.sheet);
-            const { row, col } = parseA1(command.anchor);
-            sheet.getCell(row, col).value = `chart:${command.title ?? command.type}`;
-            chartCount += 1;
-            warnings.push(
-              `Native chart "${command.title ?? command.type}" requires forma-sheets-cli.exe; the fallback wrote its anchor only.`,
-            );
+            sheetFor(command.sheet);
+            pendingCharts.push({
+              sheet: command.sheet,
+              type: command.type,
+              title: command.title,
+              categories: command.categories,
+              series: command.series,
+              anchor: command.anchor,
+              numberFormat: command.numberFormat,
+              categoriesRef: command.categoriesRef,
+              seriesRefs: command.seriesRefs,
+              seriesNameRefs: command.seriesNameRefs,
+            });
             break;
           }
           case "view.freezePanes": {
@@ -439,9 +451,30 @@ export class ExcelJsSheetAdapter implements SheetEngineAdapter {
     }
 
     const arrayBuffer = await workbook.xlsx.writeBuffer();
-    const buffer = toUint8Array(arrayBuffer as ArrayBuffer);
+    let buffer = toUint8Array(arrayBuffer as ArrayBuffer);
+    let nativeCharts = 0;
 
-    if (outPath) {
+    if (pendingCharts.length > 0 && errors.length === 0) {
+      try {
+        const colors =
+          options?.chartColors ??
+          (options?.comboId ? getSheetCombo(options.comboId).charts : undefined);
+        const injected = injectNativeCharts(buffer, {
+          charts: pendingCharts,
+          colors,
+          widthCols: options?.widthCols,
+          heightRows: options?.heightRows,
+        });
+        buffer = injected.buffer;
+        nativeCharts = injected.chartCount;
+      } catch (err) {
+        errors.push(
+          `Native OOXML chart injection failed: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
+    }
+
+    if (outPath && errors.length === 0) {
       fs.mkdirSync(path.dirname(path.resolve(outPath)), { recursive: true });
       fs.writeFileSync(path.resolve(outPath), buffer);
     }
@@ -473,8 +506,7 @@ export class ExcelJsSheetAdapter implements SheetEngineAdapter {
       errors,
       warnings,
       durationMs: performance.now() - start,
-      nativeCharts: 0,
-      ...(chartCount > 0 ? {} : {}),
+      nativeCharts,
     };
   }
 

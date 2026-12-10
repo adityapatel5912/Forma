@@ -4,7 +4,7 @@ Rolling log of completed milestones and active blockers. Update this file at the
 
 ## Current phase
 
-**Forma v0.3 Suite — Phases 0–6 COMPLETE** (Forma Slides v0.2 + Forma Sheets v0.1 + `forma.links` reactive sync + Unified CLI v0.3 + Unified Browser Hub Studio + Benchmark 07 Suite Moat Proof + docs + GitHub GridCraft CI pipeline configured). All `12/12` Vitest files (`50/50` tests) pass sequentially and all `17/17` v0.2 regression hashes match with `0` regressions.
+**Forma v0.3.1 Suite — Phases 0–4 COMPLETE** (Zero-archaeology `describe("suite")` + `formaScript` pre-flight guard, `@` semantic reference engine + `RATIO` summary op + universal `cellOverrides` width solver, host-side ECMA-376 native OOXML Excel chart writer `ooxml-charts.ts` + unified `audit`, Slides `themeOverrides` / unified contrast auto-heal / opt-in `Inter` bundling / embedded chart provenance, and atomic Turn 2 `setOutputs` + `lastLayoutMap` + `forma diff --xlsx`). All `17/17` Vitest files (`62/62` tests) pass sequentially and all `17/17` v0.2 regression hashes match with `0` regressions.
 
 ## Completed
 
@@ -141,6 +141,24 @@ Rolling log of completed milestones and active blockers. Update this file at the
 | `node benchmarks/lock-slides-regression.mjs --verify` | ✅ `0` regressions (`50/50` tests, `17/17` artifact hashes identical) |
 | Cloud GridCraft CI readiness | ✅ `build-sheets-engine.yml` + `rebrand.ps1` validated against `storytold/gridcraft@v0.20.0` (`workflow_dispatch` awaits pushing local uncommitted branch to GitHub `main`) |
 
+### v0.3.1 Upgrade Phases 0–4 — Suite Zero-Archaeology, Native OOXML Excel Charts & Atomic Turn 2
+
+- [x] **Phase 0 (Zero-Archaeology Contracts & Guard):** `mcp/src/mcp/contracts.ts` (`SUITE_CONTRACT` `<= 1,100` tokens, untouched `FORMA_SDK_CONTRACT`), `mcp/src/mcp/preflight.ts` (rejects double-wrapped/missing scripts before QuickJS), `mcp/src/mcp/server.ts` (`describe("suite")`, advertised `formaScript` with `code` fallback, `outputs`, `strictCapabilities`, unified `audit` + `layoutMap` + `artifacts`), and `phase7-contract.test.ts` (`4` tests).
+- [x] **Phase 1 (Semantic Refs & Schema Completeness):** `mcp/src/core/sheets/semantic-refs.ts` (`@Assumptions.key`, `@this.col`, `@Table.col["row"]`, `[summary]`, `[*]`, `[header:*]`, `@Table.(c1,c2)[*|header:*]`, `@Block[all]`, loud unknown-key errors), `schema.ts` (`Assumptions.extraColumns`/`formulaName`, `TableColumn.isRowKey`/`width`, `{ op: "RATIO", numerator, denominator }` + `MARGIN_MIGRATION_ERROR`, `SheetChart` `source`/object `anchor`, `printArea`), `normalizer.ts`/`layout.ts`/`compiler.ts`/`linter.ts` (universal `computeSheetColumnWidths`, header-style inheritance for `cellOverrides`, `chart.source` column-offset fix & header expansion), `bench-suite.ts` migrated to `RATIO`, and `phase7-semantic-refs.test.ts` (`3` tests).
+- [x] **Phase 2 (Host-Side Native OOXML Excel Chart Writer & Audit):** Completed `ooxml-charts.ts` (`decodeXmlEntities` wired in `resolveWorksheetPaths`), integrated into `ExcelJsSheetAdapter.runBatch` (with combo-palette theming, `<c:f>` + `<c:strCache>`/`<c:numCache>`, strict `<worksheet>` child ordering before `tableParts`/`extLst`, loud failure instead of `"chart:..."` text cells), updated `phase2-sheets-engine.test.ts` fallback assertions cleanly in place (title preserved), and added `phase7-ooxml-charts.test.ts` (`2` tests).
+- [x] **Phase 3 (Slides Precedence, Contrast, Fonts & Chart Provenance):** `themeOverrides` preserved (`source: "combo:<id>+custom"`), locked slide combo preserved during unlocked `applyCombo`, unified WCAG `contrastRatio`/`resolveAccessibleTextColor` auto-heal across all archetypes (`contrastAdjustments[]`), pre-link placeholder suppression with single post-link lint, opt-in `FORMA_FONT_MODE=bundled-inter` + SIL OFL `Inter-4.1` TTFs in `assets/fonts/` + `fontSubstitutions[]`, embedded PPTX Excel sheet renamed from `Sheet1` to sanitized source sheet + `<c:f>` update + `docProps/custom.xml` `forma:sourceLink`/`forma:sourceRef`, lazy-loaded `exceljs` in `slides/adapter.ts` to preserve fast CLI startup, and added `phase7-slides-v031.test.ts` (`2` tests).
+- [x] **Phase 4 (Atomic Turn 2 & Declarative `v1`/`v2` Exports):** `forma.project.setOutputs()/getOutputs()` + `outputs` respected in `server.ts` & `cli/index.ts`, `lastLayoutMap` persisted in `project.forma.json` (templates kept semantic), `forma.lockSlide` freezing bindings before Turn 2 mutation/sync inside QuickJS, `forma diff --xlsx <old> <new> [--locked-ranges ...]` reusing `diffWorkbooks`/`extractRangeCellXml`, and added `phase7-turn2-sync.test.ts` (`1` test).
+
+**v0.3.1 Final Verification Gate — PASSED**
+
+| Check | Result |
+| :--- | :--- |
+| `.\mcp\node_modules\.bin\tsc -p apps\browser\tsconfig.json --noEmit` | ✅ Exit `0` |
+| `cd mcp && pnpm build` | ✅ Clean (`tsc` + Vite bundle, `36` modules, `293.41 kB`) |
+| `cd mcp && pnpm vitest run --no-file-parallelism` | ✅ `17/17` files, `62/62` tests green (`100.70s`) |
+| `node benchmarks/lock-slides-regression.mjs --verify` | ✅ `0` regressions (`62/62` tests, `17/17` v0.2 artifact hashes identical) |
+| `node mcp/dist/cli/index.js bench --suite benchmarks/bench-07-suite-model-sync --no-write --json` | ✅ `passed: true` (`802.99 ms` total, `68` formulas, `2` charts, `6` slides, `0` errors/hardcoded totals/`###`/mismatches, `0 B` locked diffs) |
+
 - [x] v0.2 Phase 0–5, visual polish, and Benchmark 06 (3-way Series Seed pitch) — see git history.
 - [x] OpenCode + Forma v0.2: `118.79 s` total vs Manus `823 s` (`6.9×`) and Gemini `1,563 s` (`13.2×`); `12/12` glued connectors, `22` vector icons, `10/10` animated slides, byte-identical locked slides.
 
@@ -150,6 +168,7 @@ Rolling log of completed milestones and active blockers. Update this file at the
 - [x] **Phase 4:** end-to-end `forma.links.sync()` + unified `forma` CLI v0.3.
 - [x] **Phase 5:** Unified Browser Studio (Hub + Sheets Studio + Links drawer).
 - [x] **Phase 6:** Benchmark 07 (suite moat proof) + docs + GridCraft cloud build check.
+- [x] **v0.3.1 Suite Architecture Upgrade (Phases 0–4):** `describe("suite")`, semantic `@` refs, native OOXML Excel charts, unified contrast & provenance, Turn 2 `setOutputs` + `lastLayoutMap` + `forma diff --xlsx`.
 - [ ] Commit/push uncommitted working tree to GitHub `main` and dispatch `build-sheets-engine.yml` (`gridcraft_ref=v0.20.0`) + `build-slides-engine.yml` to produce release `.exe` artifacts (`forma-sheets.exe`, `forma-sheets-cli.exe`, `forma-slides.exe`).
 - [ ] Smoke-test `forma-slides.exe` desktop window & PowerPoint playback locally before demo recording.
 - [ ] Record 60–90s Hackathon Demo Video & Short Reels.

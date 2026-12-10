@@ -1,0 +1,304 @@
+{
+  "title": "Acme Cloud SaaS Financial Model",
+  "combo": "swiss-clean",
+  "sheets": [
+    {
+      "name": "Assumptions",
+      "mode": "native",
+      "lockedRanges": [],
+      "blocks": [
+        {
+          "kind": "assumptions",
+          "rows": [
+            {
+              "key": "BaseARR",
+              "label": "Q1 Starting ARR",
+              "value": 4.8,
+              "unit": "$M",
+              "format": "decimal"
+            },
+            {
+              "key": "GrossMargin",
+              "label": "Gross Margin",
+              "value": 0.82,
+              "unit": "%",
+              "format": "percent"
+            },
+            {
+              "key": "NRR",
+              "label": "Net Dollar Retention",
+              "value": 1.24,
+              "unit": "%",
+              "format": "percent"
+            },
+            {
+              "key": "OpexRatio",
+              "label": "Opex % of Revenue",
+              "value": 0.45,
+              "unit": "%",
+              "format": "percent"
+            },
+            {
+              "key": "GrowthDriver",
+              "label": "Quarterly Growth Driver",
+              "value": 0.25,
+              "unit": "%",
+              "format": "percent"
+            }
+          ]
+        }
+      ],
+      "hideGridlines": true,
+      "cellOverrides": {
+        "D1": "Formula Name",
+        "D2": "Assump_BaseARR",
+        "D3": "Assump_GrossMargin",
+        "D4": "Assump_NRR",
+        "D5": "Assump_OpexRatio",
+        "D6": "Assump_GrowthDriver"
+      }
+    },
+    {
+      "name": "ARR_Model",
+      "mode": "native",
+      "lockedRanges": [],
+      "blocks": [
+        {
+          "kind": "table",
+          "name": "QuarterlyARR",
+          "columns": [
+            {
+              "key": "quarter",
+              "label": "Quarter",
+              "type": "text"
+            },
+            {
+              "key": "begin_arr",
+              "label": "Begin ARR",
+              "type": "currency_m"
+            },
+            {
+              "key": "net_new",
+              "label": "Net New ARR",
+              "type": "currency_m",
+              "formula": "=ROUND(B{row}*Assumptions!$B$6,2)"
+            },
+            {
+              "key": "ending_arr",
+              "label": "Ending ARR",
+              "type": "currency_m",
+              "formula": "=ROUND(B{row}+C{row},2)"
+            },
+            {
+              "key": "gross_profit",
+              "label": "Gross Profit",
+              "type": "currency_m",
+              "formula": "=ROUND(D{row}*Assumptions!$B$3,2)"
+            },
+            {
+              "key": "opex",
+              "label": "Opex",
+              "type": "currency_m",
+              "formula": "=ROUND(D{row}*Assumptions!$B$5,2)"
+            },
+            {
+              "key": "op_income",
+              "label": "Op Income",
+              "type": "currency_m",
+              "formula": "=ROUND(E{row}-F{row},2)"
+            },
+            {
+              "key": "op_margin",
+              "label": "Op Margin",
+              "type": "percent",
+              "formula": "=IFERROR(G{row}/D{row},0)"
+            }
+          ],
+          "rows": [
+            {
+              "quarter": "2026 Q1",
+              "begin_arr": "=Assumptions!B2"
+            },
+            {
+              "quarter": "2026 Q2",
+              "begin_arr": "=D2"
+            },
+            {
+              "quarter": "2026 Q3",
+              "begin_arr": "=D3"
+            },
+            {
+              "quarter": "2026 Q4",
+              "begin_arr": "=D4"
+            },
+            {
+              "quarter": "2027 Q1",
+              "begin_arr": "=D5"
+            },
+            {
+              "quarter": "2027 Q2",
+              "begin_arr": "=D6"
+            }
+          ],
+          "summaryRow": {
+            "label": "Total",
+            "ops": {
+              "begin_arr": "AVERAGE",
+              "net_new": "SUM",
+              "ending_arr": "AVERAGE",
+              "gross_profit": "SUM",
+              "opex": "SUM",
+              "op_income": "SUM",
+              "op_margin": "AVERAGE"
+            }
+          }
+        },
+        {
+          "kind": "chart",
+          "type": "column",
+          "title": "Quarterly Ending ARR ($M)",
+          "table": "QuarterlyARR",
+          "categories": [
+            "2026 Q1",
+            "2026 Q2",
+            "2026 Q3",
+            "2026 Q4",
+            "2027 Q1",
+            "2027 Q2"
+          ],
+          "series": [
+            {
+              "name": "Ending ARR",
+              "values": [
+                6,
+                7.5,
+                9.38,
+                11.73,
+                14.66,
+                18.33
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Executive_Summary",
+      "mode": "native",
+      "lockedRanges": [],
+      "blocks": [
+        {
+          "kind": "kpi-banner",
+          "items": [
+            {
+              "label": "Q4 Ending ARR",
+              "formula": "=ARR_Model!D5",
+              "format": "currency_m",
+              "delta": "2026 Q4 Exit"
+            },
+            {
+              "label": "Gross Margin",
+              "formula": "=Assumptions!B3",
+              "format": "percent",
+              "delta": "Locked Policy"
+            },
+            {
+              "label": "2027 Q2 ARR",
+              "formula": "=ARR_Model!D7",
+              "format": "currency_m",
+              "delta": "Forward Run-Rate"
+            }
+          ]
+        },
+        {
+          "kind": "table",
+          "name": "UnitEconomics",
+          "columns": [
+            {
+              "key": "metric",
+              "label": "Metric",
+              "type": "text"
+            },
+            {
+              "key": "q4_2026",
+              "label": "2026 Q4",
+              "type": "currency_m"
+            },
+            {
+              "key": "q2_2027",
+              "label": "2027 Q2",
+              "type": "currency_m"
+            },
+            {
+              "key": "delta",
+              "label": "Delta",
+              "type": "currency_m",
+              "formula": "=C{row}-B{row}"
+            },
+            {
+              "key": "growth",
+              "label": "Growth %",
+              "type": "percent",
+              "formula": "=IFERROR((C{row}-B{row})/B{row},0)"
+            }
+          ],
+          "rows": [
+            {
+              "metric": "Ending ARR",
+              "q4_2026": "=ARR_Model!D5",
+              "q2_2027": "=ARR_Model!D7"
+            },
+            {
+              "metric": "Gross Profit",
+              "q4_2026": "=ARR_Model!E5",
+              "q2_2027": "=ARR_Model!E7"
+            },
+            {
+              "metric": "Operating Income",
+              "q4_2026": "=ARR_Model!G5",
+              "q2_2027": "=ARR_Model!G7"
+            }
+          ],
+          "summaryRow": {
+            "label": "Total",
+            "ops": {
+              "q4_2026": "SUM",
+              "q2_2027": "SUM",
+              "delta": "SUM",
+              "growth": "AVERAGE"
+            }
+          }
+        },
+        {
+          "kind": "chart",
+          "type": "line",
+          "title": "Unit Economics Trajectory ($M)",
+          "table": "UnitEconomics",
+          "categories": [
+            "Ending ARR",
+            "Gross Profit",
+            "Operating Income"
+          ],
+          "series": [
+            {
+              "name": "2026 Q4",
+              "values": [
+                11.73,
+                9.62,
+                4.34
+              ]
+            },
+            {
+              "name": "2027 Q2",
+              "values": [
+                18.33,
+                15.03,
+                6.78
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

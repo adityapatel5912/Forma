@@ -3,6 +3,7 @@ import {
   SheetComboIdSchema,
   WorkbookSpecSchema,
   type Block,
+  type ChartAnchor,
   type ChartType,
   type ColumnType,
   type SheetComboId,
@@ -155,28 +156,59 @@ function normalizeBlock(
     rawKind === "parameters"
   ) {
     const rawRows = (b.rows ?? b.items ?? b.assumptions ?? b.drivers ?? []) as unknown[];
+    const rows = Array.isArray(rawRows)
+      ? rawRows.map((row, idx) => {
+          const r = isRecord(row) ? row : {};
+          const label = String(r.label ?? r.name ?? r.key ?? `Driver_${idx + 1}`);
+          const key = String(
+            r.key ??
+              label
+                .replace(/[^A-Za-z0-9]+/g, "_")
+                .replace(/^_|_$/g, ""),
+          );
+          return {
+            key: key || `Driver_${idx + 1}`,
+            label,
+            value: (r.value ?? r.default ?? 0) as string | number | boolean | null,
+            ...(typeof r.unit === "string" ? { unit: r.unit } : {}),
+            ...(r.format !== undefined ? { format: normalizeColumnType(r.format) } : {}),
+            ...(typeof r.formulaName === "string" && r.formulaName.trim().length > 0
+              ? { formulaName: r.formulaName.trim() }
+              : {}),
+            ...(isRecord(r.extra)
+              ? { extra: r.extra as Record<string, string | number | boolean | null> }
+              : {}),
+            ...(typeof r.lockedByHuman === "boolean" ? { lockedByHuman: r.lockedByHuman } : {}),
+          };
+        })
+      : [];
+
+    // A `formulaName` on any row implies a visible "Formula Name" column, so the
+    // agent never has to smuggle it in through cellOverrides.
+    const rawExtraCols = Array.isArray(b.extraColumns) ? (b.extraColumns as unknown[]) : [];
+    const extraColumns = rawExtraCols
+      .filter(isRecord)
+      .map((c, ci) => ({
+        key: String(c.key ?? `extra_${ci + 1}`),
+        header: String(c.header ?? c.label ?? c.key ?? `Extra ${ci + 1}`),
+      }));
+    if (rows.some((r) => typeof r.formulaName === "string") && !extraColumns.some((c) => c.key === "formulaName")) {
+      extraColumns.push({ key: "formulaName", header: "Formula Name" });
+      fixes.push('assumptions.extraColumns += { key: "formulaName", header: "Formula Name" }');
+    }
+
+    const rawHeaders = Array.isArray(b.headers) ? (b.headers as unknown[]) : undefined;
+    const columnWidths = isRecord(b.columnWidths)
+      ? (b.columnWidths as Record<string, number>)
+      : undefined;
+
     return {
       kind: "assumptions",
-      rows: Array.isArray(rawRows)
-        ? rawRows.map((row, idx) => {
-            const r = isRecord(row) ? row : {};
-            const label = String(r.label ?? r.name ?? r.key ?? `Driver_${idx + 1}`);
-            const key = String(
-              r.key ??
-                label
-                  .replace(/[^A-Za-z0-9]+/g, "_")
-                  .replace(/^_|_$/g, ""),
-            );
-            return {
-              key: key || `Driver_${idx + 1}`,
-              label,
-              value: (r.value ?? r.default ?? 0) as string | number | boolean | null,
-              ...(typeof r.unit === "string" ? { unit: r.unit } : {}),
-              ...(r.format !== undefined ? { format: normalizeColumnType(r.format) } : {}),
-              ...(typeof r.lockedByHuman === "boolean" ? { lockedByHuman: r.lockedByHuman } : {}),
-            };
-          })
-        : [],
+      id: typeof b.id === "string" && b.id.trim().length > 0 ? b.id.trim() : "Assumptions",
+      ...(rawHeaders ? { headers: rawHeaders.map((h) => String(h)) } : {}),
+      extraColumns,
+      ...(columnWidths ? { columnWidths } : {}),
+      rows,
     };
   }
 
@@ -199,6 +231,8 @@ function normalizeBlock(
             label,
             type: normalizeColumnType(c.type ?? c.format),
             ...(typeof c.formula === "string" ? { formula: c.formula } : {}),
+            ...(typeof c.isRowKey === "boolean" ? { isRowKey: c.isRowKey } : {}),
+            ...(typeof c.width === "number" && c.width > 0 ? { width: c.width } : {}),
           };
         })
       : [];
@@ -220,15 +254,16 @@ function normalizeBlock(
       : [];
 
     const rawSummary = b.summaryRow ?? b.summary ?? b.totals;
-    let summaryRow: { label: string; ops: Record<string, "SUM" | "AVERAGE" | "MARGIN" | "NONE"> } | undefined;
+    let summaryRow: { label: string; ops: Record<string, unknown> } | undefined;
     if (isRecord(rawSummary)) {
-      const ops: Record<string, "SUM" | "AVERAGE" | "MARGIN" | "NONE"> = {};
+      const ops: Record<string, unknown> = {};
       const srcOps = isRecord(rawSummary.ops) ? rawSummary.ops : {};
       for (const [k, v] of Object.entries(srcOps)) {
-        const up = String(v).toUpperCase();
-        if (up === "SUM" || up === "AVERAGE" || up === "MARGIN" || up === "NONE") {
-          ops[k] = up;
-        }
+        // Strings are upper-cased; objects (e.g. { op: "RATIO", ... }) pass
+        // through untouched. A bare "MARGIN" is deliberately preserved so
+        // `parseSummaryOp` can raise the v0.3.1 migration error instead of
+        // silently dropping the op.
+        ops[k] = typeof v === "string" ? v.toUpperCase() : v;
       }
       summaryRow = {
         label: String(rawSummary.label ?? "Total"),
@@ -250,25 +285,36 @@ function normalizeBlock(
     const anchor =
       typeof b.anchor === "string" && b.anchor.trim().length > 0
         ? normalizeRangeRef(b.anchor).split(":")[0]
-        : undefined;
+        : isRecord(b.anchor)
+          ? (b.anchor as Record<string, unknown>)
+          : undefined;
     const categories = (b.categories ?? b.labels) as string[] | undefined;
     const rawType = b.type ?? b.chartType;
     const normType = normalizeChartType(rawType);
     if (typeof rawType === "string" && rawType.trim().toLowerCase() !== normType) {
       fixes.push(`chart.type "${rawType}" -> "${normType}"`);
     }
+    const boundTable =
+      typeof b.table === "string"
+        ? b.table
+        : typeof b.tableName === "string"
+          ? b.tableName
+          : typeof b.source === "string" && !b.source.trimStart().startsWith("@")
+            ? b.source
+            : undefined;
+    const semanticSource =
+      typeof b.source === "string" && b.source.trimStart().startsWith("@") ? b.source : undefined;
     return {
       kind: "chart",
       type: normType,
       ...(typeof b.title === "string" ? { title: b.title } : {}),
-      ...(typeof b.table === "string"
-        ? { table: b.table }
-        : typeof b.tableName === "string"
-          ? { table: b.tableName }
-          : {}),
+      ...(boundTable ? { table: boundTable } : {}),
+      ...(semanticSource ? { source: semanticSource } : {}),
       ...(Array.isArray(categories) ? { categories } : {}),
       ...(Array.isArray(b.series) ? { series: b.series as Array<{ name: string; values: number[] }> } : {}),
-      ...(anchor ? { anchor } : {}),
+      ...(typeof b.categoriesRef === "string" ? { categoriesRef: b.categoriesRef } : {}),
+      ...(Array.isArray(b.seriesRefs) ? { seriesRefs: b.seriesRefs as string[] } : {}),
+      ...(anchor ? { anchor: anchor as string | ChartAnchor } : {}),
     };
   }
 
@@ -343,6 +389,7 @@ export function normalizeSheetInput(
     blocks,
     ...(typeof raw.hideGridlines === "boolean" ? { hideGridlines: raw.hideGridlines } : {}),
     ...(typeof raw.freeze === "string" ? { freeze: normalizeRangeRef(raw.freeze).split(":")[0] } : {}),
+    ...(typeof raw.printArea === "string" ? { printArea: normalizeRangeRef(raw.printArea) } : {}),
     ...(isRecord(raw.cellOverrides)
       ? {
           cellOverrides: raw.cellOverrides as Record<

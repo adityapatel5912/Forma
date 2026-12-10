@@ -133,7 +133,12 @@ function generateSlideId(deck: DeckDocument): string {
 export function createHostSdk(
   deck: DeckDocument,
   sources: Record<string, string>,
-  options?: { fontsDir?: string; onCleanLint?: (res: LintResult | null) => void },
+  options?: {
+    fontsDir?: string;
+    onCleanLint?: (res: LintResult | null) => void;
+    /** Suppress fit warnings on unresolved `{{links.*}}` placeholders. */
+    suppressLinkPlaceholders?: boolean;
+  },
 ): FormaSdk {
   const markDirty = (): void => {
     options?.onCleanLint?.(null);

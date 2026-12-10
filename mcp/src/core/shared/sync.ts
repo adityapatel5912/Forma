@@ -505,6 +505,7 @@ export async function syncProjectOnDisk(
 
   let verifiedBy: "forma-sheets-cli" | "static-fallback" = "static-fallback";
   let totalFormulas = 0;
+  let mergedLayoutMap: Record<string, unknown> = {};
 
   const adapter = createSheetEngineAdapter({
     runner: options?.cliRunner,
@@ -545,7 +546,9 @@ export async function syncProjectOnDisk(
       ? new Uint8Array(fs.readFileSync(xlsxPath))
       : undefined;
 
-    const batchRes = await adapter.runBatch(compiled.commands, xlsxPath);
+    const batchRes = await adapter.runBatch(compiled.commands, xlsxPath, {
+      comboId: workbook.combo,
+    });
     if (!batchRes.ok) {
       return {
         ok: false,
@@ -566,6 +569,7 @@ export async function syncProjectOnDisk(
 
     verifiedBy = batchRes.verifiedBy;
     totalFormulas += compiled.formulaCount;
+    mergedLayoutMap = { ...mergedLayoutMap, ...compiled.layoutMap };
     const mergedCells: Record<string, CellValue> = {
       ...compiled.evaluatedCells,
       ...batchRes.cells,
@@ -648,6 +652,9 @@ export async function syncProjectOnDisk(
     }
   }
 
+  if (Object.keys(mergedLayoutMap).length > 0) {
+    manifest.lastLayoutMap = mergedLayoutMap;
+  }
   saveProjectManifest(projectDir, manifest);
 
   // 3. Propagate links to all Slides artifacts

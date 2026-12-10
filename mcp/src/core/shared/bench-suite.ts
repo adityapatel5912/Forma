@@ -201,7 +201,7 @@ forma.sheets.createWorkbook({
               gross_profit: "SUM",
               opex: "SUM",
               op_income: "SUM",
-              op_margin: "MARGIN"
+              op_margin: { op: "RATIO", numerator: "op_income", denominator: "ending_arr" }
             }
           }
         },

@@ -1,0 +1,347 @@
+{
+  "version": "2.0",
+  "combo": "swiss-keynote",
+  "meta": {
+    "title": "Acme Cloud - Series B Investor Deck",
+    "aspectRatio": "16:9"
+  },
+  "theme": {
+    "source": "custom:acme-swiss-editorial",
+    "fontFamily": "Inter",
+    "colors": {
+      "background": "#FAF9F6",
+      "surface": "#FFFFFF",
+      "primary": "#B93220",
+      "accent": "#E84D37",
+      "textPrimary": "#111214",
+      "textMuted": "#52555E"
+    },
+    "typeScalePt": {
+      "display": 36,
+      "heading": 24,
+      "body": 18,
+      "bodyMin": 14,
+      "caption": 12
+    }
+  },
+  "slides": [
+    {
+      "id": "s01",
+      "mode": "native",
+      "lockedByHuman": false,
+      "archetype": "title",
+      "slots": {
+        "title": "Acme Cloud Series B",
+        "subtitle": "Q4 ARR {{links.q4_arr}} · NRR {{links.nrr}}",
+        "footer": "Executive Cover"
+      },
+      "motion": {
+        "transition": "fade",
+        "steps": [
+          {
+            "target": "title",
+            "preset": "float_in",
+            "trigger": "with-previous",
+            "durationMs": 300
+          },
+          {
+            "target": "subtitle",
+            "preset": "float_in",
+            "trigger": "after-previous",
+            "durationMs": 300
+          }
+        ]
+      },
+      "combo": "swiss-keynote"
+    },
+    {
+      "id": "s02",
+      "mode": "native",
+      "lockedByHuman": false,
+      "archetype": "bento",
+      "slots": {
+        "heading": "Executive Metrics",
+        "blocks": [
+          {
+            "colSpan": 4,
+            "rowSpan": 1,
+            "kind": "metric",
+            "label": "Q4 Ending ARR",
+            "value": "{{links.q4_arr}}",
+            "delta": "{{links.nrr}} NRR",
+            "icon": "trending-up",
+            "morphKey": "kpi"
+          },
+          {
+            "colSpan": 4,
+            "rowSpan": 1,
+            "kind": "metric",
+            "label": "Q4 Op Income",
+            "value": "{{links.q4_opinc}}",
+            "delta": "{{links.gross_margin}} GM",
+            "icon": "bar-chart-2"
+          },
+          {
+            "colSpan": 4,
+            "rowSpan": 1,
+            "kind": "callout",
+            "title": "Live Sync",
+            "body": "Linked to ARR_Model!D5 & G5",
+            "icon": "link"
+          },
+          {
+            "colSpan": 12,
+            "rowSpan": 1,
+            "kind": "chart",
+            "title": "Quarterly ARR Trajectory ($M)",
+            "chart": {
+              "type": "bar",
+              "labels": [
+                "...",
+                "..."
+              ],
+              "series": [
+                {
+                  "name": "Series",
+                  "values": [
+                    0,
+                    0
+                  ]
+                }
+              ],
+              "dataLink": "arr_by_quarter"
+            }
+          }
+        ]
+      },
+      "motion": {
+        "transition": "fade",
+        "steps": [
+          {
+            "target": "heading",
+            "preset": "float_in",
+            "trigger": "with-previous",
+            "durationMs": 300
+          },
+          {
+            "target": "blocks",
+            "preset": "float_in",
+            "trigger": "stagger",
+            "durationMs": 300,
+            "delayMs": 85
+          }
+        ]
+      },
+      "combo": "swiss-keynote"
+    },
+    {
+      "id": "s03",
+      "mode": "native",
+      "lockedByHuman": false,
+      "archetype": "metric-cards",
+      "slots": {
+        "heading": "Unit Economics",
+        "cards": [
+          {
+            "label": "Q4 Ending ARR",
+            "value": "{{links.q4_arr}}"
+          },
+          {
+            "label": "Gross Margin",
+            "value": "{{links.gross_margin}}"
+          },
+          {
+            "label": "2027 Q2 ARR",
+            "value": "{{links.target_arr_2027}}"
+          }
+        ]
+      },
+      "motion": {
+        "transition": "fade",
+        "steps": [
+          {
+            "target": "heading",
+            "preset": "float_in",
+            "trigger": "with-previous",
+            "durationMs": 300
+          },
+          {
+            "target": "cards",
+            "preset": "float_in",
+            "trigger": "stagger",
+            "durationMs": 300,
+            "delayMs": 85
+          }
+        ]
+      },
+      "combo": "swiss-keynote"
+    },
+    {
+      "id": "s04",
+      "mode": "native",
+      "lockedByHuman": false,
+      "archetype": "diagram",
+      "slots": {
+        "heading": "Live Model Architecture",
+        "diagramType": "architecture",
+        "nodes": [
+          {
+            "id": "n1",
+            "label": "Assumptions",
+            "sublabel": "5 model drivers",
+            "icon": "sliders"
+          },
+          {
+            "id": "n2",
+            "label": "ARR Engine",
+            "sublabel": "QuarterlyARR",
+            "icon": "table"
+          },
+          {
+            "id": "n3",
+            "label": "Forma Links",
+            "sublabel": "Verified data bus",
+            "icon": "link"
+          },
+          {
+            "id": "n4",
+            "label": "Board Deck",
+            "sublabel": "6 linked slides",
+            "icon": "presentation"
+          }
+        ],
+        "edges": [
+          {
+            "from": "n1",
+            "to": "n2"
+          },
+          {
+            "from": "n2",
+            "to": "n3"
+          },
+          {
+            "from": "n3",
+            "to": "n4"
+          }
+        ]
+      },
+      "motion": {
+        "transition": "fade",
+        "steps": [
+          {
+            "target": "heading",
+            "preset": "float_in",
+            "trigger": "with-previous",
+            "durationMs": 300
+          },
+          {
+            "target": "nodes",
+            "preset": "float_in",
+            "trigger": "stagger",
+            "durationMs": 300,
+            "delayMs": 85
+          },
+          {
+            "target": "edges",
+            "preset": "wipe",
+            "trigger": "after-previous",
+            "durationMs": 220,
+            "delayMs": 40
+          }
+        ]
+      },
+      "combo": "swiss-keynote"
+    },
+    {
+      "id": "s05",
+      "mode": "native",
+      "lockedByHuman": false,
+      "archetype": "bento",
+      "slots": {
+        "heading": "Operating Leverage Highlights",
+        "blocks": [
+          {
+            "colSpan": 12,
+            "rowSpan": 2,
+            "kind": "bullets",
+            "title": "Synced Key Takeaways",
+            "items": [
+              "Q4 2026 Ending ARR reaches {{links.q4_arr}} at {{links.gross_margin}} gross margin",
+              "Q4 operating income reaches {{links.q4_opinc}}",
+              "2027 Q2 run-rate reaches {{links.target_arr_2027}}"
+            ],
+            "icon": "check-circle"
+          }
+        ]
+      },
+      "motion": {
+        "transition": "fade",
+        "steps": [
+          {
+            "target": "heading",
+            "preset": "float_in",
+            "trigger": "with-previous",
+            "durationMs": 300
+          },
+          {
+            "target": "blocks",
+            "preset": "float_in",
+            "trigger": "stagger",
+            "durationMs": 300,
+            "delayMs": 85
+          }
+        ]
+      },
+      "combo": "swiss-keynote"
+    },
+    {
+      "id": "s06",
+      "mode": "native",
+      "lockedByHuman": false,
+      "archetype": "comparison",
+      "slots": {
+        "heading": "2027 Horizon: {{links.target_arr_2027}} ARR",
+        "columns": [
+          "Metric",
+          "2026 Q4 Exit",
+          "2027 Q2 Run-Rate"
+        ],
+        "rows": [
+          {
+            "label": "Ending ARR",
+            "values": [
+              "{{links.q4_arr}}",
+              "{{links.target_arr_2027}}"
+            ]
+          },
+          {
+            "label": "Gross Margin",
+            "values": [
+              "{{links.gross_margin}}",
+              "{{links.gross_margin}}"
+            ]
+          }
+        ]
+      },
+      "motion": {
+        "transition": "fade",
+        "steps": [
+          {
+            "target": "heading",
+            "preset": "float_in",
+            "trigger": "with-previous",
+            "durationMs": 300
+          },
+          {
+            "target": "table",
+            "preset": "float_in",
+            "trigger": "stagger",
+            "durationMs": 300,
+            "delayMs": 85
+          }
+        ]
+      },
+      "combo": "swiss-keynote"
+    }
+  ]
+}

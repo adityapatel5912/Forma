@@ -1,12 +1,18 @@
 import { stripTypeScriptTypes } from "node:module";
 import type { QuickJSContext, QuickJSHandle } from "quickjs-emscripten";
 import { getWarmQuickJS } from "../daemon/index.js";
-import { lintDeck, type LintError, type LintResult, type LintWarning } from "../core/slides/linter.js";
+import { lintDeck, type ContrastAdjustment, type LintError, type LintResult, type LintWarning } from "../core/slides/linter.js";
 import { autoHealDeck } from "../core/slides/normalizer/index.js";
 import { DeckDocumentSchema, type DeckDocument } from "../core/slides/schema.js";
 import { createHostSdk, type FormaSdk } from "../core/slides/sdk.js";
 import {
+  getFontSubstitutions,
+  resetFontSubstitutions,
+  type FontSubstitution,
+} from "../core/shared/fonts.js";
+import {
   applyLinksToDeck,
+  detectStaleLockedConsumers,
   extractScalarLinkFromCells,
   extractSeriesLinkFromCells,
   syncRegistryConsumersFromDeck,
@@ -14,13 +20,20 @@ import {
   type LinkResolutionReport,
   type StaleLockedConsumer,
 } from "../core/shared/links.js";
+import { freezeLockedSlideBindings } from "../core/shared/sync.js";
 import {
   createProjectManifest,
   type FormatType,
   type ProjectManifest,
 } from "../core/shared/project.js";
+import { colIndexToLetter, parseCellRef } from "../core/sheets/a1.js";
 import { compileWorkbook, type CompiledWorkbook } from "../core/sheets/compiler.js";
 import { lintWorkbook, type SheetLintResult } from "../core/sheets/linter.js";
+import {
+  buildWorkbookLayoutMap,
+  lowerFormulaSemanticRefs,
+  type WorkbookLayoutMap,
+} from "../core/sheets/semantic-refs.js";
 import {
   createDefaultWorkbook,
   WorkbookSpecSchema,
@@ -30,6 +43,41 @@ import { createSheetsHostSdk, type FormaSheetsSdk } from "../core/sheets/sdk.js"
 
 const MEMORY_LIMIT_BYTES = 32 * 1024 * 1024; // 32 MB
 const EXECUTION_TIMEOUT_MS = 2000;
+
+/** One authoritative audit object returned by `execute`. */
+export interface ExecuteAudit {
+  verifiedBy: "forma-sheets-cli" | "static-fallback";
+  sheets: {
+    ok: boolean;
+    formulaCount: number;
+    chartCount: number;
+    /** Real native chart objects written by the engine (0 means degraded). */
+    nativeCharts: number;
+    errors: string[];
+    warnings: string[];
+  };
+  slides: {
+    ok: boolean;
+    slideCount: number;
+    autoHeals: number;
+    errors: string[];
+    warnings: string[];
+    contrastAdjustments: ContrastAdjustment[];
+    fontSubstitutions: FontSubstitution[];
+  };
+  links: {
+    resolved: number;
+    unresolved: number;
+    staleLockedConsumers: number;
+  };
+  errors: string[];
+  warnings: string[];
+}
+
+export interface ExecuteOutputs {
+  workbook?: string;
+  deck?: string;
+}
 
 export interface ExecuteResult {
   ok: boolean;
@@ -53,6 +101,11 @@ export interface ExecuteResult {
   sheetLint?: SheetLintResult;
   sheetAudit?: SheetLintResult;
   compiledSheets?: CompiledWorkbook;
+  /** Pass 1 semantic layout map — the agent never has to guess an A1 coordinate. */
+  layoutMap?: WorkbookLayoutMap;
+  /** Declarative export targets set through `forma.project.setOutputs()`. */
+  outputs?: ExecuteOutputs;
+  audit?: ExecuteAudit;
   logs: string[];
   returnValue?: unknown;
   lintErrors: LintError[];
@@ -104,13 +157,28 @@ export interface HostLinksBridge {
   };
 }
 
+export interface HostProjectBridge {
+  get(): unknown;
+  setOutputs(outputs: ExecuteOutputs): ExecuteOutputs;
+  getOutputs(): ExecuteOutputs;
+}
+
+/** Host-side `@...` lowering for the sheets surface. */
+export interface HostRefResolver {
+  cell(sheet: string, ref: string): string;
+  range(sheet: string, ref: string): string;
+  patchKeys(sheet: string, updates: Record<string, unknown>): Record<string, unknown>;
+}
+
 function bindHostBridge(
   vm: QuickJSContext,
   sdk: FormaSdk,
   sheetsSdk: FormaSheetsSdk,
   linksBridge: HostLinksBridge,
+  projectBridge: HostProjectBridge,
+  refResolver: HostRefResolver,
   logs: string[],
-  manifest: ProjectManifest | undefined,
+  onAfterLockSlide?: (id: string) => void,
 ): QuickJSHandle {
   const jsonGlobal = vm.getProp(vm.global, "JSON");
   const jsonParseFn = vm.getProp(jsonGlobal, "parse");
@@ -160,7 +228,10 @@ function bindHostBridge(
   );
   wrapSync("reorderSlides", (ids: string[]) => sdk.reorderSlides(ids));
   wrapSync("deleteSlide", (id: string) => sdk.deleteSlide(id));
-  wrapSync("lockSlide", (id: string) => sdk.lockSlide(id));
+  wrapSync("lockSlide", (id: string) => {
+    sdk.lockSlide(id);
+    onAfterLockSlide?.(id);
+  });
   wrapSync("icon", (name: string) => sdk.icon(name));
   wrapSync("getSourceMaterial", (docName?: string) => sdk.getSourceMaterial(docName));
   wrapSync("lint", () => sdk.lint());
@@ -212,23 +283,21 @@ function bindHostBridge(
   formaLinks.dispose();
 
   const projectObj = vm.newObject();
-  const getFn = vm.newFunction("get", () =>
-    toQuickJsValue(
-      vm,
-      jsonParseFn,
-      manifest
-        ? {
-            name: manifest.meta.name,
-            activeComboFamily: manifest.meta.activeComboFamily ?? null,
-            sheets: manifest.artifacts.sheets.map((a) => a.id),
-            slides: manifest.artifacts.slides.map((a) => a.id),
-            linkKeys: Object.keys(manifest.links),
-          }
-        : null,
-    ),
-  );
-  vm.setProp(projectObj, "get", getFn);
-  getFn.dispose();
+  const wrapProjectSync = <Args extends unknown[]>(
+    name: string,
+    fn: (...args: Args) => unknown,
+  ): void => {
+    const handle = vm.newFunction(name, (...qjsArgs) => {
+      const nativeArgs = qjsArgs.map((h) => vm.dump(h)) as Args;
+      const res = fn(...nativeArgs);
+      return toQuickJsValue(vm, jsonParseFn, res);
+    });
+    vm.setProp(projectObj, name, handle);
+    handle.dispose();
+  };
+  wrapProjectSync("get", () => projectBridge.get());
+  wrapProjectSync("setOutputs", (outputs: ExecuteOutputs) => projectBridge.setOutputs(outputs));
+  wrapProjectSync("getOutputs", () => projectBridge.getOutputs());
   const formaProject = vm.getProp(vm.global, "forma");
   vm.setProp(formaProject, "project", projectObj);
   projectObj.dispose();
@@ -256,7 +325,10 @@ function bindHostBridge(
   wrapSheetSync(
     "patchCells",
     (sheet: string, updates: Parameters<FormaSheetsSdk["patchCells"]>[1]) =>
-      sheetsSdk.patchCells(sheet, updates),
+      sheetsSdk.patchCells(
+        sheet,
+        refResolver.patchKeys(sheet, updates) as Parameters<FormaSheetsSdk["patchCells"]>[1],
+      ),
   );
   wrapSheetSync("addTable", (sheet: string, table: Parameters<FormaSheetsSdk["addTable"]>[1]) =>
     sheetsSdk.addTable(sheet, table),
@@ -265,7 +337,7 @@ function bindHostBridge(
     sheetsSdk.addChart(sheet, chart),
   );
   wrapSheetSync("lockRange", (sheet: string, range: string, locked?: boolean) =>
-    sheetsSdk.lockRange(sheet, range, locked),
+    sheetsSdk.lockRange(sheet, refResolver.range(sheet, range), locked),
   );
   wrapSheetSync("audit", () => sheetsSdk.audit());
 
@@ -298,6 +370,18 @@ function classifyStripError(code: string, err: unknown): string {
   return `TypeScript/JS syntax error: ${msg}`;
 }
 
+function splitQualified(ref: string, defaultSheet: string): { sheet: string; ref: string } {
+  const bang = ref.lastIndexOf("!");
+  if (bang === -1) return { sheet: defaultSheet, ref };
+  return {
+    sheet: ref
+      .slice(0, bang)
+      .replace(/^'/, "")
+      .replace(/'$/, ""),
+    ref: ref.slice(bang + 1),
+  };
+}
+
 /**
  * Wraps the script in a function before `module.stripTypeScriptTypes()` so top-level `return`
  * is legal and populates `returnValue`, then runs it inside a 32 MB QuickJS WASM sandbox.
@@ -312,6 +396,7 @@ export async function executeFormaScript(
     links?: LinkRegistry;
     manifest?: ProjectManifest;
     workbook?: WorkbookSpec;
+    strictCapabilities?: boolean;
   },
 ): Promise<ExecuteResult> {
   const start = performance.now();
@@ -322,6 +407,7 @@ export async function executeFormaScript(
     : createDefaultWorkbook(deck.meta.title || "Forma Workbook");
   const workingWorkbook = structuredClone(originalWorkbook);
   const logs: string[] = [];
+  resetFontSubstitutions();
 
   if (/^\s*(import|export)\b/m.test(code)) {
     return {
@@ -361,7 +447,6 @@ export async function executeFormaScript(
 
   const vm = runtime.newContext();
   let jsonParseFn: QuickJSHandle | undefined;
-  let cachedCleanLint: LintResult | null = null;
   let sheetsMutated = false;
   let manifestTouched = false;
   const workingManifest: ProjectManifest = options?.manifest
@@ -371,6 +456,7 @@ export async function executeFormaScript(
     workingManifest.links = structuredClone(options.links);
   }
   let lastSyncReport: ExecuteResult["syncReport"];
+  let declaredOutputs: ExecuteOutputs = {};
 
   const compileAndCollectCells = () => {
     const compiled = compileWorkbook(workingWorkbook, { fontsDir: options?.fontsDir });
@@ -383,11 +469,48 @@ export async function executeFormaScript(
     return { compiled, formulaMap };
   };
 
+  /** Lowers `@...` refs against the live working workbook. */
+  const lowerRef = (sheet: string, ref: string): string => {
+    if (!ref.includes("@")) return ref;
+    return lowerFormulaSemanticRefs(ref, {
+      layoutMap: buildWorkbookLayoutMap(workingWorkbook),
+      sheet,
+    });
+  };
+
+  /**
+   * A header-only semantic range (e.g. `@T.(a,b)[header:*]`) is expanded down to
+   * the table's last data row so `publishSeries` still sees a header + data block.
+   */
+  const lowerSeriesRange = (sheet: string, range: string): string => {
+    const lowered = lowerRef(sheet, range);
+    if (!range.includes("@")) return lowered;
+
+    const { sheet: targetSheet, ref } = splitQualified(lowered, sheet);
+    const [fromStr, toStr] = ref.split(":");
+    const startCell = parseCellRef(fromStr);
+    const endCell = parseCellRef(toStr ?? fromStr);
+    if (!startCell || !endCell || startCell.row !== endCell.row) return lowered;
+
+    const map = buildWorkbookLayoutMap(workingWorkbook)[targetSheet];
+    const block = map?.blocks.find(
+      (b) =>
+        b.headerRow === startCell.row &&
+        startCell.col >= b.rect.c1 &&
+        endCell.col <= b.rect.c2 &&
+        b.lastDataRow !== undefined,
+    );
+    if (!block || block.lastDataRow === undefined) return lowered;
+    return `${targetSheet}!${fromStr}:${colIndexToLetter(endCell.col)}${block.lastDataRow}`;
+  };
+
   try {
     const sdk = createHostSdk(workingDeck, sources, {
       ...options,
-      onCleanLint: (res) => {
-        cachedCleanLint = res;
+      suppressLinkPlaceholders: true,
+      onCleanLint: () => {
+        // The pre-resolution lint is deliberately discarded: the authoritative
+        // lint runs once, on the link-resolved deck.
       },
     });
     const sheetsSdk = createSheetsHostSdk(workingWorkbook, {
@@ -424,12 +547,13 @@ export async function executeFormaScript(
       publishScalar: (key, ref) => {
         const { compiled, formulaMap } = compileAndCollectCells();
         const artifactId = ref.artifactId ?? defaultSheetArtifactId;
-        const formula = formulaMap[`${ref.sheet}!${ref.cell.toUpperCase()}`];
+        const resolved = splitQualified(lowerRef(ref.sheet, ref.cell), ref.sheet);
+        const formula = formulaMap[`${resolved.sheet}!${resolved.ref.toUpperCase()}`];
         workingManifest.links[key] = extractScalarLinkFromCells({
           key,
           artifactId,
-          sheet: ref.sheet,
-          cell: ref.cell,
+          sheet: resolved.sheet,
+          cell: resolved.ref,
           formatType: ref.formatType,
           evaluatedCells: compiled.evaluatedCells,
           formula,
@@ -441,11 +565,12 @@ export async function executeFormaScript(
       publishSeries: (key, ref) => {
         const { compiled } = compileAndCollectCells();
         const artifactId = ref.artifactId ?? defaultSheetArtifactId;
+        const resolved = splitQualified(lowerSeriesRange(ref.sheet, ref.range), ref.sheet);
         workingManifest.links[key] = extractSeriesLinkFromCells({
           key,
           artifactId,
-          sheet: ref.sheet,
-          range: ref.range,
+          sheet: resolved.sheet,
+          range: resolved.ref,
           numberFormat: ref.numberFormat,
           evaluatedCells: compiled.evaluatedCells,
           verifiedBy: "static-fallback",
@@ -496,25 +621,85 @@ export async function executeFormaScript(
 
         syncRegistryConsumersFromDeck(workingManifest, workingDeck, defaultSlideArtifactId);
         const applied = applyLinksToDeck(workingDeck, workingManifest.links);
+        const postFreezeStale = detectStaleLockedConsumers(workingDeck, workingManifest.links);
+        const staleMerged: StaleLockedConsumer[] = [...applied.report.staleLockedConsumers];
+        for (const st of postFreezeStale) {
+          if (
+            !staleMerged.some(
+              (x) => x.slideId === st.slideId && x.slot === st.slot && x.linkKey === st.linkKey,
+            )
+          ) {
+            staleMerged.push(st);
+          }
+        }
         manifestTouched = true;
         lastSyncReport = {
           ok: applied.report.unresolved.length === 0,
           changedLinks,
           unchangedLinks,
           mutatedSlideIds: applied.report.mutatedSlideIds,
-          staleLockedConsumers: applied.report.staleLockedConsumers,
+          staleLockedConsumers: staleMerged,
           sheetFormulaCount: compiled.formulaCount,
         };
         return lastSyncReport;
       },
     };
+
+    const projectBridge: HostProjectBridge = {
+      get: () =>
+        options?.manifest
+          ? {
+              name: workingManifest.meta.name,
+              activeComboFamily: workingManifest.meta.activeComboFamily ?? null,
+              sheets: workingManifest.artifacts.sheets.map((a) => a.id),
+              slides: workingManifest.artifacts.slides.map((a) => a.id),
+              linkKeys: Object.keys(workingManifest.links),
+            }
+          : null,
+      setOutputs: (outputs) => {
+        declaredOutputs = {
+          ...(typeof outputs?.workbook === "string" ? { workbook: outputs.workbook } : {}),
+          ...(typeof outputs?.deck === "string" ? { deck: outputs.deck } : {}),
+        };
+        return declaredOutputs;
+      },
+      getOutputs: () => ({ ...declaredOutputs }),
+    };
+
     jsonParseFn = bindHostBridge(
       vm,
       sdk,
       sheetsSdk,
       linksBridge,
+      projectBridge,
+      {
+        cell: lowerRef,
+        range: lowerRef,
+        patchKeys: (sheet, updates) => {
+          if (!Object.keys(updates ?? {}).some((k) => k.includes("@"))) return updates;
+          const next: Record<string, unknown> = {};
+          for (const [key, value] of Object.entries(updates ?? {})) {
+            const resolved = splitQualified(lowerRef(sheet, key), sheet);
+            next[resolved.ref] = value;
+          }
+          return next;
+        },
+      },
       logs,
-      options?.manifest ? workingManifest : undefined,
+      (lockedId) => {
+        if (Object.keys(workingManifest.links).length === 0) return;
+        syncRegistryConsumersFromDeck(workingManifest, workingDeck, defaultSlideArtifactId);
+        manifestTouched = true;
+        const targetSlide = workingDeck.slides.find((s) => s.id === lockedId);
+        if (targetSlide && targetSlide.mode === "native") {
+          const singleDeck: DeckDocument = { ...workingDeck, slides: [targetSlide] };
+          const frozenSingle = freezeLockedSlideBindings(singleDeck, workingManifest);
+          const frozenSlide = frozenSingle.slides[0];
+          if (frozenSlide && frozenSlide.mode === "native") {
+            targetSlide.slots = frozenSlide.slots;
+          }
+        }
+      },
     );
 
     const evalResult = vm.evalCode(`${strippedJs}\n__formaMain();`, "forma-script.js");
@@ -609,14 +794,46 @@ export async function executeFormaScript(
       };
     }
 
-    // A cached clean lint was measured against placeholder text, so it must not
-    // be reused once any link actually substituted a value.
-    const linksChangedText = (linkResult?.report.resolved.length ?? 0) > 0;
-    const lint = options?.strict
-      ? lintDeck(compileDeck, { fontsDir: options?.fontsDir })
-      : linksChangedText
-        ? autoHealDeck(compileDeck, { fontsDir: options?.fontsDir }).lint
-        : cachedCleanLint ?? autoHealDeck(compileDeck, { fontsDir: options?.fontsDir }).lint;
+    // Exactly ONE authoritative Slides lint, measured on the resolved deck.
+    let lint: LintResult;
+    let autoHeals = 0;
+    if (options?.strict) {
+      lint = lintDeck(compileDeck, { fontsDir: options?.fontsDir });
+    } else {
+      const healed = autoHealDeck(compileDeck, { fontsDir: options?.fontsDir });
+      lint = healed.lint;
+      autoHeals = healed.healCount;
+    }
+
+    const sheetErrors = sheetLint?.errors.map((e) => `${e.sheet}${e.ref ? `!${e.ref}` : ""}: ${e.message}`) ?? [];
+    const sheetWarnings = sheetLint?.warnings.map((w) => `${w.sheet}${w.ref ? `!${w.ref}` : ""}: ${w.message}`) ?? [];
+    const audit: ExecuteAudit = {
+      verifiedBy: "static-fallback",
+      sheets: {
+        ok: sheetLint ? sheetLint.ok : true,
+        formulaCount: sheetLint?.formulaCount ?? 0,
+        chartCount: compiledSheets?.chartCount ?? 0,
+        nativeCharts: 0,
+        errors: sheetErrors,
+        warnings: sheetWarnings,
+      },
+      slides: {
+        ok: lint.ok,
+        slideCount: compileDeck.slides.length,
+        autoHeals,
+        errors: lint.errors.map((e) => `${e.slideId}.${e.slot}: ${e.reason}`),
+        warnings: lint.warnings.map((w) => `${w.slideId}.${w.slot}: ${w.message}`),
+        contrastAdjustments: lint.contrastAdjustments,
+        fontSubstitutions: getFontSubstitutions(),
+      },
+      links: {
+        resolved: linkResult?.report.resolved.length ?? 0,
+        unresolved: linkResult?.report.unresolved.length ?? 0,
+        staleLockedConsumers: linkResult?.report.staleLockedConsumers.length ?? 0,
+      },
+      errors: [...new Set(sheetErrors)],
+      warnings: [...new Set([...sheetWarnings, ...lint.warnings.map((w) => `${w.slideId}.${w.slot}: ${w.message}`)])],
+    };
 
     if (!lint.ok) {
       return {
@@ -628,6 +845,7 @@ export async function executeFormaScript(
         returnValue,
         lintErrors: lint.errors,
         lintWarnings: lint.warnings,
+        audit,
         error: "Deck failed lint() after script execution; changes rolled back.",
         durationMs: performance.now() - start,
       };
@@ -644,7 +862,9 @@ export async function executeFormaScript(
       manifestTouched,
       ...(lastSyncReport ? { syncReport: lastSyncReport } : {}),
       ...(sheetLint ? { sheetLint, sheetAudit: sheetLint } : {}),
-      ...(compiledSheets ? { compiledSheets } : {}),
+      ...(compiledSheets ? { compiledSheets, layoutMap: compiledSheets.layoutMap } : {}),
+      ...(Object.keys(declaredOutputs).length > 0 ? { outputs: declaredOutputs } : {}),
+      audit,
       logs,
       returnValue,
       lintErrors: [],

@@ -6,14 +6,14 @@
 
 <p align="center">
   <strong>AI-agent-native office files that humans can still edit.</strong><br/>
-  <strong>Forma v0.3 Suite</strong> unites <strong>Forma Slides (v0.2)</strong> and <strong>Forma Sheets (v0.1)</strong> around <code>forma.links</code> — a deterministic TypeScript + QuickJS compiler suite paired with a Unified Editorial Browser Hub and native Rust desktop engines.
+  <strong>Forma v0.3.1 Suite</strong> unites <strong>Forma Slides (v0.2+)</strong> and <strong>Forma Sheets (v0.1+)</strong> around <code>forma.links</code> and semantic <code>@</code> references — a zero-archaeology TypeScript + QuickJS compiler suite paired with a Unified Editorial Browser Hub, host-side ECMA-376 Excel &amp; PowerPoint chart engines, and native Rust desktop apps.
 </p>
 
 <p align="center">
   <a href="https://github.com/adityapatel5912/Forma/actions/workflows/build-slides-engine.yml"><img alt="Build Forma Slides Engine" src="https://github.com/adityapatel5912/Forma/actions/workflows/build-slides-engine.yml/badge.svg" /></a>
   <a href="https://github.com/adityapatel5912/Forma/actions/workflows/build-sheets-engine.yml"><img alt="Build Forma Sheets Engine" src="https://github.com/adityapatel5912/Forma/actions/workflows/build-sheets-engine.yml/badge.svg" /></a>
-  <img alt="Version v0.3" src="https://img.shields.io/badge/release-v0.3%20Suite-16A34A" />
-  <img alt="Vitest 50/50 passing" src="https://img.shields.io/badge/vitest-50%2F50%20passing-16A34A" />
+  <img alt="Version v0.3.1 Suite" src="https://img.shields.io/badge/release-v0.3.1%20Suite-16A34A" />
+  <img alt="Vitest 62/62 passing" src="https://img.shields.io/badge/vitest-62%2F62%20passing-16A34A" />
   <img alt="Node 22.18+" src="https://img.shields.io/badge/node-22.18%2B-339933" />
   <a href="LICENSE"><img alt="License MIT" src="https://img.shields.io/badge/license-MIT-111214" /></a>
 </p>
@@ -30,9 +30,9 @@ Forma is an **AI-agent-native Office suite** sharing one Git-friendly blueprint 
 
 | Module | Status | Scope & Capabilities |
 | :--- | :--- | :--- |
-| **Forma Slides** | **v0.2 (Live)** | Deterministic `.pptx` compiler, 8 glued `<p:cxnSp>` diagrams, 150+ `<a:custGeom>` Lucide vectors, `p159:morph` motion, `lockedByHuman` OOXML splicer & Rust/Skia viewer |
-| **Forma Sheets** | **v0.1 (Live)** | Deterministic `.xlsx` compiler, 6 4D Sheet Combos, recursive formula auditor + zero-`###` `opentype.js` auto-width, non-overlapping chart solver, host-enforced `lockedRanges` |
-| **Forma Links** | **v1.0 (Live)** | Shared `project.forma.json` reactive bus syncing live spreadsheet cells & chart series into unlocked Slides KPIs/charts while keeping locked slides `0`-byte-diff + stale-flagged |
+| **Forma Slides** | **v0.2+ (Live)** | Deterministic `.pptx` compiler, 8 glued `<p:cxnSp>` diagrams, 150+ `<a:custGeom>` Lucide vectors, `p159:morph`, `themeOverrides`, unified WCAG contrast auto-heal, bundled `Inter-4.1` + `fontSubstitutions` audit, embedded chart sheet provenance (`docProps/custom.xml`), & `lockedByHuman` OOXML splicer |
+| **Forma Sheets** | **v0.1+ (Live)** | Deterministic `.xlsx` compiler, `@` semantic ref engine, explicit `{ op: "RATIO" }` summaries, `extraColumns`/`formulaName`, universal `cellOverrides` width + `###` prevention, host-side ECMA-376 native OOXML Excel chart writer ([ooxml-charts.ts](mcp/src/core/sheets/ooxml-charts.ts)), 6 4D Combos, & `lockedRanges` |
+| **Forma Links** | **v1.0+ (Live)** | Shared `project.forma.json` reactive bus + persisted `lastLayoutMap`, declarative `setOutputs()` (`v1`/`v2`), locked-slide binding freeze + stale alerts, & `0`-byte-diff verified diffs |
 | **Forma Docs** | **Planned (v0.4)** | Pagination-linted `.docx` / `.pdf` briefs synchronized to the same project sources and design tokens |
 
 ---
@@ -47,7 +47,7 @@ Forma separates **semantic intent** (written once in ~15 lines of TypeScript) fr
 
 ## Verified 3-Way Benchmark: Forma v0.2 vs Manus 2.0 vs Gemini (`gslides`)
 
-In [Benchmark 06](benchmarks/bench-06-investor-3way/comparison.md), all three platforms received the identical 10-slide Series Seed pitch brief (**Turn 1: Create**) followed by a surgical investor revision locking Slides 1 & 5, switching to a dark palette, and updating Q4 ARR (`$6.4M → $7.2M`) (**Turn 2: Iterate**).
+In [Benchmark 06](benchmarks/Bench-06-Official/comparison.md), all three platforms received the identical 10-slide Series Seed pitch brief (**Turn 1: Create**) followed by a surgical investor revision locking Slides 1 & 5, switching to a dark palette, and updating Q4 ARR (`$6.4M → $7.2M`) (**Turn 2: Iterate**).
 
 <p align="center">
   <img src="assets/benchmarks/bench06-comparison.png" alt="Benchmark 06 3-Way Speed and OOXML Scorecard" width="100%" />
@@ -72,7 +72,7 @@ In [Benchmark 06](benchmarks/bench-06-investor-3way/comparison.md), all three pl
   <img src="assets/showcase/bench06-visual-compare.png" alt="Side-by-side Slide 2 and Slide 8 visual renders across Gemini, Manus 2.0, and Forma v0.2" width="100%" />
 </p>
 
-> **Methodology (2026-12-09):** OpenCode (`MiniMax M4 High`) via Forma `execute()` MCP (`opencode.json`), Manus 2.0 autonomous sandbox (excluding manual Turn 1 clarification pause for strict fairness: `8m 21s + 5m 22s` active work), and Gemini with Google Slides (`gslides`). Full decks, JSON logs, and unzipped audits live in [`benchmarks/bench-06-investor-3way/`](benchmarks/bench-06-investor-3way/comparison.md).
+> **Methodology (2026-12-09):** OpenCode (`MiniMax M4 High`) via Forma `execute()` MCP (`opencode.json`), Manus 2.0 autonomous sandbox (excluding manual Turn 1 clarification pause for strict fairness: `8m 21s + 5m 22s` active work), and Gemini with Google Slides (`gslides`). Full decks, JSON logs, and unzipped audits live in [`benchmarks/Bench-06-Official/`](benchmarks/Bench-06-Official/comparison.md).
 
 ---
 
@@ -92,30 +92,36 @@ Reproduce directly via: `node mcp/dist/cli/index.js bench --suite benchmarks/ben
 
 ---
 
-## 1-Turn Code Mode Ergonomics
+## 1-Turn Code Mode Ergonomics (Zero-Archaeology v0.3.1)
 
-Instead of calling 40 coordinate-tweaking tools, an AI agent executes **one synchronous script** inside Forma's 32 MB QuickJS sandbox across Sheets, Links, and Slides:
+Call `describe("suite")` **once** to inspect the complete contract and semantic `@` reference grammar (`@Assumptions.Key`, `@this.colKey`, `@Table.col["row"]`, `@Table.(c1,c2)[header:*]`, `@Block[all]`), then execute **one synchronous `formaScript`** inside Forma's 32 MB QuickJS sandbox with declarative `v1` / `v2` outputs and a single authoritative `{ ok, durationMs, artifacts, layoutMap, audit }` response:
 
 ```ts
+forma.project.setOutputs({ workbook: "v1.xlsx", deck: "v1.pptx" });
 forma.sheets.createWorkbook({
   title: "Acme Cloud SaaS Model",
   combo: "emerald-executive",
   sheets: [
-    { name: "Assumptions", blocks: [{ kind: "assumptions", rows: [{ key: "BaseARR", label: "Q1 ARR", value: 4.8, format: "currency_m" }] }] },
-    { name: "ARR_Model", blocks: [{ kind: "table", name: "QuarterlyARR", columns: [/* ... */], rows: [/* ... */], summaryRow: { label: "Total", ops: { ending_arr: "AVERAGE" } } }, { kind: "chart", type: "column", title: "Quarterly ARR ($M)", table: "QuarterlyARR" }] },
+    { name: "Assumptions", blocks: [{ id: "Assumptions", kind: "assumptions", rows: [{ key: "BaseARR", label: "Q1 ARR", value: 4.8, format: "currency_m", formulaName: "BaseARR" }] }] },
+    { name: "ARR_Model", blocks: [
+      { id: "QuarterlyARR", kind: "table", name: "QuarterlyARR", columns: [/* ... */], rows: [/* ... */], summaryRow: { label: "Total", ops: { ending_arr: "AVERAGE", op_margin: { op: "RATIO", numerator: "op_income", denominator: "ending_arr" } } } },
+      { kind: "chart", type: "column", title: "Quarterly ARR ($M)", source: "@QuarterlyARR.(quarter,ending_arr)[header:*]" },
+    ] },
   ],
 });
-forma.links.publishScalar("q4_arr", { sheet: "ARR_Model", cell: "D5", formatType: "currency_m" });
-forma.links.publishSeries("arr_by_quarter", { sheet: "ARR_Model", range: "A1:D7" });
+forma.links.publishScalar("q4_arr", { sheet: "ARR_Model", cell: '@QuarterlyARR.ending_arr["2026 Q4"]', formatType: "currency_m" });
+forma.links.publishSeries("arr_by_quarter", { sheet: "ARR_Model", range: "@QuarterlyARR.(quarter,ending_arr)[header:*]" });
 forma.createDeck({
   title: "Forma — Series B Investor Deck",
   combo: "swiss-keynote",
+  themeOverrides: { colors: { accent: "#E84D37" } }, // WCAG contrast auto-heals per text node
   slides: [
     { id: "s01", archetype: "title", slots: { title: "Forma", subtitle: "Q4 ARR: {{links.q4_arr}}" } },
     { id: "s02", archetype: "bento", slots: { heading: "Traction", blocks: [{ colSpan: 4, rowSpan: 1, kind: "metric", label: "Q4 ARR", value: "{{links.q4_arr}}", icon: "zap" }, { colSpan: 8, rowSpan: 1, kind: "chart", chart: { type: "bar", dataLink: "arr_by_quarter", labels: ["Q1", "Q2"], series: [{ name: "ARR", values: [1, 2] }] } }] } },
   ],
 });
-forma.lockSlide("s01"); // 0-byte-diff protection; future `forma sync` reports s01 as stale instead of overwriting
+forma.lockSlide("s01"); // Freezes s01 bindings & preserves 0-byte-diff on Turn 2 `forma.links.sync()`
+return forma.links.sync();
 ```
 
 ---
@@ -150,7 +156,7 @@ Build `mcp/` first (`cd mcp && pnpm install && pnpm build`), then register `mcp/
 }
 ```
 
-> Agent instructions live in [`skills/forma-slides/SKILL.md`](skills/forma-slides/SKILL.md), [`skills/forma-sheets/SKILL.md`](skills/forma-sheets/SKILL.md), and [`skills/forma-suite/SKILL.md`](skills/forma-suite/SKILL.md); progressive MCP contracts are served via `describe("slides" | "sheets" | "suite")` + `execute(code)`.
+> Agent instructions live in [`skills/forma-slides/SKILL.md`](skills/forma-slides/SKILL.md), [`skills/forma-sheets/SKILL.md`](skills/forma-sheets/SKILL.md), and [`skills/forma-suite/SKILL.md`](skills/forma-suite/SKILL.md); zero-archaeology MCP contracts are served via `describe("suite" | "slides" | "sheets" | "links" | "project")` + `execute({ formaScript, outputs, strictCapabilities })` (with legacy `code` fallback and double-wrap pre-flight detection in [`mcp/src/mcp/preflight.ts`](mcp/src/mcp/preflight.ts)).
 
 ---
 
@@ -204,9 +210,9 @@ node mcp/dist/cli/index.js sheets restyle my-suite/sheets/model.forma.json --com
 # Propagate updated spreadsheet assumptions -> project.forma.json -> unlocked Slides (.pptx)
 node mcp/dist/cli/index.js sync my-suite --json
 
-# Slides commands (also preserved as root aliases: `forma build`, `forma restyle`, `forma diff`)
-node mcp/dist/cli/index.js slides build my-suite/slides/deck.forma.json -o my-suite/exports/deck.pptx
+# Slides & Sheets diff (verifies 0-byte-diff on locked slides AND locked workbook cell ranges)
 node mcp/dist/cli/index.js slides diff v1.pptx v2.pptx
+node mcp/dist/cli/index.js diff --xlsx v1.xlsx v2.xlsx --locked-ranges Assumptions!B2:B5 --json
 
 # Launch Unified Browser Hub Studio + daemon for a Suite project
 node mcp/dist/cli/index.js serve -p my-suite/project.forma.json --port 4173
@@ -241,10 +247,13 @@ Forma/
 │   ├── forma-slides/SKILL.md           # Forma Slides 1-turn execution guide
 │   ├── forma-sheets/SKILL.md           # Forma Sheets guardrails guide
 │   └── forma-suite/SKILL.md            # Cross-app project + links guide
-├── assets/brand/{forma,slides,sheets}/ # Official brand logos + drop-in icons
+├── assets/
+│   ├── brand/{forma,slides,sheets}/    # Official brand logos + drop-in icons
+│   └── fonts/                          # Bundled Inter v4.1 (opt-in), Carlito & Arimo TTF metrics
 ├── benchmarks/
 │   ├── bench-07-suite-model-sync/      # Verified v0.3 3-tab SaaS model + 6-slide reactive sync proof
-│   ├── bench-06-investor-3way/         # Verified 3-way pitch benchmark (Forma vs Manus 2.0 vs Gemini)
+│   ├── Bench-06-Official/              # Verified 3-way pitch benchmark (Forma vs Manus 2.0 vs Gemini)
+│   ├── Benchmark Sheets/               # OpenCode v0.3 forensic friction report driving v0.3.1
 │   └── lock-slides-regression.mjs      # v0.2 Slides artifact & test regression lock verifier
 ├── engine/
 │   ├── slides/                         # Pre-built forma-slides.exe + forma-slides-cli.exe

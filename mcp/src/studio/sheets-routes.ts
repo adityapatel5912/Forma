@@ -121,6 +121,8 @@ export function createStarterWorkbook(title = "Forma Financial Model"): Workbook
         blocks: [
           {
             kind: "assumptions",
+            id: "Assumptions",
+            extraColumns: [],
             rows: [
               { key: "BaseARR", label: "Q1 Starting ARR", value: 4.0, format: "currency_m", unit: "$M" },
               { key: "GrowthStep", label: "Quarterly Step", value: 0.8, format: "currency_m", unit: "$M / qtr" },
@@ -419,7 +421,7 @@ export async function exportWorkbookBuffer(
 ): Promise<{ buffer: Uint8Array; verifiedBy: string }> {
   const compiled = compileWorkbook(workbook);
   const adapter = createSheetEngineAdapter();
-  const res = await adapter.runBatch(compiled.commands, outPath);
+  const res = await adapter.runBatch(compiled.commands, outPath, { comboId: workbook.combo });
   if (!res.ok) {
     throw new Error(res.errors.join("; ") || "Workbook export failed");
   }

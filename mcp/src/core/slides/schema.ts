@@ -183,6 +183,9 @@ export const ChartTakeawaySlotsSchema = z.object({
     dataLink: z.string().min(1).optional(),
     /** Excel number format for the value axis, injected from the link. */
     numberFormat: z.string().optional(),
+    /** Populated by forma.links: backing workbook sheet name & range for OOXML provenance. */
+    sourceSheet: z.string().min(1).optional(),
+    sourceRange: z.string().min(1).optional(),
   }),
   takeaways: z.array(z.string().min(1)).min(1).max(5),
 });
@@ -269,6 +272,9 @@ export const BentoBlockSchema = z.object({
       dataLink: z.string().min(1).optional(),
       /** Excel number format for the value axis, injected from the link. */
       numberFormat: z.string().optional(),
+      /** Populated by forma.links: backing workbook sheet name & range for OOXML provenance. */
+      sourceSheet: z.string().min(1).optional(),
+      sourceRange: z.string().min(1).optional(),
     })
     .optional(),
 });
