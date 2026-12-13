@@ -128,7 +128,14 @@ function normalizeBlock(
     rawKind === "metric-cards" ||
     rawKind === "metrics"
   ) {
-    const rawItems = (b.items ?? b.cards ?? b.metrics ?? b.kpis ?? []) as unknown[];
+    let rawItems = b.items ?? b.cards ?? b.metrics ?? b.kpis;
+    if (
+      !Array.isArray(rawItems) &&
+      (typeof b.label === "string" || typeof b.title === "string" || typeof b.name === "string")
+    ) {
+      rawItems = [b];
+      fixes.push("kpi block promoted block-level fields into items[]");
+    }
     return {
       kind: "kpi-banner",
       items: Array.isArray(rawItems)
@@ -137,8 +144,16 @@ function normalizeBlock(
             const item: Record<string, unknown> = {
               label: String(r.label ?? r.name ?? r.title ?? "KPI"),
             };
-            if (typeof r.formula === "string") item.formula = r.formula;
-            if (r.value !== undefined) item.value = r.value;
+            if (typeof r.formula === "string") {
+              item.formula = r.formula;
+              if (r.value !== undefined) item.value = r.value;
+            } else if (typeof r.value === "string" && (r.value.trimStart().startsWith("=") || r.value.trimStart().startsWith("@"))) {
+              const trimmed = r.value.trimStart();
+              item.formula = trimmed.startsWith("@") ? `=${trimmed}` : trimmed;
+              fixes.push(`kpi "${item.label}": promoted string value "${r.value}" to formula`);
+            } else if (r.value !== undefined) {
+              item.value = r.value;
+            }
             if (r.format !== undefined) item.format = normalizeColumnType(r.format);
             if (typeof r.delta === "string") item.delta = r.delta;
             else if (typeof r.change === "string") item.delta = r.change;
@@ -183,21 +198,35 @@ function normalizeBlock(
         })
       : [];
 
-    // A `formulaName` on any row implies a visible "Formula Name" column, so the
-    // agent never has to smuggle it in through cellOverrides.
+    const rawHeaders = Array.isArray(b.headers) ? (b.headers as unknown[]).map((h) => String(h)) : undefined;
+    const baseThirdHeader = (rawHeaders?.[2] ?? "Unit").trim().toLowerCase();
     const rawExtraCols = Array.isArray(b.extraColumns) ? (b.extraColumns as unknown[]) : [];
-    const extraColumns = rawExtraCols
-      .filter(isRecord)
-      .map((c, ci) => ({
-        key: String(c.key ?? `extra_${ci + 1}`),
-        header: String(c.header ?? c.label ?? c.key ?? `Extra ${ci + 1}`),
-      }));
-    if (rows.some((r) => typeof r.formulaName === "string") && !extraColumns.some((c) => c.key === "formulaName")) {
-      extraColumns.push({ key: "formulaName", header: "Formula Name" });
+    const seenExtraKeys = new Set<string>();
+    const seenExtraHeaders = new Set<string>([
+      (rawHeaders?.[0] ?? "Assumption").trim().toLowerCase(),
+      (rawHeaders?.[1] ?? "Value").trim().toLowerCase(),
+      baseThirdHeader,
+    ]);
+    const extraColumns: Array<{ key: string; header: string }> = [];
+    for (let ci = 0; ci < rawExtraCols.length; ci += 1) {
+      const colRec = rawExtraCols[ci];
+      if (!isRecord(colRec)) continue;
+      const key = String(colRec.key ?? `extra_${ci + 1}`).trim();
+      const header = String(colRec.header ?? colRec.label ?? colRec.key ?? `Extra ${ci + 1}`).trim();
+      if (!key || seenExtraKeys.has(key) || seenExtraHeaders.has(header.toLowerCase())) continue;
+      seenExtraKeys.add(key);
+      seenExtraHeaders.add(header.toLowerCase());
+      extraColumns.push({ key, header });
+    }
+    if (rows.some((r) => typeof r.formulaName === "string") && !seenExtraKeys.has("formulaName")) {
+      const customFourth = rawHeaders && rawHeaders.length >= 4 ? rawHeaders[3].trim() : "";
+      extraColumns.push({
+        key: "formulaName",
+        header: customFourth && !seenExtraHeaders.has(customFourth.toLowerCase()) ? customFourth : "Formula Name",
+      });
       fixes.push('assumptions.extraColumns += { key: "formulaName", header: "Formula Name" }');
     }
 
-    const rawHeaders = Array.isArray(b.headers) ? (b.headers as unknown[]) : undefined;
     const columnWidths = isRecord(b.columnWidths)
       ? (b.columnWidths as Record<string, number>)
       : undefined;
@@ -205,7 +234,7 @@ function normalizeBlock(
     return {
       kind: "assumptions",
       id: typeof b.id === "string" && b.id.trim().length > 0 ? b.id.trim() : "Assumptions",
-      ...(rawHeaders ? { headers: rawHeaders.map((h) => String(h)) } : {}),
+      ...(rawHeaders ? { headers: rawHeaders.slice(0, 3) } : {}),
       extraColumns,
       ...(columnWidths ? { columnWidths } : {}),
       rows,
@@ -377,6 +406,25 @@ export function normalizeSheetInput(
     ? rawBlocks.map((b) => normalizeBlock(b, tableCounter, fixes))
     : [];
 
+  const rawOverrides = isRecord(raw.cellOverrides) ? raw.cellOverrides : undefined;
+  let cellOverrides: Record<string, string | number | boolean | null> | undefined;
+  const cellFormats: Record<string, string> = isRecord(raw.cellFormats)
+    ? Object.fromEntries(Object.entries(raw.cellFormats).map(([k, v]) => [k, String(v)]))
+    : {};
+  if (rawOverrides) {
+    cellOverrides = {};
+    for (const [k, v] of Object.entries(rawOverrides)) {
+      if (isRecord(v)) {
+        const val = v.formula ?? v.value ?? null;
+        cellOverrides[k] = val as string | number | boolean | null;
+        if (typeof v.format === "string") cellFormats[k] = v.format;
+        else if (typeof v.numberFormat === "string") cellFormats[k] = v.numberFormat;
+      } else {
+        cellOverrides[k] = v as string | number | boolean | null;
+      }
+    }
+  }
+
   return {
     name,
     mode: "native",
@@ -387,17 +435,23 @@ export function normalizeSheetInput(
         : {}),
     lockedRanges,
     blocks,
+    ...(typeof raw.name === "string" && typeof raw.title === "string" && raw.title.trim().length > 0
+      ? { title: raw.title.trim() }
+      : {}),
+    ...(typeof raw.subtitle === "string" && raw.subtitle.trim().length > 0
+      ? { subtitle: raw.subtitle.trim() }
+      : {}),
     ...(typeof raw.hideGridlines === "boolean" ? { hideGridlines: raw.hideGridlines } : {}),
+    ...(typeof raw.fitToWidth === "number" || typeof raw.fitToWidth === "boolean"
+      ? { fitToWidth: raw.fitToWidth }
+      : {}),
+    ...(typeof raw.fitToHeight === "number" || typeof raw.fitToHeight === "boolean"
+      ? { fitToHeight: raw.fitToHeight }
+      : {}),
     ...(typeof raw.freeze === "string" ? { freeze: normalizeRangeRef(raw.freeze).split(":")[0] } : {}),
     ...(typeof raw.printArea === "string" ? { printArea: normalizeRangeRef(raw.printArea) } : {}),
-    ...(isRecord(raw.cellOverrides)
-      ? {
-          cellOverrides: raw.cellOverrides as Record<
-            string,
-            string | number | boolean | null
-          >,
-        }
-      : {}),
+    ...(cellOverrides ? { cellOverrides } : {}),
+    ...(Object.keys(cellFormats).length > 0 ? { cellFormats } : {}),
   };
 }
 
@@ -417,9 +471,15 @@ export function normalizeWorkbookInput(raw: unknown): { spec: WorkbookSpec; fixe
     ? rawSheets.map((s, i) => normalizeSheetInput(s, i, fixes))
     : [];
 
+  const fontFamily =
+    typeof raw.fontFamily === "string" && raw.fontFamily.trim().length > 0
+      ? raw.fontFamily.trim()
+      : undefined;
+
   const spec = WorkbookSpecSchema.parse({
     title,
     combo,
+    ...(fontFamily ? { fontFamily } : {}),
     sheets,
   });
   return { spec, fixes };

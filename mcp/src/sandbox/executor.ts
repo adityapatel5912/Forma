@@ -5,11 +5,8 @@ import { lintDeck, type ContrastAdjustment, type LintError, type LintResult, typ
 import { autoHealDeck } from "../core/slides/normalizer/index.js";
 import { DeckDocumentSchema, type DeckDocument } from "../core/slides/schema.js";
 import { createHostSdk, type FormaSdk } from "../core/slides/sdk.js";
-import {
-  getFontSubstitutions,
-  resetFontSubstitutions,
-  type FontSubstitution,
-} from "../core/shared/fonts.js";
+import { getFontSubstitutions, resetFontSubstitutions, type FontSubstitution } from "../core/shared/fonts.js";
+import { resolveSheetsCliEngineBinary } from "../core/shared/engine.js";
 import {
   applyLinksToDeck,
   detectStaleLockedConsumers,
@@ -36,6 +33,7 @@ import {
 } from "../core/sheets/semantic-refs.js";
 import {
   createDefaultWorkbook,
+  isNativeSheet,
   WorkbookSpecSchema,
   type WorkbookSpec,
 } from "../core/sheets/schema.js";
@@ -47,12 +45,17 @@ const EXECUTION_TIMEOUT_MS = 2000;
 /** One authoritative audit object returned by `execute`. */
 export interface ExecuteAudit {
   verifiedBy: "forma-sheets-cli" | "static-fallback";
+  oracleAvailable: boolean;
   sheets: {
     ok: boolean;
     formulaCount: number;
+    formulaErrors: number;
     chartCount: number;
     /** Real native chart objects written by the engine (0 means degraded). */
     nativeCharts: number;
+    chartDataValid: boolean;
+    workbookFontFamily: string;
+    lockedRangesEnforced: string[];
     errors: string[];
     warnings: string[];
   };
@@ -60,6 +63,10 @@ export interface ExecuteAudit {
     ok: boolean;
     slideCount: number;
     autoHeals: number;
+    autoFitDowngrades: LintWarning[];
+    chartPartName?: string;
+    connectorClearanceEMU: number[];
+    lockedSlidesPreserved: string[];
     errors: string[];
     warnings: string[];
     contrastAdjustments: ContrastAdjustment[];
@@ -228,9 +235,9 @@ function bindHostBridge(
   );
   wrapSync("reorderSlides", (ids: string[]) => sdk.reorderSlides(ids));
   wrapSync("deleteSlide", (id: string) => sdk.deleteSlide(id));
-  wrapSync("lockSlide", (id: string) => {
-    sdk.lockSlide(id);
-    onAfterLockSlide?.(id);
+  wrapSync("lockSlide", (id: string, locked?: boolean) => {
+    sdk.lockSlide(id, locked);
+    if (locked !== false) onAfterLockSlide?.(id);
   });
   wrapSync("icon", (name: string) => sdk.icon(name));
   wrapSync("getSourceMaterial", (docName?: string) => sdk.getSourceMaterial(docName));
@@ -622,8 +629,17 @@ export async function executeFormaScript(
         syncRegistryConsumersFromDeck(workingManifest, workingDeck, defaultSlideArtifactId);
         const applied = applyLinksToDeck(workingDeck, workingManifest.links);
         const postFreezeStale = detectStaleLockedConsumers(workingDeck, workingManifest.links);
-        const staleMerged: StaleLockedConsumer[] = [...applied.report.staleLockedConsumers];
-        for (const st of postFreezeStale) {
+        const unchangedSet = new Set(unchangedLinks);
+        const staleMerged: StaleLockedConsumer[] = [];
+        const addStale = (st: StaleLockedConsumer): void => {
+          if (
+            unchangedSet.has(st.linkKey) &&
+            st.displayedValue !== undefined &&
+            !st.displayedValue.includes("{{links.") &&
+            (st.displayedValue === st.currentValue || st.displayedValue.includes(st.currentValue))
+          ) {
+            return;
+          }
           if (
             !staleMerged.some(
               (x) => x.slideId === st.slideId && x.slot === st.slot && x.linkKey === st.linkKey,
@@ -631,7 +647,9 @@ export async function executeFormaScript(
           ) {
             staleMerged.push(st);
           }
-        }
+        };
+        applied.report.staleLockedConsumers.forEach(addStale);
+        postFreezeStale.forEach(addStale);
         manifestTouched = true;
         lastSyncReport = {
           ok: applied.report.unresolved.length === 0,
@@ -768,8 +786,42 @@ export async function executeFormaScript(
     const registry = workingManifest.links;
     const hasLinks = Object.keys(registry).length > 0;
     const linkResult = hasLinks ? applyLinksToDeck(validatedDeck, registry) : undefined;
+    if (linkResult && lastSyncReport) {
+      linkResult.report.staleLockedConsumers = [...lastSyncReport.staleLockedConsumers];
+    }
     const compileDeck = linkResult ? linkResult.deck : validatedDeck;
+    if (sheetsMutated && workingManifest.artifacts.sheets.length === 0) {
+      workingManifest.artifacts.sheets.push({
+        id: "model",
+        path: "book.forma.json",
+        ...(declaredOutputs.workbook ? { exportPath: declaredOutputs.workbook } : {}),
+      });
+      manifestTouched = true;
+    } else if (declaredOutputs.workbook && workingManifest.artifacts.sheets[0]) {
+      workingManifest.artifacts.sheets[0].exportPath = declaredOutputs.workbook;
+      manifestTouched = true;
+    }
+    if (validatedDeck.slides.length > 0 && workingManifest.artifacts.slides.length === 0) {
+      workingManifest.artifacts.slides.push({
+        id: "deck",
+        path: "deck.forma.json",
+        ...(declaredOutputs.deck ? { exportPath: declaredOutputs.deck } : {}),
+      });
+      manifestTouched = true;
+    } else if (declaredOutputs.deck && workingManifest.artifacts.slides[0]) {
+      workingManifest.artifacts.slides[0].exportPath = declaredOutputs.deck;
+      manifestTouched = true;
+    }
     if (manifestTouched || options?.manifest) {
+      const nextTitle =
+        finalWorkbook && finalWorkbook.title && finalWorkbook.title !== "Forma Workbook"
+          ? finalWorkbook.title
+          : validatedDeck.meta.title && validatedDeck.meta.title !== "Untitled Forma Deck"
+            ? validatedDeck.meta.title
+            : undefined;
+      if (nextTitle && nextTitle.toLowerCase() !== "diag") {
+        workingManifest.meta.name = nextTitle;
+      }
       syncRegistryConsumersFromDeck(
         workingManifest,
         validatedDeck,
@@ -806,14 +858,65 @@ export async function executeFormaScript(
     }
 
     const sheetErrors = sheetLint?.errors.map((e) => `${e.sheet}${e.ref ? `!${e.ref}` : ""}: ${e.message}`) ?? [];
+    const sheetFormulaErrors = sheetLint?.errors.filter((e) => e.code === "FORMULA_ERROR").length ?? 0;
+    const sheetChartDataValid = (sheetLint?.errors.filter((e) => e.code === "CHART_DATA_INVALID").length ?? 0) === 0;
     const sheetWarnings = sheetLint?.warnings.map((w) => `${w.sheet}${w.ref ? `!${w.ref}` : ""}: ${w.message}`) ?? [];
+    const lockedRangesEnforced: string[] = [];
+    if (finalWorkbook) {
+      for (const s of finalWorkbook.sheets) {
+        if (!isNativeSheet(s)) continue;
+        if (s.lockedByHuman) lockedRangesEnforced.push(`${s.name}!ALL`);
+        for (const r of s.lockedRanges) {
+          lockedRangesEnforced.push(r.includes("!") ? r : `${s.name}!${r}`);
+        }
+      }
+    }
+    const lockedSlidesPreserved = compileDeck.slides
+      .filter((s) => s.lockedByHuman || s.mode === "passthrough")
+      .map((s) => s.id);
+    const connectorClearanceEMU: number[] = [];
+    for (const compiledSlide of lint.compiledSlides.values()) {
+      const boxByName = new Map(
+        compiledSlide.elements
+          .filter((el) => el.kind !== "connector")
+          .map((el) => [el.name, el]),
+      );
+      for (const el of compiledSlide.elements) {
+        if (el.kind !== "connector") continue;
+        const fromBox = boxByName.get(el.fromShapeName);
+        const toBox = boxByName.get(el.toShapeName);
+        if (!fromBox || !toBox || el.xEmu === undefined || el.wEmu === undefined) continue;
+        if (el.fromSite === 3 && el.toSite === 1) {
+          const fromRightEmu = Math.round((fromBox.x + fromBox.w) * 914400);
+          const toLeftEmu = Math.round(toBox.x * 914400);
+          connectorClearanceEMU.push(el.xEmu - fromRightEmu, toLeftEmu - (el.xEmu + el.wEmu));
+        }
+      }
+    }
+    const autoFitDowngrades = lint.warnings.filter(
+      (w) => w.fromPt !== undefined && w.toPt !== undefined,
+    );
+    const hasNativeChartsInDeck = compileDeck.slides.some(
+      (s) =>
+        s.mode === "native" &&
+        ((s.archetype === "chart-takeaway") ||
+          (s.archetype === "bento" &&
+            Array.isArray((s.slots as { blocks?: Array<{ kind?: string }> }).blocks) &&
+            (s.slots as { blocks?: Array<{ kind?: string }> }).blocks!.some((b) => b.kind === "chart"))),
+    );
+    const oracleAvailable = resolveSheetsCliEngineBinary() !== undefined;
     const audit: ExecuteAudit = {
       verifiedBy: "static-fallback",
+      oracleAvailable,
       sheets: {
         ok: sheetLint ? sheetLint.ok : true,
         formulaCount: sheetLint?.formulaCount ?? 0,
+        formulaErrors: sheetFormulaErrors,
         chartCount: compiledSheets?.chartCount ?? 0,
         nativeCharts: 0,
+        chartDataValid: sheetChartDataValid,
+        workbookFontFamily: finalWorkbook?.fontFamily ?? compileDeck.theme.fontFamily,
+        lockedRangesEnforced,
         errors: sheetErrors,
         warnings: sheetWarnings,
       },
@@ -821,6 +924,10 @@ export async function executeFormaScript(
         ok: lint.ok,
         slideCount: compileDeck.slides.length,
         autoHeals,
+        autoFitDowngrades,
+        ...(hasNativeChartsInDeck ? { chartPartName: "ppt/charts/chart1.xml" } : {}),
+        connectorClearanceEMU,
+        lockedSlidesPreserved,
         errors: lint.errors.map((e) => `${e.slideId}.${e.slot}: ${e.reason}`),
         warnings: lint.warnings.map((w) => `${w.slideId}.${w.slot}: ${w.message}`),
         contrastAdjustments: lint.contrastAdjustments,

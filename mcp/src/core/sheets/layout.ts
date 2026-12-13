@@ -80,6 +80,10 @@ export type PlacedBlock =
 
 export interface SheetLayout {
   sheetName: string;
+  bannerTitle?: string;
+  bannerSubtitle?: string;
+  bannerTitleRow?: number;
+  bannerSubtitleRow?: number;
   blocks: PlacedBlock[];
   freezeCell: string;
   printArea: string;
@@ -91,8 +95,8 @@ export interface SheetLayout {
   requiredWidths: Record<string, number>;
 }
 
-const CHART_WIDTH_COLS = 6;
-const CHART_HEIGHT_ROWS = 12;
+const CHART_WIDTH_COLS = 7;
+const CHART_HEIGHT_ROWS = 14;
 
 export function boxesCollideWithGutter(a: SheetRect, b: SheetRect, gutter = 1): boolean {
   return rectsOverlap(a, b, gutter);
@@ -142,6 +146,20 @@ export function resolveSheetLayout(
   const tableBoxes = new Map<string, SheetRect>();
 
   let cursorRow = 1;
+  let bannerTitleRow: number | undefined;
+  let bannerSubtitleRow: number | undefined;
+  const bannerTitle = sheet.title?.trim();
+  const bannerSubtitle = sheet.subtitle?.trim();
+  if (bannerTitle) {
+    bannerTitleRow = cursorRow;
+    cursorRow += 1;
+    if (bannerSubtitle) {
+      bannerSubtitleRow = cursorRow;
+      cursorRow += 1;
+    }
+    occupied.push({ r1: 1, c1: 1, r2: cursorRow - 1, c2: 4 });
+    cursorRow += 1; // visual spacer row between title banner and first block
+  }
   let maxContentCol = 1;
   let firstTableHeaderRow: number | undefined;
   let firstTableCols = 0;
@@ -347,6 +365,8 @@ export function resolveSheetLayout(
 
   return {
     sheetName: sheet.name,
+    ...(bannerTitle ? { bannerTitle, bannerTitleRow } : {}),
+    ...(bannerSubtitle ? { bannerSubtitle, bannerSubtitleRow } : {}),
     blocks: placed,
     freezeCell,
     printArea,

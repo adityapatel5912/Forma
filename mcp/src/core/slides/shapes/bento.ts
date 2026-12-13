@@ -1,5 +1,11 @@
 import type { ComboShapeLanguage } from "../combos/index.js";
 import type { CompiledElement, TextRunSpec } from "../archetypes.js";
+import {
+  resolveAccentTextColor,
+  resolveAccessibleGraphicColor,
+  resolveChartSeriesPalette,
+  resolveThemeBorderColor,
+} from "../contrast.js";
 import type { DiagramType, NativeSlide, ThemeTokens } from "../schema.js";
 import {
   compileDiagramElements,
@@ -39,8 +45,8 @@ export interface BentoBlockInput {
   chart?: {
     type: "bar" | "line";
     title?: string;
-    labels: string[];
-    series: Array<{ name: string; values: number[] }>;
+    labels?: string[];
+    series?: Array<{ name: string; values: number[] }>;
     dataLink?: string;
     sourceSheet?: string;
     sourceRange?: string;
@@ -156,9 +162,7 @@ export function resolveCollisions(
 }
 
 function bentoBorderColor(theme: ThemeTokens, shape?: ComboShapeLanguage): string {
-  if (shape) return shape.borderColor;
-  const bg = theme.colors.background.toLowerCase();
-  return bg === "#0f172a" || bg === "#0e0e10" || bg === "#111214" ? "#334155" : "#E2E8F0";
+  return resolveThemeBorderColor(theme.colors, shape?.borderColor);
 }
 
 function pickContrastColor(bgHex: string, preferred: string): string {
@@ -181,14 +185,24 @@ export function compileBentoBlocks(
   slide: NativeSlide,
   theme: ThemeTokens,
   shape?: ComboShapeLanguage,
+  options?: { editorial?: boolean },
 ): CompiledElement[] {
   const s = slide.slots as { heading: string; blocks: BentoBlockInput[] };
   const elements: CompiledElement[] = [];
+  const editorial = options?.editorial === true;
   const radius = shape?.cardRadiusIn ?? 0.083;
-  const border = bentoBorderColor(theme, shape);
-  const strokeW = shape?.borderWidthPt ?? 0.75;
+  const border = resolveThemeBorderColor(theme.colors, shape?.borderColor);
+  const strokeW = editorial ? 1.0 : (shape?.borderWidthPt ?? 0.75);
   const bodyFontPt = slide.layoutHints?.fontPt ?? Math.min(16, theme.typeScalePt.body);
-  const padX = slide.layoutHints?.padTight ? 0.16 : 0.24;
+  const padX = slide.layoutHints?.padTight ? 0.16 : editorial ? 0.2 : 0.24;
+  const kpiPt = editorial
+    ? theme.fontFamilyDisplay
+      ? Math.max(44, theme.typeScalePt.kpi ?? 44)
+      : Math.max(36, theme.typeScalePt.kpi ?? 40)
+    : Math.min(34, theme.typeScalePt.display);
+  const displayFont = theme.fontFamilyDisplay ?? theme.fontFamily;
+  const accentTextOnSurface = theme.colors.accentText ?? theme.colors.accent;
+  const safePrimaryOnSurface = resolveAccessibleGraphicColor(theme.colors.primary, theme.colors.surface, 3.0);
 
   const rects = resolveCollisions(
     s.blocks.map((b, idx) => ({
@@ -196,6 +210,7 @@ export function compileBentoBlocks(
       colSpan: b.colSpan ?? 6,
       rowSpan: b.rowSpan ?? 1,
     })),
+    editorial ? { x: 0.7, y: 1.6, w: 11.933, h: 5.18 } : undefined,
   );
 
   s.blocks.forEach((blk, idx) => {
@@ -226,8 +241,8 @@ export function compileBentoBlocks(
       x,
       y,
       w,
-      h: shape?.accentBarHeightIn ?? 0.045,
-      fill: idx % 2 === 0 ? theme.colors.primary : theme.colors.accent,
+      h: editorial ? 0.06 : (shape?.accentBarHeightIn ?? 0.045),
+      fill: idx % 2 === 0 ? safePrimaryOnSurface : theme.colors.accent,
     });
 
     if (blk.kind === "diagram" && blk.nodes && blk.nodes.length >= 2) {
@@ -279,7 +294,7 @@ export function compileBentoBlocks(
           h: Math.min(1.4, h - 0.5),
           viewBox: 24,
           paths: [blk.svgPath],
-          color: theme.colors.primary,
+          color: resolveAccessibleGraphicColor(theme.colors.primary, theme.colors.surface, 3.0),
         });
         return;
       }
@@ -350,19 +365,23 @@ export function compileBentoBlocks(
         slotPath: `blocks[${idx}].chart`,
         morphKey: mKey ? `${mKey}_chart` : undefined,
         x: x + 0.16,
-        y: cTitle ? y + 0.48 : y + 0.14,
+        y: cTitle ? y + 0.56 : y + 0.14,
         w: w - 0.32,
-        h: cTitle ? Math.max(1.0, h - 0.6) : h - 0.28,
+        h: cTitle ? Math.max(1.0, h - 0.68) : h - 0.28,
         chartType: blk.chart.type,
         title: cTitle,
-        labels: blk.chart.labels,
-        series: blk.chart.series,
-        colors: [theme.colors.primary, theme.colors.accent, theme.colors.textPrimary, theme.colors.textMuted],
+        labels: blk.chart.labels ?? [],
+        series: blk.chart.series ?? [],
+        colors: resolveChartSeriesPalette(theme.colors),
         textColor: theme.colors.textPrimary,
+        mutedColor: theme.colors.textMuted,
         bgColor: theme.colors.surface,
+        borderColor: border,
+        fontFace: theme.fontFamily,
         ...(blk.chart.dataLink ? { dataLink: blk.chart.dataLink } : {}),
         ...(blk.chart.sourceSheet ? { sourceSheet: blk.chart.sourceSheet } : {}),
         ...(blk.chart.sourceRange ? { sourceRange: blk.chart.sourceRange } : {}),
+        ...(editorial ? { editorialChart: true } : {}),
       });
       return;
     }
@@ -382,7 +401,7 @@ export function compileBentoBlocks(
         h: 0.32,
         viewBox: 24,
         paths: ico.paths,
-        color: idx % 2 === 0 ? theme.colors.primary : theme.colors.accent,
+        color: idx % 2 === 0 ? safePrimaryOnSurface : theme.colors.accent,
         iconName: ico.name,
       });
       contentX = x + padX + 0.42;
@@ -398,13 +417,15 @@ export function compileBentoBlocks(
         x: contentX,
         y: y + 0.18,
         w: contentW,
-        h: 0.4,
+        h: editorial ? 0.42 : 0.4,
         fontFace: theme.fontFamily,
-        fontSizePt: 13,
+        fontSizePt: editorial ? 12 : 13,
         minFontSizePt: 10,
-        color: theme.colors.textMuted,
+        color: editorial ? "#6E6E73" : theme.colors.textMuted,
         bgColor: theme.colors.surface,
-        runs: [{ text: blk.label ?? blk.title ?? "Metric" }],
+        bold: editorial ? true : undefined,
+        ...(editorial ? { marginIn: [0.14, 0.18, 0.14, 0.18] as [number, number, number, number] } : {}),
+        runs: [{ text: editorial ? (blk.label ?? blk.title ?? "Metric").toUpperCase() : (blk.label ?? blk.title ?? "Metric"), bold: editorial }],
       });
       elements.push({
         kind: "text",
@@ -413,16 +434,17 @@ export function compileBentoBlocks(
         slotPath: `blocks[${idx}].value`,
         morphKey: mKey ? `${mKey}_val` : undefined,
         x: x + padX,
-        y: y + 0.65,
+        y: editorial ? y + 0.64 : y + 0.65,
         w: w - padX * 2,
-        h: Math.max(0.75, h - 1.25),
-        fontFace: theme.fontFamily,
-        fontSizePt: Math.min(34, theme.typeScalePt.display),
+        h: Math.max(0.75, h - (editorial ? 1.18 : 1.25)),
+        fontFace: displayFont,
+        fontSizePt: kpiPt,
         minFontSizePt: 20,
-        color: theme.colors.textPrimary,
+        color: idx === 0 && editorial ? accentTextOnSurface : theme.colors.textPrimary,
         bgColor: theme.colors.surface,
         bold: true,
         valign: "middle",
+        ...(editorial ? { marginIn: [0.14, 0.18, 0.14, 0.18] as [number, number, number, number] } : {}),
         runs: [{ text: blk.value ?? "—", bold: true }],
       });
       if (blk.delta) {
@@ -438,7 +460,7 @@ export function compileBentoBlocks(
           fontFace: theme.fontFamily,
           fontSizePt: 12,
           minFontSizePt: 10,
-          color: pickContrastColor(theme.colors.surface, theme.colors.accent),
+          color: accentTextOnSurface,
           bgColor: theme.colors.surface,
           bold: true,
           runs: [{ text: blk.delta, bold: true }],
@@ -448,12 +470,21 @@ export function compileBentoBlocks(
     }
 
     const runs: TextRunSpec[] = [];
+    const looksLikeKpiBody =
+      editorial &&
+      blk.kind === "callout" &&
+      typeof blk.body === "string" &&
+      !blk.items &&
+      (/^\s*(\$[\d.,]+|\d+(\.\d+)?[%x])/.test(blk.body) || blk.body.trim().length <= 16);
     if (blk.title) {
       runs.push({
-        text: blk.title,
+        text: editorial ? blk.title.toUpperCase() : blk.title,
         bold: true,
         breakLine: Boolean(blk.body || (blk.items && blk.items.length > 0)),
-        color: pickContrastColor(theme.colors.surface, theme.colors.primary),
+        color: editorial
+          ? "#6E6E73"
+          : pickContrastColor(theme.colors.surface, theme.colors.primary),
+        ...(editorial ? { fontSizePt: 12 } : {}),
       });
     }
     if (blk.items && blk.items.length > 0) {
@@ -468,7 +499,8 @@ export function compileBentoBlocks(
     } else if (blk.body) {
       runs.push({
         text: blk.kind === "quote" ? `“${blk.body}”` : blk.body,
-        color: theme.colors.textPrimary,
+        color: idx === 0 && looksLikeKpiBody ? accentTextOnSurface : theme.colors.textPrimary,
+        ...(looksLikeKpiBody ? { bold: true, fontSizePt: Math.min(44, kpiPt) } : {}),
       });
     }
     if (blk.attribution) {
@@ -492,7 +524,10 @@ export function compileBentoBlocks(
       color: theme.colors.textPrimary,
       bgColor: theme.colors.surface,
       italic: blk.kind === "quote",
+      valign: looksLikeKpiBody ? "middle" : "top",
+      ...(editorial ? { marginIn: [0.14, 0.18, 0.14, 0.18] as [number, number, number, number] } : {}),
       lineSpacingMultiple: slide.layoutHints?.lineSpacing ?? 1.15,
+      ...(blk.items && blk.items.length > 0 ? { paraSpaceBeforePt: 7 } : {}),
       runs,
     });
   });

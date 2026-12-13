@@ -1,13 +1,28 @@
 import { getComboPreset, getSlideThemeForCombo, type ComboShapeLanguage } from "./combos/index.js";
-import { resolveAccessibleTextColor, type ContrastAdjustment } from "./contrast.js";
+import {
+  resolveAccessibleGraphicColor,
+  resolveAccessibleTextColor,
+  resolveChartSeriesPalette,
+  resolveThemeBorderColor,
+  type ContrastAdjustment,
+} from "./contrast.js";
 import { compileBentoBlocks } from "./shapes/bento.js";
 import { compileDiagramElements, type DiagramEdgeInput, type DiagramNodeInput } from "./shapes/diagrams.js";
 import type {
   Archetype,
   DiagramType,
   NativeSlide,
+  StyleVersion,
   ThemeTokens,
 } from "./schema.js";
+
+export interface EditorialCompileContext {
+  editorial: boolean;
+  slideIndex: number;
+  totalSlides: number;
+  deckTitle: string;
+  shape?: ComboShapeLanguage;
+}
 
 export const SLIDE_WIDTH_IN = 13.333;
 export const SLIDE_HEIGHT_IN = 7.5;
@@ -18,6 +33,7 @@ export interface TextRunSpec {
   breakLine?: boolean;
   bold?: boolean;
   color?: string;
+  fontSizePt?: number;
 }
 
 export interface CompiledTextElement {
@@ -40,6 +56,10 @@ export interface CompiledTextElement {
   align?: "left" | "center" | "right";
   valign?: "top" | "middle" | "bottom";
   lineSpacingMultiple?: number;
+  /** Paragraph space before each bullet in points (emits `<a:spcBef>`). */
+  paraSpaceBeforePt?: number;
+  /** Internal text-frame margins `[top, right, bottom, left]` in inches. */
+  marginIn?: [number, number, number, number];
   runs: TextRunSpec[];
 }
 
@@ -83,6 +103,10 @@ export interface CompiledConnectorElement {
   y: number;
   w: number;
   h: number;
+  xEmu?: number;
+  yEmu?: number;
+  wEmu?: number;
+  hEmu?: number;
   fromShapeName: string;
   toShapeName: string;
   fromSite: number; // 0=top, 1=left, 2=bottom, 3=right
@@ -114,8 +138,11 @@ export interface CompiledTableElement {
   altRowBg: string;
   textColor: string;
   borderColor: string;
+  accentColor?: string;
+  rowHeights?: number[];
   headers: string[];
   rows: string[][];
+  highlightColIdx?: number;
 }
 
 export interface CompiledChartElement {
@@ -134,10 +161,14 @@ export interface CompiledChartElement {
   series: Array<{ name: string; values: number[] }>;
   colors: string[];
   textColor: string;
+  mutedColor?: string;
   bgColor: string;
+  borderColor?: string;
+  fontFace?: string;
   dataLink?: string;
   sourceSheet?: string;
   sourceRange?: string;
+  editorialChart?: boolean;
 }
 
 export type CompiledElement =
@@ -153,16 +184,15 @@ export interface CompiledSlide {
   archetype: Archetype;
   background: string;
   elements: CompiledElement[];
+  notesText?: string;
 }
 
 function shapeName(slideId: string, suffix: string): string {
   return `forma_${slideId}_${suffix}`;
 }
 
-function cardBorderColor(theme: ThemeTokens, shape?: ComboShapeLanguage): string {
-  if (shape) return shape.borderColor;
-  const bg = theme.colors.background.toLowerCase();
-  return bg === "#0f172a" || bg === "#0e0e10" || bg === "#111214" ? "#334155" : "#E2E8F0";
+function cardBorderColor(theme: ThemeTokens, shape?: ComboShapeLanguage, _editorial?: boolean): string {
+  return resolveThemeBorderColor(theme.colors, shape?.borderColor);
 }
 
 function luminance(hex: string): number {
@@ -182,11 +212,89 @@ function pickContrastOn(bgHex: string, preferred: string): string {
   return bgL > 0.35 ? "#0F172A" : "#FFFFFF";
 }
 
+function displayFont(theme: ThemeTokens): string {
+  return theme.fontFamilyDisplay ?? theme.fontFamily;
+}
+
+function monoFont(theme: ThemeTokens): string {
+  return theme.fontFamilyMono ?? theme.fontFamily;
+}
+
 function buildHeader(
   slideId: string,
   heading: string,
   theme: ThemeTokens,
+  ctx?: EditorialCompileContext,
+  eyebrowText?: string,
+  defaultTag = "OVERVIEW",
 ): CompiledElement[] {
+  if (ctx?.editorial) {
+    const num = String(ctx.slideIndex + 1).padStart(2, "0");
+    const rawEyebrow = eyebrowText?.trim() || `${num}  /  ${defaultTag}`;
+    const headingPt = Math.max(36, theme.typeScalePt.heading >= 36 ? theme.typeScalePt.heading : 38);
+    return [
+      {
+        kind: "text",
+        name: shapeName(slideId, "eyebrow"),
+        targetGroup: "chrome",
+        slotPath: "eyebrow",
+        x: 0.7,
+        y: 0.24,
+        w: 11.933,
+        h: 0.32,
+        fontFace: monoFont(theme),
+        fontSizePt: 12,
+        minFontSizePt: 11,
+        color: "#6E6E73",
+        bgColor: theme.colors.background,
+        bold: true,
+        align: "left",
+        valign: "bottom",
+        runs: [{ text: rawEyebrow.toUpperCase(), bold: true }],
+      },
+      {
+        kind: "text",
+        name: shapeName(slideId, "heading"),
+        targetGroup: "heading",
+        slotPath: "heading",
+        x: 0.7,
+        y: 0.54,
+        w: 11.933,
+        h: 0.9,
+        fontFace: displayFont(theme),
+        fontSizePt: headingPt,
+        minFontSizePt: 36,
+        color: theme.colors.textPrimary,
+        bgColor: theme.colors.background,
+        bold: true,
+        align: "left",
+        valign: "middle",
+        lineSpacingMultiple: 1.05,
+        runs: [{ text: heading, bold: true }],
+      },
+      {
+        kind: "rect",
+        name: shapeName(slideId, "heading_rule_track"),
+        targetGroup: "chrome",
+        x: 0.7,
+        y: 1.47,
+        w: 11.933,
+        h: 0.014,
+        fill: cardBorderColor(theme, ctx.shape, true),
+      },
+      {
+        kind: "rect",
+        name: shapeName(slideId, "heading_rule"),
+        targetGroup: "chrome",
+        x: 0.7,
+        y: 1.455,
+        w: 0.85,
+        h: 0.045,
+        fill: theme.colors.accent,
+      },
+    ];
+  }
+
   return [
     {
       kind: "text",
@@ -197,7 +305,7 @@ function buildHeader(
       y: 0.45,
       w: 11.933,
       h: 0.72,
-      fontFace: theme.fontFamily,
+      fontFace: displayFont(theme),
       fontSizePt: theme.typeScalePt.heading,
       minFontSizePt: Math.max(18, theme.typeScalePt.heading - 4),
       color: theme.colors.textPrimary,
@@ -220,8 +328,192 @@ function buildHeader(
   ];
 }
 
-function compileTitleSlide(slide: NativeSlide, theme: ThemeTokens): CompiledElement[] {
-  const s = slide.slots as { title: string; subtitle?: string; footer?: string };
+function appendEditorialFooter(
+  elements: CompiledElement[],
+  slideId: string,
+  theme: ThemeTokens,
+  ctx?: EditorialCompileContext,
+): void {
+  if (!ctx?.editorial) return;
+  const pageLabel = `${String(ctx.slideIndex + 1).padStart(2, "0")} / ${String(Math.max(1, ctx.totalSlides)).padStart(2, "0")}`;
+  elements.push(
+    {
+      kind: "rect",
+      name: shapeName(slideId, "footer_track"),
+      targetGroup: "chrome",
+      x: 0.7,
+      y: 6.98,
+      w: 11.933,
+      h: 0.01,
+      fill: cardBorderColor(theme, ctx.shape, true),
+    },
+    {
+      kind: "text",
+      name: shapeName(slideId, "footer_title"),
+      targetGroup: "chrome",
+      slotPath: "footer.title",
+      x: 0.7,
+      y: 7.02,
+      w: 8.8,
+      h: 0.34,
+      fontFace: theme.fontFamily,
+      fontSizePt: 10,
+      minFontSizePt: 9,
+      color: "#6E6E73",
+      bgColor: theme.colors.background,
+      align: "left",
+      valign: "middle",
+      runs: [{ text: (ctx.deckTitle || "Forma Presentation").toUpperCase() }],
+    },
+    {
+      kind: "text",
+      name: shapeName(slideId, "footer_page"),
+      targetGroup: "chrome",
+      slotPath: "footer.page",
+      x: 9.6,
+      y: 7.02,
+      w: 3.033,
+      h: 0.34,
+      fontFace: theme.fontFamily,
+      fontSizePt: 10,
+      minFontSizePt: 9,
+      color: "#6E6E73",
+      bgColor: theme.colors.background,
+      bold: true,
+      align: "right",
+      valign: "middle",
+      runs: [{ text: pageLabel, bold: true }],
+    },
+  );
+}
+
+function compileTitleSlide(
+  slide: NativeSlide,
+  theme: ThemeTokens,
+  ctx?: EditorialCompileContext,
+): CompiledElement[] {
+  const s = slide.slots as { eyebrow?: string; title: string; subtitle?: string; footer?: string };
+  if (ctx?.editorial) {
+    const coverPt = theme.fontFamilyDisplay
+      ? Math.max(112, theme.typeScalePt.display)
+      : Math.max(88, theme.typeScalePt.display >= 80 ? theme.typeScalePt.display : 88);
+    const elements: CompiledElement[] = [
+      {
+        kind: "rect",
+        name: shapeName(slide.id, "cover_top_rule"),
+        targetGroup: "chrome",
+        x: 0.9,
+        y: 0.62,
+        w: 11.533,
+        h: 0.014,
+        fill: cardBorderColor(theme, ctx.shape, true),
+      },
+      {
+        kind: "text",
+        name: shapeName(slide.id, "cover_eyebrow"),
+        targetGroup: "chrome",
+        slotPath: "eyebrow",
+        x: 0.9,
+        y: 0.72,
+        w: 11.533,
+        h: 0.34,
+        fontFace: monoFont(theme),
+        fontSizePt: 12,
+        minFontSizePt: 11,
+        color: "#6E6E73",
+        bgColor: theme.colors.background,
+        bold: true,
+        align: "left",
+        valign: "top",
+        runs: [{ text: (s.eyebrow?.trim() || "01 / COVER").toUpperCase(), bold: true }],
+      },
+      {
+        kind: "rect",
+        name: shapeName(slide.id, "accent_bar"),
+        targetGroup: "chrome",
+        x: 0.9,
+        y: 1.38,
+        w: 0.08,
+        h: 3.35,
+        fill: theme.colors.accent,
+      },
+      {
+        kind: "text",
+        name: shapeName(slide.id, "title"),
+        targetGroup: "title",
+        slotPath: "title",
+        x: 1.18,
+        y: 1.15,
+        w: 11.253,
+        h: 3.92,
+        fontFace: displayFont(theme),
+        fontSizePt: coverPt,
+        minFontSizePt: Math.min(80, coverPt),
+        color: theme.colors.textPrimary,
+        bgColor: theme.colors.background,
+        bold: true,
+        align: "left",
+        valign: "middle",
+        lineSpacingMultiple: 1.05,
+        runs: [{ text: s.title, bold: true }],
+      },
+    ];
+
+    if (s.subtitle) {
+      elements.push({
+        kind: "text",
+        name: shapeName(slide.id, "subtitle"),
+        targetGroup: "subtitle",
+        slotPath: "subtitle",
+        x: 1.18,
+        y: 5.15,
+        w: 11.253,
+        h: 0.95,
+        fontFace: theme.fontFamily,
+        fontSizePt: Math.max(18, theme.typeScalePt.body),
+        minFontSizePt: theme.typeScalePt.bodyMin,
+        color: theme.colors.textMuted,
+        bgColor: theme.colors.background,
+        align: "left",
+        valign: "top",
+        lineSpacingMultiple: 1.25,
+        runs: [{ text: s.subtitle }],
+      });
+    }
+
+    if (s.footer) {
+      elements.push({
+        kind: "rect",
+        name: shapeName(slide.id, "footer_rule"),
+        targetGroup: "chrome",
+        x: 0.9,
+        y: 6.28,
+        w: 11.533,
+        h: 0.014,
+        fill: cardBorderColor(theme, ctx.shape, true),
+      });
+      elements.push({
+        kind: "text",
+        name: shapeName(slide.id, "footer"),
+        targetGroup: "footer",
+        slotPath: "footer",
+        x: 0.9,
+        y: 6.42,
+        w: 11.533,
+        h: 0.45,
+        fontFace: theme.fontFamily,
+        fontSizePt: Math.max(11, theme.typeScalePt.caption),
+        minFontSizePt: 10,
+        color: theme.colors.textMuted,
+        bgColor: theme.colors.background,
+        align: "left",
+        valign: "middle",
+        runs: [{ text: s.footer }],
+      });
+    }
+    return elements;
+  }
+
   const elements: CompiledElement[] = [
     {
       kind: "rect",
@@ -252,7 +544,7 @@ function compileTitleSlide(slide: NativeSlide, theme: ThemeTokens): CompiledElem
       y: 1.95,
       w: 11.1,
       h: 1.75,
-      fontFace: theme.fontFamily,
+      fontFace: displayFont(theme),
       fontSizePt: theme.typeScalePt.display,
       minFontSizePt: 26,
       color: theme.colors.textPrimary,
@@ -318,15 +610,20 @@ function compileTitleSlide(slide: NativeSlide, theme: ThemeTokens): CompiledElem
   return elements;
 }
 
-function compileAgendaSlide(slide: NativeSlide, theme: ThemeTokens): CompiledElement[] {
+function compileAgendaSlide(
+  slide: NativeSlide,
+  theme: ThemeTokens,
+  ctx?: EditorialCompileContext,
+): CompiledElement[] {
   const s = slide.slots as {
+    eyebrow?: string;
     heading: string;
     items: Array<{ number?: string; title: string; description?: string }>;
   };
-  const elements: CompiledElement[] = buildHeader(slide.id, s.heading, theme);
+  const elements: CompiledElement[] = buildHeader(slide.id, s.heading, theme, ctx, s.eyebrow, "AGENDA");
   const count = s.items.length;
-  const startY = 1.65;
-  const availH = 5.25;
+  const startY = ctx?.editorial ? 1.54 : 1.65;
+  const availH = ctx?.editorial ? 5.2 : 5.25;
   const gap = 0.18;
   const rowH = (availH - gap * (count - 1)) / count;
 
@@ -343,8 +640,8 @@ function compileAgendaSlide(slide: NativeSlide, theme: ThemeTokens): CompiledEle
       w: 11.933,
       h: rowH,
       fill: theme.colors.surface,
-      stroke: cardBorderColor(theme),
-      strokeWidthPt: 0.75,
+      stroke: cardBorderColor(theme, ctx?.shape),
+      strokeWidthPt: ctx?.editorial ? 0.5 : 0.75,
       radiusIn: 0.08,
     });
 
@@ -354,9 +651,12 @@ function compileAgendaSlide(slide: NativeSlide, theme: ThemeTokens): CompiledEle
       targetGroup: "items",
       x: 0.7,
       y,
-      w: 0.08,
+      w: ctx?.editorial ? 0.05 : 0.08,
       h: rowH,
-      fill: idx % 2 === 0 ? theme.colors.primary : theme.colors.accent,
+      fill:
+        idx % 2 === 0
+          ? resolveAccessibleGraphicColor(theme.colors.primary, theme.colors.surface, 3.0)
+          : theme.colors.accent,
     });
 
     elements.push({
@@ -368,9 +668,9 @@ function compileAgendaSlide(slide: NativeSlide, theme: ThemeTokens): CompiledEle
       y,
       w: 0.85,
       h: rowH,
-      fontFace: theme.fontFamily,
+      fontFace: displayFont(theme),
       fontSizePt: theme.typeScalePt.heading,
-      color: theme.colors.primary,
+      color: resolveAccessibleGraphicColor(theme.colors.primary, theme.colors.surface, 3.0),
       bgColor: theme.colors.surface,
       bold: true,
       align: "center",
@@ -405,6 +705,7 @@ function compileAgendaSlide(slide: NativeSlide, theme: ThemeTokens): CompiledEle
     });
   });
 
+  appendEditorialFooter(elements, slide.id, theme, ctx);
   return elements;
 }
 
@@ -412,24 +713,29 @@ function compileTwoColumnSlide(
   slide: NativeSlide,
   theme: ThemeTokens,
   shape?: ComboShapeLanguage,
+  ctx?: EditorialCompileContext,
 ): CompiledElement[] {
   const s = slide.slots as {
+    eyebrow?: string;
     heading: string;
     left: { title?: string; body?: string; bullets?: string[] };
     right: { title?: string; body?: string; bullets?: string[] };
   };
-  const elements: CompiledElement[] = buildHeader(slide.id, s.heading, theme);
+  const elements: CompiledElement[] = buildHeader(slide.id, s.heading, theme, ctx, s.eyebrow, "ANALYSIS");
   const totalW = 11.933;
   const gap = 0.4;
   const ratio = slide.layoutHints?.leftWidthRatio ?? 0.5;
   const leftW = Math.round((totalW - gap) * ratio * 1000) / 1000;
   const rightW = Math.round((totalW - gap - leftW) * 1000) / 1000;
-  const padX = slide.layoutHints?.padTight ? 0.18 : 0.3;
+  const padX = slide.layoutHints?.padTight ? 0.18 : ctx?.editorial ? 0.34 : 0.3;
   const bodyFontPt = slide.layoutHints?.fontPt ?? theme.typeScalePt.body;
-  const lineSp = slide.layoutHints?.lineSpacing ?? 1.25;
+  const lineSp = slide.layoutHints?.lineSpacing ?? (ctx?.editorial ? 1.28 : 1.25);
   const radius = shape?.cardRadiusIn ?? 0.1;
-  const strokeW = shape?.borderWidthPt ?? 0.75;
+  const strokeW = ctx?.editorial ? 0.5 : (shape?.borderWidthPt ?? 0.75);
   const border = cardBorderColor(theme, shape);
+  const cardY = ctx?.editorial ? 1.54 : 1.65;
+  const cardH = ctx?.editorial ? 5.2 : 5.2;
+  const barH = ctx?.editorial ? 0.028 : (shape?.accentBarHeightIn ?? 0.06);
 
   const cols: Array<{ key: "left" | "right"; x: number; w: number; data: typeof s.left }> = [
     { key: "left", x: 0.7, w: leftW, data: s.left },
@@ -442,9 +748,9 @@ function compileTwoColumnSlide(
       name: shapeName(slide.id, `${col.key}_bg`),
       targetGroup: col.key,
       x: col.x,
-      y: 1.65,
+      y: cardY,
       w: col.w,
-      h: 5.2,
+      h: cardH,
       fill: theme.colors.surface,
       stroke: border,
       strokeWidthPt: strokeW,
@@ -456,14 +762,17 @@ function compileTwoColumnSlide(
       name: shapeName(slide.id, `${col.key}_bar`),
       targetGroup: col.key,
       x: col.x,
-      y: 1.65,
+      y: cardY,
       w: col.w,
-      h: shape?.accentBarHeightIn ?? 0.06,
-      fill: col.key === "left" ? theme.colors.primary : theme.colors.accent,
+      h: barH,
+      fill:
+        col.key === "left"
+          ? resolveAccessibleGraphicColor(theme.colors.primary, theme.colors.surface, 3.0)
+          : theme.colors.accent,
     });
 
-    let bodyY = 1.9;
-    let bodyH = 4.7;
+    let bodyY = cardY + 0.25;
+    let bodyH = cardH - 0.5;
 
     if (col.data.title) {
       elements.push({
@@ -472,13 +781,13 @@ function compileTwoColumnSlide(
         targetGroup: col.key,
         slotPath: `${col.key}.title`,
         x: col.x + padX,
-        y: 1.85,
+        y: cardY + 0.2,
         w: col.w - padX * 2,
         h: 0.62,
-        fontFace: theme.fontFamily,
-        fontSizePt: theme.typeScalePt.heading,
+        fontFace: displayFont(theme),
+        fontSizePt: ctx?.editorial ? 22 : theme.typeScalePt.heading,
         minFontSizePt: 18,
-        color: theme.colors.primary,
+        color: resolveAccessibleTextColor(theme.colors.primary, theme.colors.surface, { minRatio: 4.5 }).color,
         bgColor: theme.colors.surface,
         bold: true,
         align: "left",
@@ -490,13 +799,13 @@ function compileTwoColumnSlide(
         name: shapeName(slide.id, `${col.key}_rule`),
         targetGroup: col.key,
         x: col.x + padX,
-        y: 2.5,
+        y: cardY + 0.85,
         w: col.w - padX * 2,
         h: 0.015,
         fill: border,
       });
-      bodyY = 2.66;
-      bodyH = 3.95;
+      bodyY = cardY + 1.01;
+      bodyH = cardH - 1.25;
     }
 
     const runs: TextRunSpec[] = [];
@@ -508,6 +817,7 @@ function compileTwoColumnSlide(
       runs.push({ text: col.data.body });
     }
 
+    const hasBullets = Boolean(col.data.bullets && col.data.bullets.length > 0);
     elements.push({
       kind: "text",
       name: shapeName(slide.id, `${col.key}_body`),
@@ -525,25 +835,43 @@ function compileTwoColumnSlide(
       align: "left",
       valign: "top",
       lineSpacingMultiple: lineSp,
+      ...(hasBullets ? { paraSpaceBeforePt: 7 } : {}),
       runs,
     });
   }
 
+  appendEditorialFooter(elements, slide.id, theme, ctx);
   return elements;
 }
 
-function compileMetricCardsSlide(slide: NativeSlide, theme: ThemeTokens): CompiledElement[] {
+function compileMetricCardsSlide(
+  slide: NativeSlide,
+  theme: ThemeTokens,
+  ctx?: EditorialCompileContext,
+): CompiledElement[] {
   const s = slide.slots as {
+    eyebrow?: string;
     heading: string;
     cards: Array<{ label: string; value: string; delta?: string }>;
   };
-  const elements: CompiledElement[] = buildHeader(slide.id, s.heading, theme);
+  const elements: CompiledElement[] = buildHeader(slide.id, s.heading, theme, ctx, s.eyebrow, "KEY METRICS");
   const count = s.cards.length;
   const totalW = 11.933;
-  const gap = 0.32;
+  const gap = ctx?.editorial ? 0.28 : 0.32;
   const cardW = (totalW - gap * (count - 1)) / count;
-  const cardY = 1.95;
-  const cardH = 4.45;
+  const padX = ctx?.editorial ? 0.22 : 0.24;
+  const kpiPt = ctx?.editorial
+    ? theme.fontFamilyDisplay
+      ? Math.max(44, theme.typeScalePt.kpi ?? 44)
+      : Math.max(36, theme.typeScalePt.kpi ?? 40)
+    : theme.typeScalePt.display;
+  const accentTextOnSurface = theme.colors.accentText ?? theme.colors.accent;
+  const safePrimaryOnSurface = resolveAccessibleGraphicColor(theme.colors.primary, theme.colors.surface, 3.0);
+  const hasDelta = s.cards.some((c) => Boolean(c.delta && c.delta.trim().length > 0));
+  const maxValLines = Math.max(1, ...s.cards.map((c) => Math.ceil(c.value.length / Math.max(6, Math.floor((cardW - padX * 2) * 2.2)))));
+  const measuredCardH = Math.min(3.5, Math.max(2.35, 0.78 + maxValLines * (kpiPt / 72) * 1.35 + (hasDelta ? 0.85 : 0.35)));
+  const cardH = ctx?.editorial ? measuredCardH : 4.45;
+  const cardY = ctx?.editorial ? 1.66 + Math.max(0, (4.85 - cardH) * 0.35) : 1.95;
 
   s.cards.forEach((card, idx) => {
     const x = 0.7 + idx * (cardW + gap);
@@ -556,8 +884,8 @@ function compileMetricCardsSlide(slide: NativeSlide, theme: ThemeTokens): Compil
       w: cardW,
       h: cardH,
       fill: theme.colors.surface,
-      stroke: cardBorderColor(theme),
-      strokeWidthPt: 0.75,
+      stroke: cardBorderColor(theme, ctx?.shape, ctx?.editorial),
+      strokeWidthPt: ctx?.editorial ? 1.0 : 0.75,
       radiusIn: 0.12,
     });
 
@@ -568,8 +896,8 @@ function compileMetricCardsSlide(slide: NativeSlide, theme: ThemeTokens): Compil
       x,
       y: cardY,
       w: cardW,
-      h: 0.06,
-      fill: idx % 2 === 0 ? theme.colors.primary : theme.colors.accent,
+      h: ctx?.editorial ? 0.06 : 0.06,
+      fill: idx % 2 === 0 ? safePrimaryOnSurface : theme.colors.accent,
     });
 
     elements.push({
@@ -577,88 +905,116 @@ function compileMetricCardsSlide(slide: NativeSlide, theme: ThemeTokens): Compil
       name: shapeName(slide.id, `card_label_${idx + 1}`),
       targetGroup: "cards",
       slotPath: `cards[${idx}].label`,
-      x: x + 0.24,
-      y: cardY + 0.34,
-      w: cardW - 0.48,
-      h: 0.85,
+      x: x + padX,
+      y: cardY + 0.22,
+      w: cardW - padX * 2,
+      h: ctx?.editorial ? 0.52 : 0.75,
       fontFace: theme.fontFamily,
-      fontSizePt: 14,
-      minFontSizePt: 11,
-      color: theme.colors.textMuted,
+      fontSizePt: ctx?.editorial ? 12 : 14,
+      minFontSizePt: 10.5,
+      color: ctx?.editorial ? "#6E6E73" : theme.colors.textMuted,
       bgColor: theme.colors.surface,
+      bold: ctx?.editorial ? true : undefined,
       align: "left",
       valign: "top",
-      runs: [{ text: card.label }],
+      ...(ctx?.editorial ? { marginIn: [0.14, 0.18, 0.14, 0.18] as [number, number, number, number] } : {}),
+      runs: [{ text: ctx?.editorial ? card.label.toUpperCase() : card.label, bold: ctx?.editorial }],
     });
 
+    const valY = ctx?.editorial ? cardY + 0.76 : cardY + 1.28;
+    const valH = ctx?.editorial ? Math.max(0.9, cardH - (hasDelta ? 1.48 : 0.98)) : 1.55;
     elements.push({
       kind: "text",
       name: shapeName(slide.id, `card_value_${idx + 1}`),
       targetGroup: "cards",
       slotPath: `cards[${idx}].value`,
-      x: x + 0.24,
-      y: cardY + 1.28,
-      w: cardW - 0.48,
-      h: 1.55,
-      fontFace: theme.fontFamily,
-      fontSizePt: theme.typeScalePt.display,
+      x: x + padX,
+      y: valY,
+      w: cardW - padX * 2,
+      h: valH,
+      fontFace: displayFont(theme),
+      fontSizePt: kpiPt,
       minFontSizePt: 26,
-      color: theme.colors.textPrimary,
+      color: idx === 0 && ctx?.editorial ? accentTextOnSurface : theme.colors.textPrimary,
       bgColor: theme.colors.surface,
       bold: true,
       align: "left",
       valign: "middle",
+      ...(ctx?.editorial ? { marginIn: [0.14, 0.18, 0.14, 0.18] as [number, number, number, number] } : {}),
       runs: [{ text: card.value, bold: true }],
     });
 
     if (card.delta) {
+      const ruleY = ctx?.editorial ? cardY + cardH - 0.68 : cardY + 3.06;
+      const deltaY = ctx?.editorial ? cardY + cardH - 0.58 : cardY + 3.22;
       elements.push({
         kind: "rect",
         name: shapeName(slide.id, `card_rule_${idx + 1}`),
         targetGroup: "cards",
-        x: x + 0.24,
-        y: cardY + 3.06,
-        w: cardW - 0.48,
+        x: x + padX,
+        y: ruleY,
+        w: cardW - padX * 2,
         h: 0.012,
-        fill: cardBorderColor(theme),
+        fill: cardBorderColor(theme, ctx?.shape),
       });
       elements.push({
         kind: "text",
         name: shapeName(slide.id, `card_delta_${idx + 1}`),
         targetGroup: "cards",
         slotPath: `cards[${idx}].delta`,
-        x: x + 0.24,
-        y: cardY + 3.22,
-        w: cardW - 0.48,
-        h: 0.72,
+        x: x + padX,
+        y: deltaY,
+        w: cardW - padX * 2,
+        h: ctx?.editorial ? 0.44 : 0.72,
         fontFace: theme.fontFamily,
         fontSizePt: 13,
         minFontSizePt: 11,
-        color: theme.colors.accent,
+        color: accentTextOnSurface,
         bgColor: theme.colors.surface,
         bold: true,
         align: "left",
-        valign: "bottom",
+        valign: "middle",
         runs: [{ text: card.delta, bold: true }],
       });
     }
   });
 
+  appendEditorialFooter(elements, slide.id, theme, ctx);
   return elements;
 }
 
-function compileComparisonSlide(slide: NativeSlide, theme: ThemeTokens): CompiledElement[] {
+function compileComparisonSlide(
+  slide: NativeSlide,
+  theme: ThemeTokens,
+  ctx?: EditorialCompileContext,
+): CompiledElement[] {
   const s = slide.slots as {
+    eyebrow?: string;
     heading: string;
     columns: string[];
     rows: Array<{ label: string; values: string[] }>;
+    highlightColumn?: string | number;
   };
-  const elements: CompiledElement[] = buildHeader(slide.id, s.heading, theme);
+  const elements: CompiledElement[] = buildHeader(slide.id, s.heading, theme, ctx, s.eyebrow, "COMPARISON");
 
   const maxValCols = Math.max(0, ...s.rows.map((r) => r.values.length));
   const columnsAlreadyIncludeLabel = s.columns.length > maxValCols && s.columns.length >= 2;
   const headers = columnsAlreadyIncludeLabel ? s.columns : ["Criteria", ...s.columns];
   const valueCount = Math.max(maxValCols, headers.length - 1);
+
+  let highlightColIdx: number | undefined;
+  if (typeof s.highlightColumn === "number" && s.highlightColumn >= 0 && s.highlightColumn < headers.length) {
+    highlightColIdx = s.highlightColumn;
+  } else if (typeof s.highlightColumn === "string" && s.highlightColumn.trim().length > 0) {
+    const target = s.highlightColumn.trim().toLowerCase();
+    const idx = headers.findIndex((h) => h.trim().toLowerCase().includes(target));
+    if (idx >= 0) highlightColIdx = idx;
+  }
+
+  const headerH = 0.56;
+  const rowH = Math.max(0.52, Math.min(0.84, (5.16 - headerH) / Math.max(1, s.rows.length)));
+  const measuredTableH = ctx?.editorial ? Math.min(5.16, headerH + s.rows.length * rowH) : 5.2;
+  const tableY = ctx?.editorial ? 1.62 + Math.max(0, (4.9 - measuredTableH) * 0.22) : 1.65;
 
   elements.push({
     kind: "table",
@@ -666,44 +1022,61 @@ function compileComparisonSlide(slide: NativeSlide, theme: ThemeTokens): Compile
     targetGroup: "table",
     slotPath: "rows",
     x: 0.7,
-    y: 1.65,
+    y: tableY,
     w: 11.933,
-    h: 5.2,
+    h: measuredTableH,
     fontFace: theme.fontFamily,
     fontSizePt: theme.typeScalePt.bodyMin,
-    headerBg: theme.colors.primary,
-    headerColor: pickContrastOn(theme.colors.primary, theme.colors.background),
+    headerBg: resolveAccessibleGraphicColor(theme.colors.primary, theme.colors.surface, 3.0),
+    headerColor: pickContrastOn(
+      resolveAccessibleGraphicColor(theme.colors.primary, theme.colors.surface, 3.0),
+      theme.colors.background,
+    ),
     rowBg: theme.colors.surface,
     altRowBg: theme.colors.background,
     textColor: theme.colors.textPrimary,
-    borderColor: theme.colors.textMuted,
+    borderColor: ctx?.editorial ? cardBorderColor(theme, ctx.shape, true) : theme.colors.textMuted,
+    accentColor: theme.colors.accent,
+    ...(ctx?.editorial ? { rowHeights: [headerH, ...s.rows.map(() => rowH)] } : {}),
     headers,
     rows: s.rows.map((r) => [r.label, ...r.values.slice(0, valueCount)]),
+    ...(highlightColIdx !== undefined ? { highlightColIdx } : {}),
   });
 
+  appendEditorialFooter(elements, slide.id, theme, ctx);
   return elements;
 }
 
-function compileTimelineSlide(slide: NativeSlide, theme: ThemeTokens): CompiledElement[] {
+function compileTimelineSlide(
+  slide: NativeSlide,
+  theme: ThemeTokens,
+  ctx?: EditorialCompileContext,
+): CompiledElement[] {
   const s = slide.slots as {
+    eyebrow?: string;
     heading: string;
     milestones: Array<{ date: string; title: string; description?: string }>;
   };
-  const elements: CompiledElement[] = buildHeader(slide.id, s.heading, theme);
+  const elements: CompiledElement[] = buildHeader(slide.id, s.heading, theme, ctx, s.eyebrow, "ROADMAP");
   const count = s.milestones.length;
   const totalW = 11.933;
   const gap = 0.25;
   const colW = (totalW - gap * (count - 1)) / count;
+  const dateY = ctx?.editorial ? 1.64 : 1.75;
+  const axisY = ctx?.editorial ? 2.42 : 2.55;
+  const dotY = ctx?.editorial ? 2.34 : 2.47;
+  const cardY = ctx?.editorial ? 2.74 : 2.9;
+  const cardH = ctx?.editorial ? 3.96 : 3.8;
 
   elements.push({
     kind: "rect",
     name: shapeName(slide.id, "timeline_axis"),
     targetGroup: "chrome",
     x: 0.7,
-    y: 2.55,
+    y: axisY,
     w: totalW,
-    h: 0.06,
-    fill: theme.colors.primary,
+    h: ctx?.editorial ? 0.03 : 0.06,
+    fill: resolveAccessibleGraphicColor(theme.colors.primary, theme.colors.background, 3.0),
   });
 
   s.milestones.forEach((m, idx) => {
@@ -714,13 +1087,13 @@ function compileTimelineSlide(slide: NativeSlide, theme: ThemeTokens): CompiledE
       targetGroup: "milestones",
       slotPath: `milestones[${idx}].date`,
       x,
-      y: 1.75,
+      y: dateY,
       w: colW,
       h: 0.55,
-      fontFace: theme.fontFamily,
+      fontFace: displayFont(theme),
       fontSizePt: theme.typeScalePt.body,
       minFontSizePt: theme.typeScalePt.bodyMin,
-      color: theme.colors.accent,
+      color: theme.colors.accentText ?? theme.colors.accent,
       bgColor: theme.colors.background,
       bold: true,
       align: "left",
@@ -733,10 +1106,13 @@ function compileTimelineSlide(slide: NativeSlide, theme: ThemeTokens): CompiledE
       name: shapeName(slide.id, `milestone_dot_${idx + 1}`),
       targetGroup: "milestones",
       x,
-      y: 2.47,
+      y: dotY,
       w: 0.22,
       h: 0.22,
-      fill: idx % 2 === 0 ? theme.colors.primary : theme.colors.accent,
+      fill:
+        idx % 2 === 0
+          ? resolveAccessibleGraphicColor(theme.colors.primary, theme.colors.background, 3.0)
+          : theme.colors.accent,
       radiusIn: 0.5,
     });
 
@@ -745,12 +1121,12 @@ function compileTimelineSlide(slide: NativeSlide, theme: ThemeTokens): CompiledE
       name: shapeName(slide.id, `milestone_card_${idx + 1}`),
       targetGroup: "milestones",
       x,
-      y: 2.9,
+      y: cardY,
       w: colW,
-      h: 3.8,
+      h: cardH,
       fill: theme.colors.surface,
-      stroke: cardBorderColor(theme),
-      strokeWidthPt: 0.75,
+      stroke: cardBorderColor(theme, ctx?.shape),
+      strokeWidthPt: ctx?.editorial ? 0.5 : 0.75,
       radiusIn: 0.1,
     });
 
@@ -759,10 +1135,13 @@ function compileTimelineSlide(slide: NativeSlide, theme: ThemeTokens): CompiledE
       name: shapeName(slide.id, `milestone_bar_${idx + 1}`),
       targetGroup: "milestones",
       x,
-      y: 2.9,
+      y: cardY,
       w: colW,
-      h: 0.055,
-      fill: idx % 2 === 0 ? theme.colors.primary : theme.colors.accent,
+      h: ctx?.editorial ? 0.028 : 0.055,
+      fill:
+        idx % 2 === 0
+          ? resolveAccessibleGraphicColor(theme.colors.primary, theme.colors.surface, 3.0)
+          : theme.colors.accent,
     });
 
     const runs: TextRunSpec[] = [
@@ -778,9 +1157,9 @@ function compileTimelineSlide(slide: NativeSlide, theme: ThemeTokens): CompiledE
       targetGroup: "milestones",
       slotPath: `milestones[${idx}].title`,
       x: x + 0.2,
-      y: 3.1,
+      y: cardY + 0.22,
       w: colW - 0.4,
-      h: 3.4,
+      h: cardH - 0.4,
       fontFace: theme.fontFamily,
       fontSizePt: theme.typeScalePt.body,
       minFontSizePt: theme.typeScalePt.bodyMin,
@@ -788,48 +1167,74 @@ function compileTimelineSlide(slide: NativeSlide, theme: ThemeTokens): CompiledE
       bgColor: theme.colors.surface,
       align: "left",
       valign: "top",
+      lineSpacingMultiple: ctx?.editorial ? 1.25 : undefined,
       runs,
     });
   });
 
+  appendEditorialFooter(elements, slide.id, theme, ctx);
   return elements;
 }
 
-function compileChartTakeawaySlide(slide: NativeSlide, theme: ThemeTokens): CompiledElement[] {
+function compileChartTakeawaySlide(
+  slide: NativeSlide,
+  theme: ThemeTokens,
+  ctx?: EditorialCompileContext,
+): CompiledElement[] {
   const s = slide.slots as {
+    eyebrow?: string;
     heading: string;
     chart: {
       type: "bar" | "line";
       title?: string;
-      labels: string[];
-      series: Array<{ name: string; values: number[] }>;
+      labels?: string[];
+      series?: Array<{ name: string; values: number[] }>;
       dataLink?: string;
       sourceSheet?: string;
       sourceRange?: string;
     };
     takeaways: string[];
   };
-  const elements: CompiledElement[] = buildHeader(slide.id, s.heading, theme);
+  const elements: CompiledElement[] = buildHeader(slide.id, s.heading, theme, ctx, s.eyebrow, "PERFORMANCE");
 
+  const cardY = ctx?.editorial ? 1.54 : 1.65;
+  const cardH = 5.2;
   const chartTitle = s.chart.title;
+
+  if (ctx?.editorial) {
+    elements.push({
+      kind: "rect",
+      name: shapeName(slide.id, "chart_card"),
+      targetGroup: "chart",
+      x: 0.7,
+      y: cardY,
+      w: 7.2,
+      h: cardH,
+      fill: theme.colors.surface,
+      stroke: cardBorderColor(theme, ctx.shape),
+      strokeWidthPt: 0.5,
+      radiusIn: 0.1,
+    });
+  }
+
   if (chartTitle) {
     elements.push({
       kind: "text",
       name: shapeName(slide.id, "chart_title"),
       targetGroup: "chart",
       slotPath: "chart.title",
-      x: 0.7,
-      y: 1.6,
-      w: 7.2,
+      x: ctx?.editorial ? 0.94 : 0.7,
+      y: ctx?.editorial ? cardY + 0.14 : 1.6,
+      w: ctx?.editorial ? 6.72 : 7.2,
       h: 0.36,
       fontFace: theme.fontFamily,
-      fontSizePt: 13,
+      fontSizePt: ctx?.editorial ? 12 : 13,
       color: theme.colors.textMuted,
-      bgColor: theme.colors.background,
+      bgColor: ctx?.editorial ? theme.colors.surface : theme.colors.background,
       bold: true,
       align: "left",
       valign: "middle",
-      runs: [{ text: chartTitle }],
+      runs: [{ text: chartTitle, bold: true }],
     });
   }
 
@@ -838,20 +1243,24 @@ function compileChartTakeawaySlide(slide: NativeSlide, theme: ThemeTokens): Comp
     name: shapeName(slide.id, "chart"),
     targetGroup: "chart",
     slotPath: "chart",
-    x: 0.7,
-    y: chartTitle ? 2.0 : 1.65,
-    w: 7.2,
-    h: chartTitle ? 4.85 : 5.2,
+    x: ctx?.editorial ? 0.9 : 0.7,
+    y: ctx?.editorial ? (chartTitle ? cardY + 0.58 : cardY + 0.2) : chartTitle ? 2.0 : 1.65,
+    w: ctx?.editorial ? 6.8 : 7.2,
+    h: ctx?.editorial ? (chartTitle ? cardH - 0.76 : cardH - 0.4) : chartTitle ? 4.85 : 5.2,
     chartType: s.chart.type,
     title: s.chart.title,
-    labels: s.chart.labels,
-    series: s.chart.series,
-    colors: [theme.colors.primary, theme.colors.accent, theme.colors.textPrimary, theme.colors.textMuted],
+    labels: s.chart.labels ?? [],
+    series: s.chart.series ?? [],
+    colors: resolveChartSeriesPalette(theme.colors),
     textColor: theme.colors.textPrimary,
+    mutedColor: theme.colors.textMuted,
     bgColor: theme.colors.surface,
+    borderColor: cardBorderColor(theme, ctx?.shape, ctx?.editorial),
+    fontFace: theme.fontFamily,
     ...(s.chart.dataLink ? { dataLink: s.chart.dataLink } : {}),
     ...(s.chart.sourceSheet ? { sourceSheet: s.chart.sourceSheet } : {}),
     ...(s.chart.sourceRange ? { sourceRange: s.chart.sourceRange } : {}),
+    ...(ctx?.editorial ? { editorialChart: true } : {}),
   });
 
   elements.push({
@@ -859,12 +1268,12 @@ function compileChartTakeawaySlide(slide: NativeSlide, theme: ThemeTokens): Comp
     name: shapeName(slide.id, "takeaways_bg"),
     targetGroup: "takeaways",
     x: 8.2,
-    y: 1.65,
+    y: cardY,
     w: 4.433,
-    h: 5.2,
+    h: cardH,
     fill: theme.colors.surface,
-    stroke: cardBorderColor(theme),
-    strokeWidthPt: 0.75,
+    stroke: cardBorderColor(theme, ctx?.shape),
+    strokeWidthPt: ctx?.editorial ? 0.5 : 0.75,
     radiusIn: 0.1,
   });
 
@@ -873,21 +1282,57 @@ function compileChartTakeawaySlide(slide: NativeSlide, theme: ThemeTokens): Comp
     name: shapeName(slide.id, "takeaways_bar"),
     targetGroup: "takeaways",
     x: 8.2,
-    y: 1.65,
+    y: cardY,
     w: 4.433,
-    h: 0.06,
+    h: ctx?.editorial ? 0.028 : 0.06,
     fill: theme.colors.accent,
   });
+
+  let takeawayY = cardY + 0.25;
+  let takeawayH = 4.7;
+  if (ctx?.editorial) {
+    elements.push({
+      kind: "text",
+      name: shapeName(slide.id, "takeaways_label"),
+      targetGroup: "takeaways",
+      slotPath: "takeaways.label",
+      x: 8.48,
+      y: cardY + 0.18,
+      w: 3.88,
+      h: 0.3,
+      fontFace: theme.fontFamily,
+      fontSizePt: 10.5,
+      minFontSizePt: 9.5,
+      color: theme.colors.textMuted,
+      bgColor: theme.colors.surface,
+      bold: true,
+      align: "left",
+      valign: "middle",
+      runs: [{ text: "KEY TAKEAWAYS", bold: true }],
+    });
+    elements.push({
+      kind: "rect",
+      name: shapeName(slide.id, "takeaways_rule"),
+      targetGroup: "takeaways",
+      x: 8.48,
+      y: cardY + 0.54,
+      w: 3.88,
+      h: 0.012,
+      fill: cardBorderColor(theme, ctx.shape),
+    });
+    takeawayY = cardY + 0.7;
+    takeawayH = cardH - 0.92;
+  }
 
   elements.push({
     kind: "text",
     name: shapeName(slide.id, "takeaways"),
     targetGroup: "takeaways",
     slotPath: "takeaways",
-    x: 8.45,
-    y: 1.9,
-    w: 3.933,
-    h: 4.7,
+    x: ctx?.editorial ? 8.48 : 8.45,
+    y: takeawayY,
+    w: ctx?.editorial ? 3.88 : 3.933,
+    h: takeawayH,
     fontFace: theme.fontFamily,
     fontSizePt: theme.typeScalePt.body,
     minFontSizePt: theme.typeScalePt.bodyMin,
@@ -895,7 +1340,8 @@ function compileChartTakeawaySlide(slide: NativeSlide, theme: ThemeTokens): Comp
     bgColor: theme.colors.surface,
     align: "left",
     valign: "top",
-    lineSpacingMultiple: 1.25,
+    lineSpacingMultiple: ctx?.editorial ? 1.28 : 1.25,
+    paraSpaceBeforePt: 7,
     runs: s.takeaways.map((t, idx) => ({
       text: t,
       bullet: true,
@@ -903,19 +1349,24 @@ function compileChartTakeawaySlide(slide: NativeSlide, theme: ThemeTokens): Comp
     })),
   });
 
+  appendEditorialFooter(elements, slide.id, theme, ctx);
   return elements;
 }
 
-function compileQuoteSlide(slide: NativeSlide, theme: ThemeTokens): CompiledElement[] {
+function compileQuoteSlide(
+  slide: NativeSlide,
+  theme: ThemeTokens,
+  ctx?: EditorialCompileContext,
+): CompiledElement[] {
   const s = slide.slots as { quote: string; attribution: string; role?: string };
   const elements: CompiledElement[] = [
     {
       kind: "rect",
       name: shapeName(slide.id, "quote_bar"),
       targetGroup: "chrome",
-      x: 1.2,
-      y: 1.85,
-      w: 0.14,
+      x: ctx?.editorial ? 1.1 : 1.2,
+      y: ctx?.editorial ? 1.78 : 1.85,
+      w: ctx?.editorial ? 0.08 : 0.14,
       h: 3.6,
       fill: theme.colors.accent,
     },
@@ -924,12 +1375,12 @@ function compileQuoteSlide(slide: NativeSlide, theme: ThemeTokens): CompiledElem
       name: shapeName(slide.id, "quote"),
       targetGroup: "quote",
       slotPath: "quote",
-      x: 1.65,
-      y: 1.85,
-      w: 10.4,
+      x: ctx?.editorial ? 1.48 : 1.65,
+      y: ctx?.editorial ? 1.78 : 1.85,
+      w: ctx?.editorial ? 10.6 : 10.4,
       h: 3.1,
-      fontFace: theme.fontFamily,
-      fontSizePt: theme.typeScalePt.heading + 4,
+      fontFace: displayFont(theme),
+      fontSizePt: ctx?.editorial ? theme.typeScalePt.heading + 6 : theme.typeScalePt.heading + 4,
       minFontSizePt: 20,
       color: theme.colors.textPrimary,
       bgColor: theme.colors.background,
@@ -943,14 +1394,14 @@ function compileQuoteSlide(slide: NativeSlide, theme: ThemeTokens): CompiledElem
       name: shapeName(slide.id, "attribution"),
       targetGroup: "attribution",
       slotPath: "attribution",
-      x: 1.65,
+      x: ctx?.editorial ? 1.48 : 1.65,
       y: 5.15,
-      w: 10.4,
+      w: ctx?.editorial ? 10.6 : 10.4,
       h: 0.8,
       fontFace: theme.fontFamily,
       fontSizePt: theme.typeScalePt.body,
       minFontSizePt: theme.typeScalePt.bodyMin,
-      color: theme.colors.primary,
+      color: resolveAccessibleTextColor(theme.colors.primary, theme.colors.background, { minRatio: 4.5 }).color,
       bgColor: theme.colors.background,
       bold: true,
       align: "left",
@@ -964,6 +1415,7 @@ function compileQuoteSlide(slide: NativeSlide, theme: ThemeTokens): CompiledElem
     },
   ];
 
+  appendEditorialFooter(elements, slide.id, theme, ctx);
   return elements;
 }
 
@@ -971,47 +1423,62 @@ function compileBentoSlide(
   slide: NativeSlide,
   theme: ThemeTokens,
   shape?: ComboShapeLanguage,
+  ctx?: EditorialCompileContext,
 ): CompiledElement[] {
-  const s = slide.slots as { heading: string };
-  return [...buildHeader(slide.id, s.heading, theme), ...compileBentoBlocks(slide, theme, shape)];
+  const s = slide.slots as { eyebrow?: string; heading: string };
+  const elements = [
+    ...buildHeader(slide.id, s.heading, theme, ctx, s.eyebrow, "DASHBOARD"),
+    ...compileBentoBlocks(slide, theme, shape, { editorial: ctx?.editorial }),
+  ];
+  appendEditorialFooter(elements, slide.id, theme, ctx);
+  return elements;
 }
 
 function compileDiagramSlide(
   slide: NativeSlide,
   theme: ThemeTokens,
   shape?: ComboShapeLanguage,
+  ctx?: EditorialCompileContext,
 ): CompiledElement[] {
   const s = slide.slots as {
+    eyebrow?: string;
     heading: string;
     diagramType?: DiagramType;
     nodes: DiagramNodeInput[];
     edges?: DiagramEdgeInput[];
   };
-  const header = buildHeader(slide.id, s.heading, theme);
+  const header = buildHeader(slide.id, s.heading, theme, ctx, s.eyebrow, "ARCHITECTURE");
   const diag = compileDiagramElements({
     slideId: slide.id,
     diagramType: s.diagramType ?? "flow",
     nodes: s.nodes,
     edges: s.edges ?? [],
-    bounds: { x: 0.7, y: 1.65, w: 11.933, h: 5.25 },
+    bounds: ctx?.editorial ? { x: 0.7, y: 1.54, w: 11.933, h: 5.2 } : { x: 0.7, y: 1.65, w: 11.933, h: 5.25 },
     theme,
     shape,
   });
-  return [...header, ...diag];
+  const elements = [...header, ...diag];
+  appendEditorialFooter(elements, slide.id, theme, ctx);
+  return elements;
 }
 
 const ARCHETYPE_COMPILERS: Record<
   Archetype,
-  (slide: NativeSlide, theme: ThemeTokens, shape?: ComboShapeLanguage) => CompiledElement[]
+  (
+    slide: NativeSlide,
+    theme: ThemeTokens,
+    shape?: ComboShapeLanguage,
+    ctx?: EditorialCompileContext,
+  ) => CompiledElement[]
 > = {
-  "title": compileTitleSlide,
-  "agenda": compileAgendaSlide,
+  "title": (slide, theme, _shape, ctx) => compileTitleSlide(slide, theme, ctx),
+  "agenda": (slide, theme, _shape, ctx) => compileAgendaSlide(slide, theme, ctx),
   "two-column": compileTwoColumnSlide,
-  "metric-cards": compileMetricCardsSlide,
-  "comparison": compileComparisonSlide,
-  "timeline": compileTimelineSlide,
-  "chart-takeaway": compileChartTakeawaySlide,
-  "quote": compileQuoteSlide,
+  "metric-cards": (slide, theme, _shape, ctx) => compileMetricCardsSlide(slide, theme, ctx),
+  "comparison": (slide, theme, _shape, ctx) => compileComparisonSlide(slide, theme, ctx),
+  "timeline": (slide, theme, _shape, ctx) => compileTimelineSlide(slide, theme, ctx),
+  "chart-takeaway": (slide, theme, _shape, ctx) => compileChartTakeawaySlide(slide, theme, ctx),
+  "quote": (slide, theme, _shape, ctx) => compileQuoteSlide(slide, theme, ctx),
   "bento": compileBentoSlide,
   "diagram": compileDiagramSlide,
 };
@@ -1022,6 +1489,9 @@ export function compileNativeSlide(
   options?: {
     comboId?: string;
     slideIndex?: number;
+    totalSlides?: number;
+    deckTitle?: string;
+    styleVersion?: StyleVersion;
     contrastLog?: ContrastAdjustment[];
     /** Step below-threshold text colours instead of letting the linter fail. */
     autoHealContrast?: boolean;
@@ -1029,10 +1499,8 @@ export function compileNativeSlide(
 ): CompiledSlide {
   const effectiveComboId = slide.combo ?? options?.comboId;
   const combo = effectiveComboId ? getComboPreset(effectiveComboId) : undefined;
-  // `deck.theme` is the single source of truth. The combo theme is only
-  // substituted while the deck theme is still the untouched combo theme; a deck
-  // that merged `themeOverrides` (`source: "combo:<id>+custom"`) keeps its own
-  // palette instead of being silently overwritten.
+  // Locked slides keep their snapshotted resolved theme (including any
+  // `themeOverrides`) so combo changes on later turns leave them byte-identical.
   const lockedComboPreserved = Boolean(
     slide.lockedByHuman && slide.combo && !theme.source.endsWith("+custom"),
   );
@@ -1041,12 +1509,27 @@ export function compileNativeSlide(
     (lockedComboPreserved ||
       theme.source === combo.theme.source ||
       theme.source === combo.altDarkTheme?.source);
-  const resolvedTheme = isComboOwnedTheme
-    ? getSlideThemeForCombo(combo, options?.slideIndex ?? 0, slide.archetype === "title")
-    : theme;
+  const resolvedTheme =
+    slide.lockedByHuman && slide.lockedTheme
+      ? slide.lockedTheme
+      : isComboOwnedTheme
+        ? getSlideThemeForCombo(combo, options?.slideIndex ?? 0, slide.archetype === "title")
+        : theme;
+  const resolvedStyleVersion =
+    slide.lockedByHuman && slide.lockedStyleVersion
+      ? slide.lockedStyleVersion
+      : options?.styleVersion;
+
+  const ctx: EditorialCompileContext = {
+    editorial: resolvedStyleVersion === "editorial",
+    slideIndex: options?.slideIndex ?? 0,
+    totalSlides: options?.totalSlides ?? 1,
+    deckTitle: options?.deckTitle ?? "",
+    shape: combo?.shapeLanguage,
+  };
 
   const compiler = ARCHETYPE_COMPILERS[slide.archetype];
-  const elements = compiler(slide, resolvedTheme, combo?.shapeLanguage);
+  const elements = compiler(slide, resolvedTheme, combo?.shapeLanguage, ctx);
 
   // Unified contrast policy: every text element (including `metric-cards`
   // deltas and `timeline` badges) goes through the same WCAG guard. Auto-heal
@@ -1055,7 +1538,7 @@ export function compileNativeSlide(
   const healContrast = options?.autoHealContrast === true;
   for (const el of elements) {
     if (el.kind !== "text" || !healContrast) continue;
-    const required = el.fontSizePt >= 24 ? 3.0 : 4.5;
+    const required = ctx.editorial ? 4.5 : el.fontSizePt >= 24 ? 3.0 : 4.5;
 
     const base = resolveAccessibleTextColor(el.color, el.bgColor, { minRatio: required });
     if (base.adjusted) {
@@ -1092,5 +1575,44 @@ export function compileNativeSlide(
     archetype: slide.archetype,
     background: resolvedTheme.colors.background,
     elements,
+    notesText: buildSpeakerNotes(slide),
   };
+}
+
+function buildSpeakerNotes(slide: NativeSlide): string {
+  const slots = slide.slots as Record<string, unknown>;
+  if (typeof slots.notes === "string" && slots.notes.trim().length > 0) {
+    return slots.notes.trim();
+  }
+  const lines: string[] = [];
+  const head = slots.title ?? slots.heading ?? slots.quote;
+  if (typeof head === "string" && head.trim()) lines.push(head.trim());
+  if (typeof slots.subtitle === "string" && slots.subtitle.trim()) lines.push(slots.subtitle.trim());
+  if (Array.isArray(slots.cards)) {
+    for (const c of slots.cards as Array<{ label?: string; value?: string }>) {
+      if (c.label || c.value) lines.push(`- ${c.label ?? ""}: ${c.value ?? ""}`.trim());
+    }
+  }
+  if (Array.isArray(slots.blocks)) {
+    for (const b of slots.blocks as Array<{ label?: string; value?: string; title?: string; body?: string }>) {
+      if (b.label && b.value) lines.push(`- ${b.label}: ${b.value}`);
+      else if (b.title && b.body) lines.push(`- ${b.title}: ${b.body}`);
+    }
+  }
+  if (Array.isArray(slots.nodes)) {
+    lines.push(`Flow: ${(slots.nodes as Array<{ label?: string }>).map((n) => n.label).filter(Boolean).join(" -> ")}`);
+  }
+  if (Array.isArray(slots.takeaways)) {
+    for (const t of slots.takeaways as string[]) lines.push(`- ${t}`);
+  }
+  if (Array.isArray(slots.rows)) {
+    for (const r of slots.rows as Array<{ label?: string; values?: string[] }>) {
+      if (r.label) lines.push(`- ${r.label}: ${(r.values ?? []).join(" | ")}`);
+    }
+  }
+  const left = slots.left as { title?: string; body?: string; bullets?: string[] } | undefined;
+  const right = slots.right as { title?: string; body?: string; bullets?: string[] } | undefined;
+  if (left?.title || left?.body) lines.push(`${left.title ?? "Left"}: ${left.body ?? ""}`.trim());
+  if (right?.title || right?.bullets) lines.push(`${right.title ?? "Right"}: ${(right.bullets ?? []).join("; ")}`.trim());
+  return lines.join("\n") || `Slide ${slide.id}`;
 }

@@ -180,8 +180,8 @@ export interface GridCellSnapshot {
   fillColor?: string;
   fontColor?: string;
   numberFormat?: string;
-  borderTop?: "thin";
-  borderBottom?: "thin" | "double";
+  borderTop?: "thin" | "medium";
+  borderBottom?: "thin" | "medium" | "double";
 }
 
 export interface SheetChartSnapshot {

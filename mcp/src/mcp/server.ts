@@ -158,8 +158,18 @@ server.tool(
       .optional()
       .default(true)
       .describe("Fail loudly when a capability (e.g. native charts) cannot be delivered"),
+    strictOracle: z
+      .boolean()
+      .optional()
+      .default(false)
+      .describe("Fail loudly if the native forma-sheets-cli.exe oracle binary is unavailable"),
+    dryRun: z
+      .boolean()
+      .optional()
+      .default(false)
+      .describe("Validate and return audit/layoutMap without writing files to disk"),
   },
-  async ({ formaScript, code, projectDir, exportPptx, outputs, strictCapabilities }) => {
+  async ({ formaScript, code, projectDir, exportPptx, outputs, strictCapabilities, strictOracle, dryRun }) => {
     const preflight = preflightExecuteArgs({ formaScript, code });
     if (!preflight.ok) {
       return {
@@ -227,22 +237,59 @@ server.tool(
       };
     }
 
+    if (dryRun) {
+      return {
+        content: [
+          {
+            type: "text",
+            text: JSON.stringify(
+              {
+                ok: true,
+                dryRun: true,
+                durationMs: Math.round(result.durationMs * 100) / 100,
+                layoutMap: result.layoutMap,
+                audit: result.audit,
+                combo: result.deck.combo ?? "swiss-keynote",
+                slideCount: result.deck.slides.length,
+                lintWarnings: result.lintWarnings,
+                returnValue: result.returnValue,
+              },
+              null,
+              2,
+            ),
+          },
+        ],
+      };
+    }
+
+    const writeFileAtomicSync = (targetPath: string, data: string | Uint8Array): void => {
+      const resolved = path.resolve(targetPath);
+      fs.mkdirSync(path.dirname(resolved), { recursive: true });
+      const tmpPath = path.join(
+        path.dirname(resolved),
+        `.${path.basename(resolved)}.${process.pid}.${Date.now()}.tmp`,
+      );
+      fs.writeFileSync(tmpPath, data);
+      try {
+        fs.renameSync(tmpPath, resolved);
+      } catch (err) {
+        try {
+          fs.unlinkSync(tmpPath);
+        } catch {
+          // ignore cleanup failure
+        }
+        throw err;
+      }
+    };
+
     fs.mkdirSync(dir, { recursive: true });
     // Persist the blueprint: link placeholders stay intact so a later sync can
     // re-resolve them. The exported .pptx uses the resolved compile deck.
     if (!createdDeckFile || result.deck.slides.length > 0 || !result.compiledSheets) {
-      fs.mkdirSync(path.dirname(deckPath), { recursive: true });
-      fs.writeFileSync(deckPath, JSON.stringify(result.deck, null, 2), "utf-8");
+      writeFileAtomicSync(deckPath, JSON.stringify(result.deck, null, 2));
     }
 
     const manifestTarget = result.manifest ?? manifest;
-    if (manifestTarget && (result.manifestTouched || result.layoutMap)) {
-      const updatedManifest = structuredClone(manifestTarget);
-      if (result.layoutMap) {
-        updatedManifest.lastLayoutMap = result.layoutMap;
-      }
-      saveProjectManifest(dir, updatedManifest);
-    }
 
     const artifacts: { workbook?: string; deck?: string } = {};
     const effectiveOutputs = result.outputs ?? outputs;
@@ -250,10 +297,11 @@ server.tool(
     let xlsxOut: string | undefined;
     let sheetEngineWarnings: string[] = [];
     let sheetNativeCharts = 0;
+    let sheetChartDataValid = true;
+    let workbookFontFamily: string | undefined;
     let verifiedBy: "forma-sheets-cli" | "static-fallback" | undefined;
     if (result.workbook && result.compiledSheets) {
-      fs.mkdirSync(path.dirname(bookPath), { recursive: true });
-      fs.writeFileSync(bookPath, JSON.stringify(result.workbook, null, 2), "utf-8");
+      writeFileAtomicSync(bookPath, JSON.stringify(result.workbook, null, 2));
       const xlsxRel =
         effectiveOutputs?.workbook ?? manifest?.artifacts.sheets[0]?.exportPath ?? "book.xlsx";
       xlsxOut = path.resolve(dir, xlsxRel);
@@ -261,10 +309,37 @@ server.tool(
       const adapter = createSheetEngineAdapter();
       const sheetRes = await adapter.runBatch(result.compiledSheets.commands, xlsxOut, {
         comboId: result.workbook.combo,
+        fontFamily: result.workbook.fontFamily ?? result.compileDeck.theme.fontFamily,
       });
-      sheetEngineWarnings = sheetRes.warnings;
+      sheetEngineWarnings = [...sheetRes.warnings];
       sheetNativeCharts = sheetRes.nativeCharts;
+      sheetChartDataValid = sheetRes.chartDataValid ?? true;
+      workbookFontFamily = sheetRes.workbookFontFamily;
       verifiedBy = sheetRes.verifiedBy;
+      if (verifiedBy === "static-fallback") {
+        if (strictOracle) {
+          return {
+            isError: true,
+            content: [
+              {
+                type: "text",
+                text: JSON.stringify(
+                  {
+                    ok: false,
+                    error: "Native Sheets formula oracle (forma-sheets-cli.exe) is unavailable while strictOracle=true.",
+                    verifiedBy,
+                  },
+                  null,
+                  2,
+                ),
+              },
+            ],
+          };
+        }
+        sheetEngineWarnings.push(
+          "forma-sheets-cli.exe unavailable; workbook and links verified via MIT static-fallback evaluator.",
+        );
+      }
       if (!sheetRes.ok && strictCapabilities !== false) {
         return {
           isError: true,
@@ -276,7 +351,8 @@ server.tool(
                   ok: false,
                   error: `Sheets engine failed: ${sheetRes.errors.join("; ")}`,
                   verifiedBy: sheetRes.verifiedBy,
-                  warnings: sheetRes.warnings,
+                  chartDataValid: sheetChartDataValid,
+                  warnings: sheetEngineWarnings,
                 },
                 null,
                 2,
@@ -291,7 +367,7 @@ server.tool(
           nativeXlsxBuffer: sheetRes.buffer,
           spec: result.workbook,
         });
-        fs.writeFileSync(xlsxOut, spliced.buffer);
+        writeFileAtomicSync(xlsxOut, spliced.buffer);
       }
       artifacts.workbook = xlsxOut;
     }
@@ -299,16 +375,59 @@ server.tool(
     let pptxOut: string | undefined;
     let motionMatchedSteps = 0;
     let motionMatchedShapes = 0;
+    let exportedChartPartNames: string[] | undefined;
     if (exportPptx && result.compileDeck.slides.length > 0) {
       const adapter = new PureTsPptxAdapter();
       const exported = await adapter.exportPptx(result.compileDeck, { projectDir: dir });
       const pptxRel = effectiveOutputs?.deck ?? manifest?.artifacts.slides[0]?.exportPath ?? "deck.pptx";
       pptxOut = path.resolve(dir, pptxRel);
-      fs.mkdirSync(path.dirname(pptxOut), { recursive: true });
-      fs.writeFileSync(pptxOut, exported.buffer);
+      writeFileAtomicSync(pptxOut, exported.buffer);
       motionMatchedSteps = exported.motionMatchedSteps;
       motionMatchedShapes = exported.motionMatchedShapes;
+      exportedChartPartNames = exported.chartPartNames;
       artifacts.deck = pptxOut;
+    }
+
+    // Persist manifest AFTER exports so artifact paths/exportPaths + verifiedBy stay accurate
+    if (manifestTarget && (result.manifestTouched || result.layoutMap || artifacts.workbook || artifacts.deck)) {
+      const updatedManifest = structuredClone(manifestTarget);
+      if (result.layoutMap) {
+        updatedManifest.lastLayoutMap = result.layoutMap;
+      }
+      if (result.workbook && result.compiledSheets) {
+        const bookRelNorm = path.relative(dir, bookPath).replace(/\\/g, "/");
+        const xlsxRelNorm = xlsxOut ? path.relative(dir, xlsxOut).replace(/\\/g, "/") : undefined;
+        if (updatedManifest.artifacts.sheets.length === 0) {
+          updatedManifest.artifacts.sheets.push({
+            id: "model",
+            path: bookRelNorm,
+            ...(xlsxRelNorm ? { exportPath: xlsxRelNorm } : {}),
+          });
+        } else {
+          updatedManifest.artifacts.sheets[0].path = bookRelNorm;
+          if (xlsxRelNorm) updatedManifest.artifacts.sheets[0].exportPath = xlsxRelNorm;
+        }
+      }
+      if (result.compileDeck.slides.length > 0) {
+        const deckRelNorm = path.relative(dir, deckPath).replace(/\\/g, "/");
+        const pptxRelNorm = pptxOut ? path.relative(dir, pptxOut).replace(/\\/g, "/") : undefined;
+        if (updatedManifest.artifacts.slides.length === 0) {
+          updatedManifest.artifacts.slides.push({
+            id: "deck",
+            path: deckRelNorm,
+            ...(pptxRelNorm ? { exportPath: pptxRelNorm } : {}),
+          });
+        } else {
+          updatedManifest.artifacts.slides[0].path = deckRelNorm;
+          if (pptxRelNorm) updatedManifest.artifacts.slides[0].exportPath = pptxRelNorm;
+        }
+      }
+      if (verifiedBy) {
+        for (const linkEntry of Object.values(updatedManifest.links)) {
+          linkEntry.verifiedBy = verifiedBy;
+        }
+      }
+      saveProjectManifest(dir, updatedManifest);
     }
 
     const audit = result.audit
@@ -318,6 +437,14 @@ server.tool(
           sheets: {
             ...result.audit.sheets,
             nativeCharts: sheetNativeCharts,
+            chartDataValid: result.audit.sheets.chartDataValid && sheetChartDataValid,
+            ...(workbookFontFamily ? { workbookFontFamily } : {}),
+          },
+          slides: {
+            ...result.audit.slides,
+            ...(exportedChartPartNames && exportedChartPartNames.length > 0
+              ? { chartPartName: exportedChartPartNames[0] }
+              : {}),
           },
           warnings: [...new Set([...result.audit.warnings, ...sheetEngineWarnings])],
           errors: [...new Set(result.audit.errors)],
@@ -365,6 +492,10 @@ server.tool(
 );
 
 async function main(): Promise<void> {
+  // Real MCP suite sessions use bundled Inter-4.1 metrics so Inter renders WYSIWYG without substitution warnings.
+  if (!process.env.FORMA_FONT_MODE) {
+    process.env.FORMA_FONT_MODE = "bundled-inter";
+  }
   await warmUpFormaRuntime();
   const transport = new StdioServerTransport();
   await server.connect(transport);

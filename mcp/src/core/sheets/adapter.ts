@@ -14,7 +14,8 @@ import {
   type EvaluatedCells,
   type SheetCommand,
 } from "./commands.js";
-import { injectNativeCharts, type NativeChartSpec } from "./ooxml-charts.js";
+import { unzipSync, zipSync } from "fflate";
+import { auditXlsxChartData, injectNativeCharts, type NativeChartSpec } from "./ooxml-charts.js";
 
 /**
  * `SheetEngineAdapter` - the single entry point that turns a batch script into a
@@ -48,6 +49,10 @@ export interface SheetEngineResult {
   durationMs: number;
   /** True when the engine wrote a real native chart object. */
   nativeCharts: number;
+  /** True when all native chart refs resolve to numeric cells and non-zero caches. */
+  chartDataValid?: boolean;
+  /** Font family applied to workbook chart typography (e.g. "Inter"). */
+  workbookFontFamily?: string;
 }
 
 export interface RunBatchOptions {
@@ -59,6 +64,8 @@ export interface RunBatchOptions {
   comboId?: string;
   /** Explicit chart palette override (`#RRGGBB[]`). */
   chartColors?: string[];
+  /** Explicit workbook chart typeface override (defaults to combo / "Inter"). */
+  fontFamily?: string;
   widthCols?: number;
   heightRows?: number;
 }
@@ -159,6 +166,7 @@ export class GridCraftCliSheetAdapter implements SheetEngineAdapter {
         warnings,
         durationMs: performance.now() - start,
         nativeCharts: commands.filter((c) => c.op === "insert.chart").length,
+        workbookFontFamily: options?.fontFamily ?? (options?.comboId ? getSheetCombo(options.comboId).fontFamily : undefined) ?? "Inter",
       };
     } catch (err) {
       return {
@@ -225,6 +233,7 @@ export class ExcelJsSheetAdapter implements SheetEngineAdapter {
     const workbook = new ExcelJS.Workbook();
     workbook.creator = "Forma Sheets";
     workbook.created = new Date(0);
+    workbook.calcProperties = { fullCalcOnLoad: true };
 
     const sheetFor = (name: string): ExcelJS.Worksheet => {
       const existing = workbook.getWorksheet(name);
@@ -267,15 +276,22 @@ export class ExcelJsSheetAdapter implements SheetEngineAdapter {
               cell.value = command.value;
             }
             if (command.numberFormat) cell.numFmt = command.numberFormat;
-            if (command.bold || command.fontColor) {
-              cell.font = {
-                ...cell.font,
-                ...(command.bold ? { bold: true } : {}),
-                ...(command.fontColor
-                  ? { color: { argb: `FF${command.fontColor.replace("#", "")}` } }
-                  : {}),
-              };
-            }
+            cell.font = {
+              ...cell.font,
+              name: command.fontName ?? cell.font?.name ?? "Calibri",
+              size: command.fontSize ?? cell.font?.size ?? 10,
+              ...(command.bold !== undefined ? { bold: command.bold } : {}),
+              ...(command.fontColor
+                ? { color: { argb: `FF${command.fontColor.replace("#", "")}` } }
+                : {}),
+            };
+            cell.alignment = {
+              ...cell.alignment,
+              vertical: command.verticalAlign ?? "middle",
+              ...(command.align ? { horizontal: command.align } : {}),
+              ...(command.indent !== undefined ? { indent: command.indent } : {}),
+              ...(command.wrapText !== undefined ? { wrapText: command.wrapText } : {}),
+            };
             if (command.fillColor) {
               cell.fill = {
                 type: "pattern",
@@ -283,11 +299,30 @@ export class ExcelJsSheetAdapter implements SheetEngineAdapter {
                 fgColor: { argb: `FF${command.fillColor.replace("#", "")}` },
               };
             }
-            if (command.borderTop || command.borderBottom) {
+            if (
+              command.borderTop ||
+              command.borderBottom ||
+              command.borderLeft ||
+              command.borderRight
+            ) {
+              const borderClr = command.borderColor
+                ? { color: { argb: `FF${command.borderColor.replace("#", "")}` } }
+                : {};
+              const leftClr = command.borderLeftColor
+                ? { color: { argb: `FF${command.borderLeftColor.replace("#", "")}` } }
+                : borderClr;
               cell.border = {
                 ...cell.border,
-                ...(command.borderTop ? { top: { style: command.borderTop } } : {}),
-                ...(command.borderBottom ? { bottom: { style: command.borderBottom } } : {}),
+                ...(command.borderTop ? { top: { style: command.borderTop, ...borderClr } } : {}),
+                ...(command.borderBottom
+                  ? { bottom: { style: command.borderBottom, ...borderClr } }
+                  : {}),
+                ...(command.borderLeft
+                  ? { left: { style: command.borderLeft, ...leftClr } }
+                  : {}),
+                ...(command.borderRight
+                  ? { right: { style: command.borderRight, ...borderClr } }
+                  : {}),
               };
             }
             break;
@@ -342,6 +377,8 @@ export class ExcelJsSheetAdapter implements SheetEngineAdapter {
               categories: command.categories,
               series: command.series,
               anchor: command.anchor,
+              ...(command.widthCols !== undefined ? { widthCols: command.widthCols } : {}),
+              ...(command.heightRows !== undefined ? { heightRows: command.heightRows } : {}),
               numberFormat: command.numberFormat,
               categoriesRef: command.categoriesRef,
               seriesRefs: command.seriesRefs,
@@ -367,17 +404,21 @@ export class ExcelJsSheetAdapter implements SheetEngineAdapter {
           }
           case "page.setup": {
             const sheet = sheetFor(command.sheet);
+            const showGridLines = command.hideGridlines !== true;
+            const fitToWidth = command.fitToWidth ?? 1;
+            const fitToHeight = command.fitToHeight ?? 1;
             sheet.pageSetup = {
               ...sheet.pageSetup,
               orientation: command.orientation ?? "landscape",
-              fitToPage: command.fitToWidth !== undefined,
-              fitToWidth: command.fitToWidth ?? 1,
+              fitToPage: fitToWidth > 0 || fitToHeight > 0,
+              fitToWidth,
+              fitToHeight,
               printArea: command.printArea,
-              showGridLines: command.hideGridlines ? false : sheet.pageSetup?.showGridLines,
+              showGridLines: false,
+              margins: { left: 0.4, right: 0.4, top: 0.5, bottom: 0.5, header: 0.25, footer: 0.25 },
             };
-            if (command.hideGridlines) {
-              sheet.views = [{ ...(sheet.views?.[0] ?? {}), showGridLines: false }];
-            }
+            const existingView = sheet.views?.[0] ?? {};
+            sheet.views = [{ ...existingView, showGridLines }];
             break;
           }
           case "name.define": {
@@ -450,8 +491,62 @@ export class ExcelJsSheetAdapter implements SheetEngineAdapter {
       }
     }
 
+    const chartFontFamily =
+      options?.fontFamily ??
+      (options?.comboId ? getSheetCombo(options.comboId).fontFamily : undefined) ??
+      "Inter";
+
     const arrayBuffer = await workbook.xlsx.writeBuffer();
     let buffer = toUint8Array(arrayBuffer as ArrayBuffer);
+    // Normalize OOXML workbook/worksheet metadata:
+    // 1. Ensure <calcPr ... fullCalcOnLoad="1"/> on xl/workbook.xml
+    // 2. Ensure explicit showGridLines attribute on every <sheetView> and
+    //    <printOptions horizontalCentered="1" gridLines="0"/> in strict child order.
+    try {
+      const files = unzipSync(buffer) as Record<string, Uint8Array>;
+      const dec = new TextDecoder("utf-8");
+      const enc = new TextEncoder();
+      let dirty = false;
+      if (files["xl/workbook.xml"]) {
+        const wbXml = dec.decode(files["xl/workbook.xml"]);
+        if (wbXml.includes("<calcPr") && !wbXml.includes("fullCalcOnLoad")) {
+          const patchedWb = wbXml.replace(/<calcPr\b/, '<calcPr fullCalcOnLoad="1"');
+          files["xl/workbook.xml"] = enc.encode(patchedWb);
+          dirty = true;
+        }
+      }
+      for (const key of Object.keys(files)) {
+        if (!/^xl\/worksheets\/sheet\d+\.xml$/.test(key)) continue;
+        let wsXml = dec.decode(files[key]);
+        let sheetDirty = false;
+        const withGrid = wsXml.replace(/<sheetView\b([^>]*)>/g, (full, attrs: string) => {
+          if (/\bshowGridLines\s*=/.test(attrs)) return full;
+          sheetDirty = true;
+          return `<sheetView showGridLines="1"${attrs}>`;
+        });
+        if (withGrid !== wsXml) wsXml = withGrid;
+        if (!wsXml.includes("<printOptions")) {
+          const printTag = '<printOptions horizontalCentered="1" gridLines="0"/>';
+          const inserted = wsXml.replace(
+            /(<pageMargins\b|<pageSetup\b|<headerFooter\b|<drawing\b|<\/worksheet>)/,
+            `${printTag}$1`,
+          );
+          if (inserted !== wsXml) {
+            wsXml = inserted;
+            sheetDirty = true;
+          }
+        }
+        if (sheetDirty) {
+          files[key] = enc.encode(wsXml);
+          dirty = true;
+        }
+      }
+      if (dirty) {
+        buffer = zipSync(files, { level: 6 });
+      }
+    } catch {
+      // Leave buffer untouched if unexpected zip layout; downstream checks will catch any issue
+    }
     let nativeCharts = 0;
 
     if (pendingCharts.length > 0 && errors.length === 0) {
@@ -462,6 +557,7 @@ export class ExcelJsSheetAdapter implements SheetEngineAdapter {
         const injected = injectNativeCharts(buffer, {
           charts: pendingCharts,
           colors,
+          fontFamily: chartFontFamily,
           widthCols: options?.widthCols,
           heightRows: options?.heightRows,
         });
@@ -474,14 +570,6 @@ export class ExcelJsSheetAdapter implements SheetEngineAdapter {
       }
     }
 
-    if (outPath && errors.length === 0) {
-      fs.mkdirSync(path.dirname(path.resolve(outPath)), { recursive: true });
-      fs.writeFileSync(path.resolve(outPath), buffer);
-    }
-
-    // Static audit: no formula may reference a cell that does not exist, and no
-    // hardcoded number may sit where a total belongs. Phase 3's linter owns the
-    // full audit; the fallback only proves the workbook is well-formed.
     const cells: EvaluatedCells = {};
     for (const sheet of workbook.worksheets) {
       sheet.eachRow((row) => {
@@ -497,6 +585,35 @@ export class ExcelJsSheetAdapter implements SheetEngineAdapter {
       });
     }
 
+    let chartDataValid = true;
+    if (nativeCharts > 0 && errors.length === 0) {
+      const chartAudit = auditXlsxChartData(buffer, cells);
+      chartDataValid = chartAudit.chartDataValid;
+      if (!chartAudit.chartDataValid) {
+        errors.push(...chartAudit.errors);
+      }
+    }
+
+    if (outPath && errors.length === 0) {
+      const resolvedOut = path.resolve(outPath);
+      fs.mkdirSync(path.dirname(resolvedOut), { recursive: true });
+      const tmpOut = path.join(
+        path.dirname(resolvedOut),
+        `.${path.basename(resolvedOut)}.${process.pid}.${Date.now()}.tmp`,
+      );
+      fs.writeFileSync(tmpOut, buffer);
+      try {
+        fs.renameSync(tmpOut, resolvedOut);
+      } catch (err) {
+        try {
+          fs.unlinkSync(tmpOut);
+        } catch {
+          // ignore cleanup failure
+        }
+        throw err;
+      }
+    }
+
     return {
       ok: errors.length === 0,
       verifiedBy: "static-fallback",
@@ -507,6 +624,8 @@ export class ExcelJsSheetAdapter implements SheetEngineAdapter {
       warnings,
       durationMs: performance.now() - start,
       nativeCharts,
+      chartDataValid,
+      workbookFontFamily: chartFontFamily,
     };
   }
 

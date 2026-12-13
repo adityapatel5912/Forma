@@ -160,6 +160,7 @@ export function createSheetsHostSdk(
       const candidate = WorkbookSpecSchema.parse({
         title: normalized.title,
         combo: normalized.combo,
+        ...(normalized.fontFamily ? { fontFamily: normalized.fontFamily } : {}),
         sheets: mergedSheets,
       });
 

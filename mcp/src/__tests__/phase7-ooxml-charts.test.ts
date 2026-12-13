@@ -166,4 +166,52 @@ describe("Phase 2 (v0.3.1): Host-Side Native OOXML Excel Chart Writer & Audit", 
       }),
     ).toThrow();
   });
+
+  it("targets Ending ARR for data labels instead of Begin ARR and emits non-zero xdr:xfrm extents", async () => {
+    const adapter = new ExcelJsSheetAdapter();
+    const res = await adapter.runBatch([
+      { op: "sheet.add", name: "ARR_Model" },
+      { op: "cell.set", sheet: "ARR_Model", cell: "A1", value: "Quarter" },
+      { op: "cell.set", sheet: "ARR_Model", cell: "B1", value: "Begin ARR" },
+      { op: "cell.set", sheet: "ARR_Model", cell: "C1", value: "Net New ARR" },
+      { op: "cell.set", sheet: "ARR_Model", cell: "D1", value: "Ending ARR" },
+      { op: "cell.set", sheet: "ARR_Model", cell: "A2", value: "2026 Q1" },
+      { op: "cell.set", sheet: "ARR_Model", cell: "B2", value: 4.8 },
+      { op: "cell.set", sheet: "ARR_Model", cell: "C2", value: 1.2 },
+      { op: "cell.set", sheet: "ARR_Model", cell: "D2", value: 6.0 },
+      {
+        op: "insert.chart",
+        sheet: "ARR_Model",
+        type: "column",
+        title: "Quarterly Ending ARR",
+        anchor: "J2",
+        categories: ["2026 Q1"],
+        categoriesRef: "ARR_Model!$A$2:$A$2",
+        seriesNameRefs: ["ARR_Model!$B$1", "ARR_Model!$C$1", "ARR_Model!$D$1"],
+        seriesRefs: ["ARR_Model!$B$2:$B$2", "ARR_Model!$C$2:$C$2", "ARR_Model!$D$2:$D$2"],
+        series: [
+          { name: "Begin ARR", values: [4.8] },
+          { name: "Net New ARR", values: [1.2] },
+          { name: "Ending ARR", values: [6.0] },
+        ],
+      },
+    ]);
+    expect(res.ok).toBe(true);
+    const files = unzipSync(res.buffer);
+    const chartXml = decodeUtf8(files["xl/charts/chart1.xml"]);
+    const sers = [...chartXml.matchAll(/<c:ser>[\s\S]*?<\/c:ser>/g)].map((m) => m[0]);
+    expect(sers).toHaveLength(3);
+    expect(sers[0]).not.toContain("<c:dLbls>");
+    expect(sers[1]).not.toContain("<c:dLbls>");
+    expect(sers[2]).toContain("Ending ARR");
+    expect(sers[2]).toContain('<c:showVal val="1"/>');
+
+    const drawingXml = decodeUtf8(files["xl/drawings/drawing1.xml"]);
+    const extMatch = /<xdr:xfrm><a:off x="(\d+)" y="(\d+)"\/><a:ext cx="(\d+)" cy="(\d+)"\/><\/xdr:xfrm>/.exec(
+      drawingXml,
+    );
+    expect(extMatch).not.toBeNull();
+    expect(Number(extMatch![3])).toBeGreaterThan(0);
+    expect(Number(extMatch![4])).toBeGreaterThan(0);
+  });
 });

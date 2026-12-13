@@ -16,6 +16,7 @@ export interface SheetComboPreset {
   label: string;
   pairedSlidesCombo: string;
   bestFor: string;
+  fontFamily?: string;
   palette: {
     headerWash: string;
     headerInk: string;

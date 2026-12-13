@@ -42,6 +42,14 @@ binaries and the patch.
   License: SIL Open Font License, Version 1.1
   Bundled from the upstream `Inter-4.1` release (`extras/ttf/`).
 
+- Inter Tight (`assets/fonts/InterTight-{Regular,Medium,SemiBold,Bold}.ttf`)
+  Copyright (c) 2022 The Inter Project Authors (https://github.com/googlefonts/intertight)
+  License: SIL Open Font License, Version 1.1
+
+- IBM Plex Mono (`assets/fonts/IBMPlexMono-{Regular,Medium,SemiBold,Bold}.ttf`)
+  Copyright (c) 2017 IBM Corp. (https://github.com/IBM/plex)
+  License: SIL Open Font License, Version 1.1
+
   `assets/fonts/Inter-*.ttf` is opt-in: `core/shared/fonts.ts` defaults to
   `fontFallbackMode: "legacy-arimo"` so the frozen v0.2 regression artifacts keep
   measuring with Arimo. Set `FORMA_FONT_MODE=bundled-inter` to measure with the

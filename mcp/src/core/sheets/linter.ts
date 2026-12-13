@@ -16,6 +16,7 @@ import {
   type PlacedTableBlock,
   type SheetLayout,
 } from "./layout.js";
+import { auditXlsxChartData } from "./ooxml-charts.js";
 import { lowerFormulaSemanticRefs, lowerWorkbookSemanticRefs, type WorkbookLayoutMap } from "./semantic-refs.js";
 import type { SheetRect } from "./a1.js";
 import {
@@ -49,13 +50,15 @@ export type SheetLintCode =
   | "HARDCODED_TOTAL"
   | "TRUNCATION_RISK"
   | "CHART_OVERLAP"
+  | "CHART_DATA_INVALID"
   | "SPEC_INVALID";
 
 export type SheetWarnCode =
   | "AUTO_IFERROR"
   | "DIV_ZERO_GUARDED"
   | "HARDCODED_TOTAL_FIXED"
-  | "CHART_MOVED";
+  | "CHART_MOVED"
+  | "CHART_SOURCE_PRECEDENCE";
 
 export interface SheetLintIssue {
   sheet: string;
@@ -426,12 +429,13 @@ export function computeSheetColumnWidths(
         placed.items.forEach((itemPos, idx) => {
           const item = rawBlock.items[idx];
           const colLetter = colIndexToLetter(itemPos.col);
-          bump(colLetter, measureChars(item.label, true));
+          // KPI cards render values at 16pt bold inside bordered tiles; reserve comfortable tile width.
+          bump(colLetter, Math.max(15, measureChars(item.label, true) * 1.1));
           const evalVal =
             evaluatedCells[`${sheet.name}!${colLetter}${itemPos.valueRow}`] ?? item.value ?? null;
           const formatted = formatCellForWidth(evalVal, item.format);
-          bump(colLetter, measureChars(formatted, true));
-          if (item.delta) bump(colLetter, measureChars(item.delta, false));
+          bump(colLetter, measureChars(formatted, true) * 1.45);
+          if (item.delta) bump(colLetter, measureChars(item.delta, false) * 1.1);
         });
       }
     }
@@ -441,7 +445,15 @@ export function computeSheetColumnWidths(
       const parsed = parseCellRef(a1);
       if (!parsed) continue;
       const evalVal = evaluatedCells[`${sheet.name}!${parsed.colStr}${parsed.row}`] ?? val;
-      bump(parsed.colStr, measureChars(formatCellForWidth(evalVal, undefined), false));
+      const explicitFmt = sheet.cellFormats?.[a1] ?? sheet.cellFormats?.[a1.toUpperCase()];
+      const colTypeHint =
+        explicitFmt && explicitFmt in _combo.numberFormats
+          ? (explicitFmt as ColumnType)
+          : typeof evalVal === "number" && typeof val === "string" && val.startsWith("=")
+            ? "currency_m"
+            : undefined;
+      const scale = colTypeHint ? 1.4 : 1.0;
+      bump(parsed.colStr, measureChars(formatCellForWidth(evalVal, colTypeHint), colTypeHint !== undefined) * scale);
     }
 
     const sheetBuf: Record<string, number> = {};
@@ -449,7 +461,7 @@ export function computeSheetColumnWidths(
     for (const [col, chars] of maxCharsPerCol.entries()) {
       const base = Math.max(6, Math.ceil(chars));
       sheetRaw[col] = base;
-      const withBuffer = Math.min(64, Math.max(col === "A" ? 14 : 10, Math.ceil(chars * 1.18 + 2)));
+      const withBuffer = Math.min(64, Math.max(col === "A" ? 16 : 14, Math.ceil(chars * 1.18 + 2)));
       sheetBuf[col] = withBuffer;
     }
 
@@ -941,6 +953,7 @@ export async function auditXlsxBuffer(
 ): Promise<{
   ok: boolean;
   formulaCount: number;
+  chartDataValid: boolean;
   errors: SheetLintIssue[];
   warnings: SheetLintIssue[];
 }> {
@@ -952,6 +965,7 @@ export async function auditXlsxBuffer(
   const zeroAdv = Math.max(1, regular.getAdvanceWidth("0", 11));
   const errors: SheetLintIssue[] = [];
   const warnings: SheetLintIssue[] = [];
+  const extractedCells: Record<string, CellValue> = {};
   let formulaCount = 0;
 
   for (const sheet of wb.worksheets) {
@@ -973,6 +987,7 @@ export async function auditXlsxBuffer(
         if (val !== null && typeof val === "object" && "formula" in val) {
           formulaCount += 1;
           const res = (val as { result?: CellValue }).result;
+          if (res !== undefined) extractedCells[`${sheet.name}!${cell.address}`] = res;
           const errLit = containsExcelErrorLiteral(res);
           if (errLit) {
             errors.push(
@@ -992,6 +1007,9 @@ export async function auditXlsxBuffer(
                 : String(res)
               : "";
         } else {
+          if (typeof val === "string" || typeof val === "number" || typeof val === "boolean") {
+            extractedCells[`${sheet.name}!${cell.address}`] = val;
+          }
           const errLit = containsExcelErrorLiteral(val);
           if (errLit) {
             errors.push(
@@ -1022,9 +1040,16 @@ export async function auditXlsxBuffer(
               : "";
         }
 
-        const chars = regular.getAdvanceWidth(display, 11) / zeroAdv;
-        const prev = colMaxChars.get(colNumber) ?? 0;
-        if (chars > prev) colMaxChars.set(colNumber, chars);
+        const isOverflowBanner =
+          colNumber === 1 &&
+          rowNumber <= 2 &&
+          typeof val === "string" &&
+          (row.getCell(2).value === null || row.getCell(2).value === undefined);
+        if (!isOverflowBanner) {
+          const chars = regular.getAdvanceWidth(display, 11) / zeroAdv;
+          const prev = colMaxChars.get(colNumber) ?? 0;
+          if (chars > prev) colMaxChars.set(colNumber, chars);
+        }
       });
     });
 
@@ -1046,10 +1071,16 @@ export async function auditXlsxBuffer(
     }
   }
 
+  const chartAudit = auditXlsxChartData(buffer, extractedCells);
+  for (const cerr of chartAudit.errors) {
+    errors.push(makeIssue("Charts", undefined, "CHART_DATA_INVALID", cerr));
+  }
+
   void letterToColIndex;
   return {
     ok: errors.length === 0,
     formulaCount,
+    chartDataValid: chartAudit.chartDataValid,
     errors,
     warnings,
   };

@@ -5,12 +5,23 @@ import { promisify } from "node:util";
 import PptxGenJSRaw from "pptxgenjs";
 import { unzipSync, zipSync } from "fflate";
 import { resolveCliEngineBinary, resolveDesktopEngineBinary } from "../shared/engine.js";
+import { resolveFontsDir } from "../shared/fonts.js";
+import {
+  buildChartDataLabelsXml,
+  resolveDefaultDLblPos,
+} from "../shared/ooxml-chart-labels.js";
 import {
   SLIDE_HEIGHT_IN,
   SLIDE_WIDTH_IN,
   type CompiledElement,
   type CompiledSlide,
 } from "./archetypes.js";
+import {
+  contrastRatio,
+  isDarkHex,
+  mixHexColors,
+  resolveAccessibleTextColor,
+} from "./contrast.js";
 import { lintDeck, type LintResult } from "./linter.js";
 import { resolveMorphNameMap, resolveSlideMotionDefaults } from "./motion/index.js";
 import { applySlideMotion, encodeNonAsciiXml, validateSlideXml } from "./ooxml-motion.js";
@@ -37,6 +48,7 @@ interface PptxSlide {
   addShape(shapeName: string, opts: Record<string, unknown>): void;
   addTable(rows: unknown[][], opts: Record<string, unknown>): void;
   addChart(chartType: string, data: unknown[], opts: Record<string, unknown>): void;
+  addNotes(notes: string): void;
 }
 
 const PptxGenJS: PptxGenConstructor =
@@ -54,6 +66,7 @@ export interface ExportResult {
   validatedSlides: number;
   motionMatchedSteps: number;
   motionMatchedShapes: number;
+  chartPartNames?: string[];
 }
 
 export interface DeckEngineAdapter {
@@ -107,8 +120,21 @@ function renderCompiledElement(
         bold: r.bold ?? el.bold ?? false,
         italic: el.italic ?? false,
         color: stripHash(r.color ?? el.color),
+        ...(r.fontSizePt !== undefined ? { fontSize: r.fontSizePt } : {}),
+        ...(el.paraSpaceBeforePt && r.bullet && idx > 0
+          ? { paraSpaceBefore: el.paraSpaceBeforePt }
+          : {}),
       },
     }));
+
+    const marginPt: [number, number, number, number] = el.marginIn
+      ? [
+          Math.round(el.marginIn[0] * 72),
+          Math.round(el.marginIn[1] * 72),
+          Math.round(el.marginIn[2] * 72),
+          Math.round(el.marginIn[3] * 72),
+        ]
+      : [4, 7, 4, 7];
 
     slide.addText(textRuns, {
       objectName: el.name,
@@ -121,40 +147,76 @@ function renderCompiledElement(
       color: stripHash(el.color),
       align: el.align ?? "left",
       valign: el.valign ?? "top",
-      margin: [4, 7, 4, 7],
+      margin: marginPt,
       lineSpacingMultiple: el.lineSpacingMultiple ?? 1.15,
+      ...(el.paraSpaceBeforePt ? { paraSpaceBefore: el.paraSpaceBeforePt } : {}),
       wrap: true,
     });
     return;
   }
 
   if (el.kind === "table") {
+    const hi = el.highlightColIdx;
+    const hiAccent = el.accentColor ?? el.headerBg;
+    // Highlighted header gets accent fill (darkened only if needed so white/ink stays >= 4.5:1)
+    let hiHeaderFill = hiAccent;
+    let hiHeaderText =
+      contrastRatio("#FFFFFF", hiHeaderFill) >= contrastRatio("#111214", hiHeaderFill)
+        ? "#FFFFFF"
+        : "#111214";
+    if (contrastRatio(hiHeaderText, hiHeaderFill) < 4.5) {
+      hiHeaderFill = mixHexColors(hiHeaderFill, "#000000", 0.22);
+      hiHeaderText =
+        contrastRatio("#FFFFFF", hiHeaderFill) >= contrastRatio("#111214", hiHeaderFill)
+          ? "#FFFFFF"
+          : "#111214";
+    }
+
     const tableRows: unknown[][] = [
-      el.headers.map((h) => ({
-        text: h,
-        options: {
-          bold: true,
-          fill: { color: stripHash(el.headerBg) },
-          color: stripHash(el.headerColor),
-          fontFace: el.fontFace,
-          fontSize: el.fontSizePt,
-          align: "left",
-          valign: "middle",
-        },
-      })),
-      ...el.rows.map((row, rIdx) =>
-        row.map((cell, cIdx) => ({
-          text: cell,
+      el.headers.map((h, cIdx) => {
+        const isHi = hi !== undefined && cIdx === hi;
+        return {
+          text: h,
           options: {
-            bold: cIdx === 0,
-            fill: { color: stripHash(rIdx % 2 === 0 ? el.rowBg : el.altRowBg) },
-            color: stripHash(el.textColor),
+            bold: true,
+            fill: { color: isHi ? stripHash(hiHeaderFill) : stripHash(el.headerBg) },
+            color: isHi ? stripHash(hiHeaderText) : stripHash(el.headerColor),
             fontFace: el.fontFace,
-            fontSize: el.fontSizePt,
+            fontSize: isHi ? Math.max(14, el.fontSizePt) : el.fontSizePt,
             align: "left",
             valign: "middle",
+            ...(isHi
+              ? {
+                  border: [
+                    { pt: 0.75, color: stripHash(el.borderColor) },
+                    { pt: 0.75, color: stripHash(el.borderColor) },
+                    { pt: 2, color: stripHash(hiAccent) },
+                    { pt: 0.75, color: stripHash(el.borderColor) },
+                  ],
+                }
+              : {}),
           },
-        })),
+        };
+      }),
+      ...el.rows.map((row, rIdx) =>
+        row.map((cell, cIdx) => {
+          const isHi = hi !== undefined && cIdx === hi;
+          const rowBase = rIdx % 2 === 0 ? el.rowBg : el.altRowBg;
+          const hiBodyFill = mixHexColors(rowBase, hiAccent, 0.16);
+          const hiBodyText = resolveAccessibleTextColor(el.textColor, hiBodyFill, { minRatio: 4.5 }).color;
+          return {
+            text: cell,
+            options: {
+              bold: cIdx === 0 || isHi,
+              fill: { color: isHi ? stripHash(hiBodyFill) : stripHash(rowBase) },
+              color: isHi ? stripHash(hiBodyText) : stripHash(el.textColor),
+              fontFace: el.fontFace,
+              fontSize: el.fontSizePt,
+              align: "left",
+              valign: "middle",
+            },
+          };
+        }),
       ),
     ];
 
@@ -164,6 +226,7 @@ function renderCompiledElement(
       y: el.y,
       w: el.w,
       h: el.h,
+      ...(el.rowHeights ? { rowH: el.rowHeights } : {}),
       border: { pt: 0.75, color: stripHash(el.borderColor) },
       margin: 0.08,
     });
@@ -178,6 +241,14 @@ function renderCompiledElement(
       values: s.values,
     }));
 
+    const darkPanel = isDarkHex(el.bgColor);
+    const gridColor = stripHash(el.borderColor ?? (darkPanel ? "#334155" : "#E5E1D8"));
+    const resolvedTitleColor = resolveAccessibleTextColor(el.textColor, el.bgColor, { minRatio: 4.5 }).color;
+    const resolvedMutedColor = resolveAccessibleTextColor(el.mutedColor ?? el.textColor, el.bgColor, {
+      minRatio: 4.5,
+    }).color;
+    const labelColor = stripHash(resolvedMutedColor);
+    const fontFace = el.fontFace ?? "Inter";
     slide.addChart(chartType, chartData, {
       objectName: el.name,
       x: el.x,
@@ -186,14 +257,37 @@ function renderCompiledElement(
       h: el.h,
       showTitle: false,
       title: "",
-      titleColor: stripHash(el.textColor),
+      titleColor: stripHash(resolvedTitleColor),
       chartColors: el.colors.map(stripHash),
-      catAxisLabelColor: stripHash(el.textColor),
-      valAxisLabelColor: stripHash(el.textColor),
-      legendColor: stripHash(el.textColor),
+      catAxisLabelColor: labelColor,
+      valAxisLabelColor: labelColor,
+      catAxisLabelFontFace: fontFace,
+      valAxisLabelFontFace: fontFace,
+      legendColor: labelColor,
+      legendFontFace: fontFace,
       showLegend: el.series.length > 1,
       legendPos: "b",
-      valGridLine: { color: el.bgColor.toUpperCase() === "#1E293B" ? "334155" : "E2E8F0", style: "dash" },
+      valGridLine: { color: gridColor, style: "dash" },
+      ...(el.editorialChart
+        ? {
+            catAxisLabelFontSize: 9,
+            valAxisLabelFontSize: 9,
+            legendFontSize: 9,
+            barGapWidthPct: 60,
+            catGridLine: { style: "none" },
+            showCatAxisTitle: false,
+            showValAxisTitle: false,
+            ...(el.series.length === 1 && el.labels.length <= 8
+              ? {
+                  showValue: true,
+                  dataLabelPosition: "outEnd",
+                  dataLabelFontSize: 9,
+                  dataLabelFontFace: fontFace,
+                  dataLabelColor: stripHash(resolvedTitleColor),
+                }
+              : {}),
+          }
+        : {}),
     });
   }
 }
@@ -202,6 +296,112 @@ interface ChartProvenanceEntry {
   dataLink?: string;
   sourceSheet?: string;
   sourceRange?: string;
+  editorialChart?: boolean;
+  bgColor: string;
+  borderColor: string;
+  textColor: string;
+  mutedColor: string;
+  fontFace: string;
+  seriesCount: number;
+  labelCount: number;
+}
+
+function polishEditorialPptxChartXml(chartXml: string, meta: ChartProvenanceEntry): string {
+  let out = chartXml;
+  const bgHex = stripHash(meta.bgColor);
+  const borderHex = stripHash(meta.borderColor);
+  const textHex = stripHash(
+    resolveAccessibleTextColor(meta.textColor, meta.bgColor, { minRatio: 4.5 }).color,
+  );
+  const mutedHex = stripHash(
+    resolveAccessibleTextColor(meta.mutedColor, meta.bgColor, { minRatio: 4.5 }).color,
+  );
+  const fontEsc = escapeXmlAttr(meta.fontFace || "Inter");
+
+  out = out.replace(/<c:gapWidth val="\d+"\/>/, '<c:gapWidth val="60"/>');
+
+  // Unify chart typography with the deck font family (never leave hardcoded Arial/Calibri)
+  out = out.replace(/<a:latin typeface="[^"]*"\/>/g, `<a:latin typeface="${fontEsc}"/>`);
+
+  if (!out.includes("<c:majorGridlines")) {
+    out = out.replace(
+      /(<c:valAx>[\s\S]*?<c:axPos[^>]*\/>)/,
+      `$1<c:majorGridlines><c:spPr><a:ln w="6350"><a:solidFill><a:srgbClr val="${borderHex}"/></a:solidFill></a:ln></c:spPr></c:majorGridlines>`,
+    );
+  } else {
+    out = out.replace(
+      /<c:majorGridlines>[\s\S]*?<\/c:majorGridlines>/g,
+      `<c:majorGridlines><c:spPr><a:ln w="6350"><a:solidFill><a:srgbClr val="${borderHex}"/></a:solidFill></a:ln></c:spPr></c:majorGridlines>`,
+    );
+  }
+
+  const axisTxPr =
+    `<c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="900"><a:solidFill><a:srgbClr val="${mutedHex}"/></a:solidFill><a:latin typeface="${fontEsc}"/></a:defRPr></a:pPr><a:endParaRPr lang="en-US"/></a:p></c:txPr>`;
+  out = out.replace(/<c:catAx>([\s\S]*?)<\/c:catAx>/, (m, inner) => {
+    const sized = inner.includes("<c:txPr>")
+      ? m
+          .replace(/sz="\d+"/g, 'sz="900"')
+          .replace(/<c:txPr>[\s\S]*?<\/c:txPr>/, axisTxPr)
+      : `<c:catAx>${inner.replace("<c:crossAx", `${axisTxPr}<c:crossAx`)}</c:catAx>`;
+    return sized;
+  });
+  out = out.replace(/<c:valAx>([\s\S]*?)<\/c:valAx>/, (m, inner) => {
+    const sized = inner.includes("<c:txPr>")
+      ? m
+          .replace(/sz="\d+"/g, 'sz="900"')
+          .replace(/<c:txPr>[\s\S]*?<\/c:txPr>/, axisTxPr)
+      : `<c:valAx>${inner.replace("<c:crossAx", `${axisTxPr}<c:crossAx`)}</c:valAx>`;
+    return sized;
+  });
+
+  // Ensure legend uses theme muted color + deck font
+  out = out.replace(/<c:legend>([\s\S]*?)<\/c:legend>/, (m, inner) => {
+    if (inner.includes("<c:txPr>")) {
+      return m.replace(
+        /<c:txPr>[\s\S]*?<\/c:txPr>/,
+        axisTxPr.replace('sz="900"', 'sz="900"'),
+      );
+    }
+    return m.replace("</c:legend>", `${axisTxPr}</c:legend>`);
+  });
+
+  // Enable <c:dLbls showVal="1"/> on the primary/last series when seriesCount <= 3 and plot has room
+  const enableLabels = meta.seriesCount <= 3 && meta.labelCount <= 12;
+  if (enableLabels) {
+    const detectedPlot =
+      /<c:(lineChart|areaChart|scatterChart|pieChart|barChart)\b/.exec(out)?.[1] ?? "barChart";
+    const primaryDLbls = buildChartDataLabelsXml({
+      numberFormat: "General",
+      fontFamily: meta.fontFace || "Inter",
+      textHex,
+      pos: resolveDefaultDLblPos(detectedPlot),
+      showVal: true,
+    });
+    const serMatches = [...out.matchAll(/<c:ser>[\s\S]*?<\/c:ser>/g)];
+    if (serMatches.length > 0) {
+      const last = serMatches[serMatches.length - 1];
+      let lastSer = last[0];
+      if (/<c:dLbls>[\s\S]*?<\/c:dLbls>/.test(lastSer)) {
+        lastSer = lastSer.replace(/<c:dLbls>[\s\S]*?<\/c:dLbls>/, primaryDLbls);
+      } else {
+        lastSer = lastSer.replace("<c:cat>", `${primaryDLbls}<c:cat>`);
+      }
+      out = out.slice(0, last.index!) + lastSer + out.slice(last.index! + last[0].length);
+    }
+    // Turn chart-level showVal on only if only 1 series; otherwise avoid clutter across bars
+    if (serMatches.length <= 1) {
+      out = out.replace(/<c:showVal val="0"\/>/, '<c:showVal val="1"/>');
+    }
+  }
+
+  const chartCardSpPr =
+    `<c:spPr><a:solidFill><a:srgbClr val="${bgHex}"/></a:solidFill><a:ln w="9525"><a:solidFill><a:srgbClr val="${borderHex}"/></a:solidFill></a:ln></c:spPr>`;
+  if (/(<\/c:chart>)<c:spPr>[\s\S]*?<\/c:spPr>/.test(out)) {
+    out = out.replace(/(<\/c:chart>)<c:spPr>[\s\S]*?<\/c:spPr>/, `$1${chartCardSpPr}`);
+  } else {
+    out = out.replace("</c:chartSpace>", `${chartCardSpPr}</c:chartSpace>`);
+  }
+  return out;
 }
 
 function sanitizeExcelSheetTabName(raw: string): string {
@@ -226,15 +426,23 @@ async function applyLinkedChartProvenance(
   files: Record<string, Uint8Array>,
   entries: ChartProvenanceEntry[],
 ): Promise<void> {
-  const linked = entries.filter((e) => e.dataLink || e.sourceSheet || e.sourceRange);
-  if (linked.length === 0) return;
-
   const decoder = new TextDecoder("utf-8");
   const encoder = new TextEncoder();
 
   const chartKeys = Object.keys(files)
     .filter((k) => /^ppt\/charts\/chart\d+\.xml$/.test(k))
     .sort((a, b) => Number.parseInt(a.replace(/\D+/g, ""), 10) - Number.parseInt(b.replace(/\D+/g, ""), 10));
+
+  for (let i = 0; i < chartKeys.length && i < entries.length; i += 1) {
+    const meta = entries[i];
+    if (meta?.editorialChart && files[chartKeys[i]]) {
+      const cXml = decoder.decode(files[chartKeys[i]]);
+      files[chartKeys[i]] = encoder.encode(polishEditorialPptxChartXml(cXml, meta));
+    }
+  }
+
+  const linked = entries.filter((e) => e.dataLink || e.sourceSheet || e.sourceRange);
+  if (linked.length === 0) return;
 
   for (let i = 0; i < chartKeys.length && i < entries.length; i += 1) {
     const meta = entries[i];
@@ -355,6 +563,300 @@ async function applyLinkedChartProvenance(
   }
 }
 
+/** Wraps a raw TTF buffer in a valid W3C/Microsoft EOT v2.2 `.fntdata` envelope. */
+function wrapTtfAsEot(
+  ttfBytes: Uint8Array,
+  familyName: string,
+  styleName: string,
+  weight: number,
+): Uint8Array {
+  const utf16Z = (s: string): Buffer => {
+    const buf = Buffer.alloc((s.length + 1) * 2);
+    buf.write(s, 0, "utf16le");
+    return buf;
+  };
+  const lenPrefixedUtf16 = (s: string): Buffer => {
+    const strBuf = Buffer.from(s, "utf16le");
+    const lenBuf = Buffer.alloc(2);
+    lenBuf.writeUInt16LE(strBuf.length, 0);
+    const pad = Buffer.alloc(2); // UTF-16 null terminator before next field
+    return Buffer.concat([lenBuf, strBuf, pad]);
+  };
+
+  const famBuf = lenPrefixedUtf16(familyName);
+  const styleBuf = lenPrefixedUtf16(styleName);
+  const verBuf = lenPrefixedUtf16("Version 4.1");
+  const fullBuf = lenPrefixedUtf16(`${familyName} ${styleName}`.trim());
+  const rootEmpty = Buffer.from([0x00, 0x00, 0x00, 0x00]); // Padding2 (2) + RootStringSize (2)
+  const eudc = Buffer.alloc(16);
+  // EUDCCodePage=0 (4), Signature='BSGP' 0x50475342 LE (4), EUDCFlags=0 (4), EUDCFontSize=0 (4)
+  eudc.writeUInt32LE(0x50475342, 4);
+  void utf16Z;
+
+  const fixedHeader = Buffer.alloc(82);
+  const headerSize = fixedHeader.length + famBuf.length + styleBuf.length + verBuf.length + fullBuf.length + rootEmpty.length + eudc.length;
+  const eotSize = headerSize + ttfBytes.length;
+
+  fixedHeader.writeUInt32LE(eotSize, 0);
+  fixedHeader.writeUInt32LE(ttfBytes.length, 4);
+  fixedHeader.writeUInt32LE(0x00020002, 8); // Version 2.2
+  fixedHeader.writeUInt32LE(0x00000000, 12); // Flags: uncompressed
+  // PANOSE (10 bytes at offset 16): clean Sans default
+  fixedHeader.set([2, 11, weight >= 600 ? 6 : 5, 3, 2, 2, 4, 2, 2, 4], 16);
+  fixedHeader.writeUInt8(0x01, 26); // Charset
+  fixedHeader.writeUInt8(0x00, 27); // Italic
+  fixedHeader.writeUInt32LE(weight, 28);
+  fixedHeader.writeUInt16LE(0x0000, 32); // fsType installable embedding
+  fixedHeader.writeUInt16LE(0x504c, 34); // MagicNumber 'LP'
+  fixedHeader.writeUInt32LE(0x00000003, 36); // UnicodeRange1
+  fixedHeader.writeUInt32LE(0x00000001, 52); // CodePageRange1
+
+  return new Uint8Array(
+    Buffer.concat([
+      fixedHeader,
+      famBuf,
+      styleBuf,
+      verBuf,
+      fullBuf,
+      rootEmpty,
+      eudc,
+      Buffer.from(ttfBytes),
+    ]),
+  );
+}
+
+/**
+ * Embeds bundled fonts into `ppt/fonts/*.fntdata` + `<p:embeddedFontLst>` and updates
+ * `ppt/theme/theme1.xml` `majorFont`/`minorFont` so PowerPoint never renders Calibri or Arial.
+ */
+function embedDeckFontsInPptx(
+  files: Record<string, Uint8Array>,
+  fontConfig:
+    | string
+    | { fontFamily: string; fontFamilyDisplay?: string; fontFamilyMono?: string },
+  fontsDirOverride?: string,
+): void {
+  const decoder = new TextDecoder("utf-8");
+  const encoder = new TextEncoder();
+  const fontsDir = fontsDirOverride ?? resolveFontsDir();
+
+  const bodyFamily = typeof fontConfig === "string" ? fontConfig : fontConfig.fontFamily;
+  const displayFamily =
+    typeof fontConfig === "string" ? fontConfig : (fontConfig.fontFamilyDisplay ?? fontConfig.fontFamily);
+  const monoFamily =
+    typeof fontConfig === "string" ? undefined : fontConfig.fontFamilyMono;
+
+  // Always update theme1.xml major/minor latin typefaces to match the deck font triad
+  if (files["ppt/theme/theme1.xml"]) {
+    const themeXml = decoder.decode(files["ppt/theme/theme1.xml"]);
+    const escMajor = escapeXmlAttr(displayFamily);
+    const escMinor = escapeXmlAttr(bodyFamily);
+    const updatedTheme = themeXml
+      .replace(
+        /(<a:majorFont>[\s\S]*?<a:latin\b[^>]*\btypeface=")[^"]*(")/,
+        `$1${escMajor}$2`,
+      )
+      .replace(
+        /(<a:minorFont>[\s\S]*?<a:latin\b[^>]*\btypeface=")[^"]*(")/,
+        `$1${escMinor}$2`,
+      );
+    files["ppt/theme/theme1.xml"] = encoder.encode(updatedTheme);
+  }
+
+  const familyFileMap: Record<string, { regular: string; bold?: string }> = {
+    Inter: { regular: "Inter-Regular.ttf", bold: "Inter-Bold.ttf" },
+    "Inter Tight": { regular: "InterTight-Regular.ttf", bold: "InterTight-Bold.ttf" },
+    "IBM Plex Mono": { regular: "IBMPlexMono-Regular.ttf", bold: "IBMPlexMono-Bold.ttf" },
+    Carlito: { regular: "Carlito-Regular.ttf", bold: "Carlito-Bold.ttf" },
+    Arimo: { regular: "Arimo-Regular.ttf", bold: "Arimo-Bold.ttf" },
+  };
+
+  const requestedFamilies: string[] = [];
+  for (const fam of [bodyFamily, displayFamily, monoFamily]) {
+    if (fam && !requestedFamilies.includes(fam)) requestedFamilies.push(fam);
+  }
+
+  const embeddedFamilies: string[] = [];
+  let nextFontIdx = 1;
+  while (files[`ppt/fonts/font${nextFontIdx}.fntdata`]) nextFontIdx += 1;
+
+  const relsKey = "ppt/_rels/presentation.xml.rels";
+  let relsXml = files[relsKey] ? decoder.decode(files[relsKey]) : "";
+  let maxId = 0;
+  for (const m of relsXml.matchAll(/Id="rId(\d+)"/g)) {
+    const n = Number.parseInt(m[1], 10);
+    if (Number.isFinite(n) && n > maxId) maxId = n;
+  }
+
+  let presXml = files["ppt/presentation.xml"] ? decoder.decode(files["ppt/presentation.xml"]) : "";
+
+  for (const fontFamily of requestedFamilies) {
+    const candidates = familyFileMap[fontFamily];
+    if (!candidates) continue;
+
+    const regPath = path.join(fontsDir, candidates.regular);
+    if (!fs.existsSync(regPath)) continue;
+
+    const boldPath = candidates.bold ? path.join(fontsDir, candidates.bold) : undefined;
+    const hasBold = Boolean(boldPath && fs.existsSync(boldPath));
+
+    const regEot = wrapTtfAsEot(fs.readFileSync(regPath), fontFamily, "Regular", 400);
+    const boldEot =
+      hasBold && boldPath ? wrapTtfAsEot(fs.readFileSync(boldPath), fontFamily, "Bold", 700) : undefined;
+
+    while (files[`ppt/fonts/font${nextFontIdx}.fntdata`]) nextFontIdx += 1;
+    const regFontFile = `fonts/font${nextFontIdx}.fntdata`;
+    files[`ppt/${regFontFile}`] = regEot;
+    nextFontIdx += 1;
+
+    let boldFontFile: string | undefined;
+    if (boldEot) {
+      while (files[`ppt/fonts/font${nextFontIdx}.fntdata`]) nextFontIdx += 1;
+      boldFontFile = `fonts/font${nextFontIdx}.fntdata`;
+      files[`ppt/${boldFontFile}`] = boldEot;
+      nextFontIdx += 1;
+    }
+
+    maxId += 1;
+    const regRid = `rId${maxId}`;
+    let boldRid: string | undefined;
+    let extraRels = `<Relationship Id="${regRid}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/font" Target="${regFontFile}"/>`;
+    if (boldFontFile) {
+      maxId += 1;
+      boldRid = `rId${maxId}`;
+      extraRels += `<Relationship Id="${boldRid}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/font" Target="${boldFontFile}"/>`;
+    }
+    if (relsXml) {
+      relsXml = relsXml.replace("</Relationships>", `${extraRels}</Relationships>`);
+    }
+
+    if (presXml && !presXml.includes(`typeface="${escapeXmlAttr(fontFamily)}"`)) {
+      const entryXml =
+        `<p:embeddedFont><p:font typeface="${escapeXmlAttr(fontFamily)}" charset="-122" pitchFamily="34"/>` +
+        `<p:regular r:id="${regRid}"/>` +
+        (boldRid ? `<p:bold r:id="${boldRid}"/>` : "") +
+        `</p:embeddedFont>`;
+      if (presXml.includes("<p:embeddedFontLst>")) {
+        presXml = presXml.replace("</p:embeddedFontLst>", `${entryXml}</p:embeddedFontLst>`);
+      } else if (presXml.includes("<p:defaultTextStyle>")) {
+        presXml = presXml.replace(
+          "<p:defaultTextStyle>",
+          `<p:embeddedFontLst>${entryXml}</p:embeddedFontLst><p:defaultTextStyle>`,
+        );
+      } else {
+        presXml = presXml.replace(
+          "</p:presentation>",
+          `<p:embeddedFontLst>${entryXml}</p:embeddedFontLst></p:presentation>`,
+        );
+      }
+    }
+    embeddedFamilies.push(fontFamily);
+  }
+
+  if (embeddedFamilies.length === 0) return;
+
+  if (files["[Content_Types].xml"]) {
+    const ct = decoder.decode(files["[Content_Types].xml"]);
+    if (!ct.includes('Extension="fntdata"')) {
+      files["[Content_Types].xml"] = encoder.encode(
+        ct.replace(
+          "</Types>",
+          '<Default Extension="fntdata" ContentType="application/x-fontdata"/></Types>',
+        ),
+      );
+    }
+  }
+  if (files[relsKey]) files[relsKey] = encoder.encode(relsXml);
+  if (files["ppt/presentation.xml"]) files["ppt/presentation.xml"] = encoder.encode(presXml);
+
+  // Keep docProps/app.xml consistent with the embedded deck fonts instead of PptxGenJS default Arial/Calibri
+  if (files["docProps/app.xml"]) {
+    const appXml = decoder.decode(files["docProps/app.xml"]);
+    const fontEntriesXml = embeddedFamilies
+      .map((f) => `<vt:lpstr>${escapeXmlAttr(f)}</vt:lpstr>`)
+      .join("");
+    const nextApp = appXml
+      .replace(
+        /(<vt:lpstr>Fonts Used<\/vt:lpstr><\/vt:variant>\s*<vt:variant><vt:i4>)\d+(<\/vt:i4>)/,
+        `$1${embeddedFamilies.length}$2`,
+      )
+      .replace(
+        /(<TitlesOfParts>\s*<vt:vector size=")(\d+)(" baseType="lpstr">\s*)(?:<vt:lpstr>Arial<\/vt:lpstr>\s*<vt:lpstr>Calibri<\/vt:lpstr>)/,
+        (_, prefix, sizeStr, mid) => {
+          const nextSize = Math.max(embeddedFamilies.length, Number.parseInt(sizeStr, 10) - 2 + embeddedFamilies.length);
+          return `${prefix}${nextSize}${mid}${fontEntriesXml}`;
+        },
+      );
+    if (nextApp !== appXml) {
+      files["docProps/app.xml"] = encoder.encode(nextApp);
+    }
+  }
+}
+
+/**
+ * Re-numbers `ppt/charts/chart*.xml` sequentially from `chart1.xml` so chart part names stay
+ * deterministic across repeated exports in a warm process (`PptxGenJS` uses a global chart counter).
+ */
+function normalizeChartPartNames(files: Record<string, Uint8Array>): string[] {
+  const decoder = new TextDecoder("utf-8");
+  const encoder = new TextEncoder();
+  const chartKeys = Object.keys(files)
+    .filter((k) => /^ppt\/charts\/chart\d+\.xml$/.test(k))
+    .sort((a, b) => Number.parseInt(a.replace(/\D+/g, ""), 10) - Number.parseInt(b.replace(/\D+/g, ""), 10));
+
+  if (chartKeys.length === 0) return [];
+
+  const renameMap = new Map<string, string>();
+  chartKeys.forEach((oldKey, idx) => {
+    const newKey = `ppt/charts/chart${idx + 1}.xml`;
+    if (oldKey !== newKey) renameMap.set(oldKey, newKey);
+  });
+
+  if (renameMap.size === 0) return chartKeys;
+
+  // Stage contents out of source slots cleanly before writing renamed slots
+  const stagedCharts = new Map<string, Uint8Array>();
+  const stagedRels = new Map<string, Uint8Array>();
+  for (const [oldKey, newKey] of renameMap.entries()) {
+    stagedCharts.set(newKey, files[oldKey]);
+    delete files[oldKey];
+    const oldFile = oldKey.split("/").pop() as string;
+    const newFile = newKey.split("/").pop() as string;
+    const oldRelsKey = `ppt/charts/_rels/${oldFile}.rels`;
+    const newRelsKey = `ppt/charts/_rels/${newFile}.rels`;
+    if (files[oldRelsKey]) {
+      stagedRels.set(newRelsKey, files[oldRelsKey]);
+      delete files[oldRelsKey];
+    }
+  }
+  for (const [k, v] of stagedCharts.entries()) files[k] = v;
+  for (const [k, v] of stagedRels.entries()) files[k] = v;
+
+  for (const key of Object.keys(files)) {
+    if (key.startsWith("ppt/slides/_rels/") && key.endsWith(".rels")) {
+      let rels = decoder.decode(files[key]);
+      for (const [oldKey, newKey] of renameMap.entries()) {
+        const oldName = oldKey.split("/").pop() as string;
+        const newName = newKey.split("/").pop() as string;
+        rels = rels
+          .replaceAll(`charts/${oldName}"`, `charts/${newName}"`)
+          .replaceAll(`/ppt/charts/${oldName}"`, `/ppt/charts/${newName}"`);
+      }
+      files[key] = encoder.encode(rels);
+    }
+  }
+
+  if (files["[Content_Types].xml"]) {
+    let ct = decoder.decode(files["[Content_Types].xml"]);
+    for (const [oldKey, newKey] of renameMap.entries()) {
+      ct = ct.replaceAll(`PartName="/${oldKey}"`, `PartName="/${newKey}"`);
+    }
+    files["[Content_Types].xml"] = encoder.encode(ct);
+  }
+
+  return chartKeys.map((_, idx) => `ppt/charts/chart${idx + 1}.xml`);
+}
+
 function createPptxInstance(title: string): PptxInstance {
   const pptx = new PptxGenJS();
   pptx.defineLayout({ name: "FORMA_16_9", width: SLIDE_WIDTH_IN, height: SLIDE_HEIGHT_IN });
@@ -377,13 +879,39 @@ function postProcessSlideXml(
     decel: motionDefaults.decel,
     chartBuild: motionDefaults.chartBuild,
   });
-  const validation = validateSlideXml(updated.xml);
+
+  // Ensure bulleted lists carry explicit `<a:spcBef>` paragraph spacing when PptxGenJS omits it
+  let xmlOut = updated.xml;
+  const spacedTextEls = compiled.elements.filter(
+    (e): e is Extract<CompiledElement, { kind: "text" }> =>
+      e.kind === "text" && typeof e.paraSpaceBeforePt === "number" && e.paraSpaceBeforePt > 0,
+  );
+  for (const el of spacedTextEls) {
+    const spcVal = Math.round((el.paraSpaceBeforePt ?? 7) * 100);
+    const spPattern = new RegExp(
+      `(<p:sp>[\\s\\S]*?name="${el.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}"[\\s\\S]*?<\\/p:sp>)`,
+    );
+    xmlOut = xmlOut.replace(spPattern, (spXml) => {
+      if (spXml.includes("<a:spcBef>")) return spXml;
+      let pIdx = 0;
+      return spXml.replace(
+        /(<a:pPr\b[^>]*>(?:\s*<a:lnSpc>[\s\S]*?<\/a:lnSpc>)?)/g,
+        (m) => {
+          pIdx += 1;
+          if (pIdx === 1 && !m.includes("buChar")) return m;
+          return `${m}<a:spcBef><a:spcPts val="${spcVal}"/></a:spcBef>`;
+        },
+      );
+    });
+  }
+
+  const validation = validateSlideXml(xmlOut);
   if (!validation.ok) {
     throw new Error(
       `OOXML validation failed for slide ${slide.id}: ${validation.errors.join("; ")}`,
     );
   }
-  return updated;
+  return { xml: xmlOut, matchedSteps: updated.matchedSteps, matchedShapes: updated.matchedShapes };
 }
 
 export class PureTsPptxAdapter implements DeckEngineAdapter {
@@ -409,6 +937,7 @@ export class PureTsPptxAdapter implements DeckEngineAdapter {
       let motionMatchedSteps = 0;
       let motionMatchedShapes = 0;
 
+      const allChartParts: string[] = [];
       for (const slide of deck.slides) {
         if (slide.mode !== "native") continue;
         const compiled = lint.compiledSlides.get(slide.id) as CompiledSlide;
@@ -417,6 +946,9 @@ export class PureTsPptxAdapter implements DeckEngineAdapter {
         s.background = { color: stripHash(compiled.background) };
         for (const el of compiled.elements) {
           renderCompiledElement(pptx, s, el);
+        }
+        if (compiled.notesText) {
+          s.addNotes(compiled.notesText);
         }
 
         const rawBuf = await pptx.write({ outputType: "uint8array" });
@@ -439,14 +971,31 @@ export class PureTsPptxAdapter implements DeckEngineAdapter {
             dataLink: el.dataLink,
             sourceSheet: el.sourceSheet,
             sourceRange: el.sourceRange,
+            editorialChart: el.editorialChart,
+            bgColor: el.bgColor,
+            borderColor: el.borderColor ?? "#E5E1D8",
+            textColor: el.textColor,
+            mutedColor: el.mutedColor ?? el.textColor,
+            fontFace: el.fontFace ?? deck.theme.fontFamily,
+            seriesCount: el.series.length,
+            labelCount: el.labels.length,
           }));
         await applyLinkedChartProvenance(files, slideCharts);
+        embedDeckFontsInPptx(files, deck.theme, options?.fontsDir);
+        allChartParts.push(...normalizeChartPartNames(files));
         nativeSlidePptxMap.set(slide.id, zipSync(files, { level: 6 }));
         validatedSlides++;
       }
 
       const buffer = spliceDeck(cacheDir, nativeSlidePptxMap, deck);
-      return { buffer, lint, validatedSlides, motionMatchedSteps, motionMatchedShapes };
+      return {
+        buffer,
+        lint,
+        validatedSlides,
+        motionMatchedSteps,
+        motionMatchedShapes,
+        chartPartNames: allChartParts,
+      };
     }
 
     // Pure-native export
@@ -459,6 +1008,9 @@ export class PureTsPptxAdapter implements DeckEngineAdapter {
       s.background = { color: stripHash(compiled.background) };
       for (const el of compiled.elements) {
         renderCompiledElement(pptx, s, el);
+      }
+      if (compiled.notesText) {
+        s.addNotes(compiled.notesText);
       }
     }
 
@@ -496,12 +1048,22 @@ export class PureTsPptxAdapter implements DeckEngineAdapter {
           dataLink: el.dataLink,
           sourceSheet: el.sourceSheet,
           sourceRange: el.sourceRange,
+          editorialChart: el.editorialChart,
+          bgColor: el.bgColor,
+          borderColor: el.borderColor ?? "#E5E1D8",
+          textColor: el.textColor,
+          mutedColor: el.mutedColor ?? el.textColor,
+          fontFace: el.fontFace ?? deck.theme.fontFamily,
+          seriesCount: el.series.length,
+          labelCount: el.labels.length,
         }));
     });
     await applyLinkedChartProvenance(files, nativeChartEntries);
+    embedDeckFontsInPptx(files, deck.theme, options?.fontsDir);
+    const chartPartNames = normalizeChartPartNames(files);
 
     const buffer = zipSync(files, { level: 6 });
-    return { buffer, lint, validatedSlides, motionMatchedSteps, motionMatchedShapes };
+    return { buffer, lint, validatedSlides, motionMatchedSteps, motionMatchedShapes, chartPartNames };
   }
 }
 

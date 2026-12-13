@@ -324,7 +324,10 @@ async function handleSheetsCommand(args: string[], jsonMode: boolean, rawProject
     const prevBytes = fs.existsSync(outFile) ? new Uint8Array(fs.readFileSync(outFile)) : undefined;
 
     const adapter = createSheetEngineAdapter();
-    const res = await adapter.runBatch(compiled.commands, outFile, { comboId: spec.combo });
+    const res = await adapter.runBatch(compiled.commands, outFile, {
+      comboId: spec.combo,
+      fontFamily: spec.fontFamily,
+    });
     if (!res.ok) {
       if (jsonMode) {
         console.log(JSON.stringify({ ok: false, errors: res.errors, verifiedBy: res.verifiedBy }, null, 2));
@@ -370,11 +373,9 @@ async function handleSheetsCommand(args: string[], jsonMode: boolean, rawProject
   }
 
   if (sub === "restyle") {
-    const { warmUpFormaRuntime } = await import("../daemon/index.js");
     const { compileWorkbook } = await import("../core/sheets/compiler.js");
     const { createSheetEngineAdapter } = await import("../core/sheets/adapter.js");
     const { spliceWorkbookIntoXlsx } = await import("../core/sheets/splicer.js");
-    await warmUpFormaRuntime();
     const t0 = performance.now();
     const comboId = parseFlag(args, "--combo");
     if (!comboId || !SHEET_COMBO_IDS.includes(comboId as typeof SHEET_COMBO_IDS[number])) {
@@ -402,7 +403,10 @@ async function handleSheetsCommand(args: string[], jsonMode: boolean, rawProject
     fs.writeFileSync(bookPath, `${JSON.stringify(spec, null, 2)}\n`, "utf-8");
 
     const adapter = createSheetEngineAdapter();
-    const res = await adapter.runBatch(compiled.commands, outFile, { comboId: spec.combo });
+    const res = await adapter.runBatch(compiled.commands, outFile, {
+      comboId: spec.combo,
+      fontFamily: spec.fontFamily,
+    });
     if (!res.ok) {
       throw new Error(res.errors.join("; "));
     }
@@ -1314,6 +1318,7 @@ async function main(): Promise<void> {
         const adapter = createSheetEngineAdapter();
         const batchOut = await adapter.runBatch(result.compiledSheets.commands, xlsxOut, {
           comboId: result.workbook.combo,
+          fontFamily: result.workbook.fontFamily ?? result.compileDeck.theme.fontFamily,
         });
         if (!batchOut.ok) {
           throw new Error(`Sheets export failed: ${batchOut.errors.join("; ")}`);
@@ -1391,8 +1396,10 @@ async function main(): Promise<void> {
       fs.existsSync(path.join(suiteDir, "bench-suite.json"));
     if (isSuiteBench07) {
       const { runV03SuiteBenchmark } = await import("../core/shared/bench-suite.js");
+      const strictOracle = args.includes("--strict-oracle");
       const report = await runV03SuiteBenchmark(suiteDir, {
         writeReport: !args.includes("--no-write"),
+        strictOracle,
       });
       if (jsonMode) {
         console.log(JSON.stringify(report, null, 2));

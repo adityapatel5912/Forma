@@ -4,11 +4,18 @@ export const HexColorSchema = z
   .string()
   .regex(/^#[0-9A-Fa-f]{6}$/, "Must be a 6-digit hex color like #0E0E10");
 
-export const FontFamilySchema = z.enum(["Carlito", "Arimo", "Inter"]);
+export const FontFamilySchema = z.enum([
+  "Carlito",
+  "Arimo",
+  "Inter",
+  "Inter Tight",
+  "IBM Plex Mono",
+]);
 
 export const TypeScaleSchema = z.object({
-  display: z.number().min(20).max(72).default(36),
-  heading: z.number().min(16).max(48).default(24),
+  display: z.number().min(20).max(140).default(36),
+  heading: z.number().min(16).max(60).default(24),
+  kpi: z.number().min(20).max(72).optional(),
   body: z.number().min(12).max(32).default(20),
   bodyMin: z.number().min(10).max(28).default(18),
   caption: z.number().min(9).max(20).default(14),
@@ -19,18 +26,33 @@ export const ThemeColorsSchema = z.object({
   surface: HexColorSchema.default("#FFFFFF"),
   primary: HexColorSchema.default("#1E3A8A"),
   accent: HexColorSchema.default("#B45309"),
+  accentText: HexColorSchema.optional(),
   textPrimary: HexColorSchema.default("#0F172A"),
   textMuted: HexColorSchema.default("#475569"),
+  border: HexColorSchema.optional(),
 });
 
 export const ThemeTokensSchema = z.object({
   source: z.string().default("forma-default"),
   fontFamily: FontFamilySchema.default("Carlito"),
+  fontFamilyDisplay: FontFamilySchema.optional(),
+  fontFamilyMono: FontFamilySchema.optional(),
   colors: ThemeColorsSchema.default({}),
   typeScalePt: TypeScaleSchema.default({}),
 });
 
 export type ThemeTokens = z.infer<typeof ThemeTokensSchema>;
+
+export const ThemeOverridesSchema = z.object({
+  source: z.string().optional(),
+  fontFamily: FontFamilySchema.optional(),
+  fontFamilyDisplay: FontFamilySchema.optional(),
+  fontFamilyMono: FontFamilySchema.optional(),
+  colors: ThemeColorsSchema.partial().optional(),
+  typeScalePt: TypeScaleSchema.partial().optional(),
+}).strict();
+
+export type ThemeOverrides = z.infer<typeof ThemeOverridesSchema>;
 
 export const SlideTransitionSchema = z.enum([
   "none",
@@ -103,6 +125,7 @@ export type SlideMotion = z.infer<typeof SlideMotionSchema>;
 // --- 8 Strict Slide Archetype Slot Schemas ---
 
 export const TitleSlotsSchema = z.object({
+  eyebrow: z.string().optional(),
   title: z.string().min(1),
   subtitle: z.string().optional(),
   footer: z.string().optional(),
@@ -115,6 +138,7 @@ export const AgendaItemSchema = z.object({
 });
 
 export const AgendaSlotsSchema = z.object({
+  eyebrow: z.string().optional(),
   heading: z.string().min(1),
   items: z.array(AgendaItemSchema).min(2).max(6),
 });
@@ -129,6 +153,7 @@ export const ColumnBlockSchema = z.object({
 );
 
 export const TwoColumnSlotsSchema = z.object({
+  eyebrow: z.string().optional(),
   heading: z.string().min(1),
   left: ColumnBlockSchema,
   right: ColumnBlockSchema,
@@ -141,6 +166,7 @@ export const MetricCardSchema = z.object({
 });
 
 export const MetricCardsSlotsSchema = z.object({
+  eyebrow: z.string().optional(),
   heading: z.string().min(1),
   cards: z.array(MetricCardSchema).min(2).max(4),
 });
@@ -151,9 +177,11 @@ export const ComparisonRowSchema = z.object({
 });
 
 export const ComparisonSlotsSchema = z.object({
+  eyebrow: z.string().optional(),
   heading: z.string().min(1),
   columns: z.array(z.string().min(1)).min(2).max(5),
   rows: z.array(ComparisonRowSchema).min(1).max(8),
+  highlightColumn: z.union([z.string().min(1), z.number().int().min(0)]).optional(),
 });
 
 export const TimelineMilestoneSchema = z.object({
@@ -163,6 +191,7 @@ export const TimelineMilestoneSchema = z.object({
 });
 
 export const TimelineSlotsSchema = z.object({
+  eyebrow: z.string().optional(),
   heading: z.string().min(1),
   milestones: z.array(TimelineMilestoneSchema).min(3).max(5),
 });
@@ -173,20 +202,30 @@ export const ChartSeriesSchema = z.object({
 });
 
 export const ChartTakeawaySlotsSchema = z.object({
+  eyebrow: z.string().optional(),
   heading: z.string().min(1),
-  chart: z.object({
-    type: z.enum(["bar", "line"]).default("bar"),
-    title: z.string().optional(),
-    labels: z.array(z.string().min(1)).min(2),
-    series: z.array(ChartSeriesSchema).min(1).max(4),
-    /** Binds this chart to a `forma.links` series key; resolved at compile time. */
-    dataLink: z.string().min(1).optional(),
-    /** Excel number format for the value axis, injected from the link. */
-    numberFormat: z.string().optional(),
-    /** Populated by forma.links: backing workbook sheet name & range for OOXML provenance. */
-    sourceSheet: z.string().min(1).optional(),
-    sourceRange: z.string().min(1).optional(),
-  }),
+  chart: z
+    .object({
+      type: z.enum(["bar", "line"]).default("bar"),
+      title: z.string().optional(),
+      labels: z.array(z.string().min(1)).min(2).optional(),
+      series: z.array(ChartSeriesSchema).min(1).max(4).optional(),
+      /** Binds this chart to a `forma.links` series key; resolved at compile time. */
+      dataLink: z.string().min(1).optional(),
+      /** Excel number format for the value axis, injected from the link. */
+      numberFormat: z.string().optional(),
+      /** Populated by forma.links: backing workbook sheet name & range for OOXML provenance. */
+      sourceSheet: z.string().min(1).optional(),
+      sourceRange: z.string().min(1).optional(),
+    })
+    .superRefine((c, ctx) => {
+      if (!c.dataLink && (!c.labels || c.labels.length < 2 || !c.series || c.series.length < 1)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: "Chart requires either `dataLink` or both `labels` (min 2) and `series` (min 1).",
+        });
+      }
+    }),
   takeaways: z.array(z.string().min(1)).min(1).max(5),
 });
 
@@ -227,6 +266,7 @@ export const DiagramEdgeSchema = z.object({
 });
 
 export const DiagramSlotsSchema = z.object({
+  eyebrow: z.string().optional(),
   heading: z.string().min(1),
   diagramType: DiagramTypeSchema.default("flow"),
   nodes: z.array(DiagramNodeSchema).min(2).max(12),
@@ -266,8 +306,8 @@ export const BentoBlockSchema = z.object({
     .object({
       type: z.enum(["bar", "line"]).default("bar"),
       title: z.string().optional(),
-      labels: z.array(z.string().min(1)).min(2),
-      series: z.array(ChartSeriesSchema).min(1).max(4),
+      labels: z.array(z.string().min(1)).min(2).optional(),
+      series: z.array(ChartSeriesSchema).min(1).max(4).optional(),
       /** Binds this chart to a `forma.links` series key; resolved at compile time. */
       dataLink: z.string().min(1).optional(),
       /** Excel number format for the value axis, injected from the link. */
@@ -276,10 +316,19 @@ export const BentoBlockSchema = z.object({
       sourceSheet: z.string().min(1).optional(),
       sourceRange: z.string().min(1).optional(),
     })
+    .superRefine((c, ctx) => {
+      if (!c.dataLink && (!c.labels || c.labels.length < 2 || !c.series || c.series.length < 1)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: "Bento chart requires either `dataLink` or both `labels` (min 2) and `series` (min 1).",
+        });
+      }
+    })
     .optional(),
 });
 
 export const BentoSlotsSchema = z.object({
+  eyebrow: z.string().optional(),
   heading: z.string().min(1),
   blocks: z.array(BentoBlockSchema).min(1).max(8),
 });
@@ -336,6 +385,9 @@ export const LayoutHintsSchema = z.object({
 
 export type LayoutHints = z.infer<typeof LayoutHintsSchema>;
 
+export const StyleVersionSchema = z.enum(["classic", "editorial"]).default("classic");
+export type StyleVersion = z.infer<typeof StyleVersionSchema>;
+
 export const NativeSlideSchema = z.object({
   id: z.string().min(1),
   mode: z.literal("native"),
@@ -345,6 +397,8 @@ export const NativeSlideSchema = z.object({
   motion: SlideMotionSchema.optional(),
   morphFrom: z.string().optional(),
   combo: z.string().optional(),
+  lockedTheme: ThemeTokensSchema.optional(),
+  lockedStyleVersion: StyleVersionSchema.optional(),
   autoHealedFrom: z.string().optional(),
   layoutHints: LayoutHintsSchema.optional(),
 });
@@ -366,7 +420,9 @@ export const DeckMetaSchema = z.object({
 
 export const DeckDocumentSchema = z.object({
   version: z.union([z.literal("1.0"), z.literal("2.0")]).default("1.0"),
+  styleVersion: StyleVersionSchema,
   combo: z.string().optional(),
+  themeOverrides: ThemeOverridesSchema.optional(),
   meta: DeckMetaSchema.default({}),
   theme: ThemeTokensSchema.default({}),
   slides: z.array(SlideSchema).default([]),

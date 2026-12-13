@@ -477,6 +477,11 @@ export function lowerWorkbookSemanticRefs(spec: WorkbookSpec): {
         for (const item of block.items) {
           if (typeof item.formula === "string") {
             item.formula = lowerFormulaSemanticRefs(item.formula, ctx);
+          } else if (typeof item.value === "string" && item.value.includes("@")) {
+            const rawVal = item.value.trimStart();
+            const loweredVal = lowerFormulaSemanticRefs(rawVal.startsWith("@") ? `=${rawVal}` : rawVal, ctx);
+            item.formula = loweredVal;
+            delete item.value;
           }
         }
       } else if (block.kind === "assumptions") {

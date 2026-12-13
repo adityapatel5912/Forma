@@ -20,6 +20,24 @@ function isRecord(v: unknown): v is Record<string, unknown> {
  * Normalizes common LLM alias drift (e.g. title/header -> heading, bullets/points -> items,
  * kpi -> cards, layout -> archetype, fuzzy icon names) before Zod validation.
  */
+const ARCHETYPE_LIST = ArchetypeSchema.options.join(" | ");
+
+function snapBentoColSpan(raw: unknown): 3 | 4 | 6 | 8 | 12 {
+  const n = typeof raw === "number" ? raw : Number(raw);
+  if (!Number.isFinite(n)) return 6;
+  const choices = [3, 4, 6, 8, 12] as const;
+  let best: 3 | 4 | 6 | 8 | 12 = 6;
+  let bestDist = Infinity;
+  for (const c of choices) {
+    const d = Math.abs(n - c);
+    if (d < bestDist || (d === bestDist && c > best)) {
+      best = c;
+      bestDist = d;
+    }
+  }
+  return best;
+}
+
 export function normalizeSlideInput(raw: Record<string, unknown>): {
   archetype: Archetype;
   slots: Record<string, unknown>;
@@ -43,6 +61,8 @@ export function normalizeSlideInput(raw: Record<string, unknown>): {
 
   // Allow flat slide inputs where fields were placed at top-level instead of inside `slots`
   for (const key of [
+    "eyebrow",
+    "kicker",
     "heading",
     "title",
     "header",
@@ -59,6 +79,8 @@ export function normalizeSlideInput(raw: Record<string, unknown>): {
     "metrics",
     "columns",
     "rows",
+    "highlightColumn",
+    "highlight",
     "milestones",
     "steps",
     "phases",
@@ -78,6 +100,11 @@ export function normalizeSlideInput(raw: Record<string, unknown>): {
     }
   }
 
+  if (!rawSlots.eyebrow && typeof rawSlots.kicker === "string") {
+    rawSlots.eyebrow = rawSlots.kicker;
+  }
+  delete rawSlots.kicker;
+
   const lowerArch = rawArch.trim().toLowerCase();
   if (DIAGRAM_TYPE_SET.has(lowerArch)) {
     rawArch = "diagram";
@@ -88,9 +115,17 @@ export function normalizeSlideInput(raw: Record<string, unknown>): {
     rawArch = "metric-cards";
   } else if (lowerArch === "bullets" || lowerArch === "split") {
     rawArch = "two-column";
+  } else if (lowerArch === "table") {
+    rawArch = "comparison";
   }
 
-  const archetype = ArchetypeSchema.parse(rawArch);
+  const parsedArch = ArchetypeSchema.safeParse(rawArch);
+  if (!parsedArch.success) {
+    throw new Error(
+      `Invalid archetype "${rawArch}". Valid archetypes: ${ARCHETYPE_LIST}. For tables use "comparison".`,
+    );
+  }
+  const archetype = parsedArch.data;
 
   // Heading / title alias normalization
   if (archetype !== "title" && archetype !== "quote") {
@@ -162,15 +197,45 @@ export function normalizeSlideInput(raw: Record<string, unknown>): {
     if (Array.isArray(srcCards)) {
       rawSlots.cards = srcCards.map((c) => {
         if (!isRecord(c)) return { label: "Metric", value: String(c) };
+        const d = c.delta ?? c.change ?? c.detail ?? c.sublabel;
         return {
           label: String(c.label ?? c.name ?? c.title ?? "Metric"),
           value: String(c.value ?? c.metric ?? c.stat ?? "—"),
-          ...(c.delta ?? c.change ? { delta: String(c.delta ?? c.change) } : {}),
+          ...(d ? { delta: String(d) } : {}),
         };
       });
       delete rawSlots.kpi;
       delete rawSlots.kpis;
       delete rawSlots.metrics;
+    }
+  }
+
+  if (archetype === "comparison") {
+    if (rawSlots.highlightColumn === undefined && rawSlots.highlight !== undefined) {
+      rawSlots.highlightColumn = rawSlots.highlight;
+    }
+    delete rawSlots.highlight;
+    if (Array.isArray(rawSlots.rows)) {
+      rawSlots.rows = (rawSlots.rows as unknown[]).map((r, idx) => {
+        if (Array.isArray(r)) {
+          return {
+            label: String(r[0] ?? `Row ${idx + 1}`),
+            values: r.slice(1).map((v) => String(v ?? "")),
+          };
+        }
+        if (isRecord(r)) {
+          const vals = Array.isArray(r.values)
+            ? r.values.map((v) => String(v ?? ""))
+            : Array.isArray(r.cols)
+              ? (r.cols as unknown[]).map((v) => String(v ?? ""))
+              : undefined;
+          return {
+            label: String(r.label ?? r.name ?? r.metric ?? r.criteria ?? `Row ${idx + 1}`),
+            ...(vals ? { values: vals } : {}),
+          };
+        }
+        return { label: String(r), values: [] };
+      });
     }
   }
 
@@ -191,23 +256,12 @@ export function normalizeSlideInput(raw: Record<string, unknown>): {
     }
   }
 
-function fillDataLinkChartPlaceholders(chart: unknown): void {
-  if (!isRecord(chart) || typeof chart.dataLink !== "string" || chart.dataLink.length === 0) return;
-  if (!Array.isArray(chart.labels) || chart.labels.length < 2) {
-    chart.labels = ["...", "..."];
-  }
-  if (!Array.isArray(chart.series) || chart.series.length === 0) {
-    chart.series = [{ name: "Series", values: [0, 0] }];
-  }
-}
-
   if (archetype === "chart-takeaway") {
     if (!rawSlots.takeaways && Array.isArray(rawSlots.bullets ?? rawSlots.points)) {
       rawSlots.takeaways = rawSlots.bullets ?? rawSlots.points;
       delete rawSlots.bullets;
       delete rawSlots.points;
     }
-    fillDataLinkChartPlaceholders(rawSlots.chart);
   }
 
   if (archetype === "diagram") {
@@ -258,13 +312,30 @@ function fillDataLinkChartPlaceholders(chart: unknown): void {
       rawSlots.blocks = rawBlocks.map((b) => {
         if (!isRecord(b)) return { colSpan: 6, rowSpan: 1, kind: "callout", body: String(b) };
         const next: Record<string, unknown> = { ...b };
+        if (!next.kind && isRecord(next.chart)) next.kind = "chart";
         if (!next.kind && typeof next.type === "string") next.kind = next.type;
-        if (!next.colSpan && typeof next.span === "number") next.colSpan = next.span;
+        if (!next.kind && typeof next.dataLink === "string") next.kind = "chart";
+        if (next.kind === "chart" && !isRecord(next.chart) && typeof next.dataLink === "string") {
+          next.chart = {
+            type: typeof next.chartType === "string" ? next.chartType : "bar",
+            ...(typeof next.title === "string" ? { title: next.title } : {}),
+            dataLink: next.dataLink,
+          };
+        }
+        if (next.colSpan !== undefined) next.colSpan = snapBentoColSpan(next.colSpan);
+        else if (typeof next.span === "number") next.colSpan = snapBentoColSpan(next.span);
         if (!next.items && Array.isArray(next.bullets)) next.items = next.bullets;
         if (!next.items && Array.isArray(next.points)) next.items = next.points;
         if (!next.title && typeof next.heading === "string") next.title = next.heading;
+        if (next.kind === "metric") {
+          if (!next.label && typeof next.title === "string") next.label = next.title;
+          if (!next.value && typeof next.body === "string") next.value = next.body;
+          if (!next.delta && (typeof next.detail === "string" || typeof next.sublabel === "string")) {
+            next.delta = String(next.detail ?? next.sublabel);
+          }
+        }
+        if (!next.delta && typeof next.detail === "string") next.delta = next.detail;
         if (typeof next.icon === "string") next.icon = resolveLucideIcon(next.icon).name;
-        if (next.kind === "chart") fillDataLinkChartPlaceholders(next.chart);
         if (Array.isArray(next.nodes)) {
           next.nodes = (next.nodes as Array<Record<string, unknown>>).map((n, idx) => ({
             ...n,

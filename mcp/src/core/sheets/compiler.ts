@@ -97,6 +97,77 @@ function headerCellAbove(a1: string): string | undefined {
   return `${parsed.colStr}${parsed.row - 1}`;
 }
 
+interface ResolvedChartSpan {
+  sheet: string;
+  c1: number;
+  c2: number;
+  dataR1: number;
+  dataR2: number;
+  headerRow?: number;
+}
+
+/**
+ * Expands `[header:*]` (single header row) or strips headers from `[all]` / multi-row
+ * refs against the enclosing table so chart `cat` and `val` ranges always plot data rows
+ * (never the header row with zeroed caches) and preserve `headerRow` for `<c:tx>`.
+ */
+function resolveTableChartSpan(
+  ref: string,
+  defaultSheet: string,
+  layouts: Record<string, SheetLayout>,
+): ResolvedChartSpan | undefined {
+  const { sheet, a1 } = splitQualified(ref, defaultSheet);
+  const [fromStr, toStr] = a1.split(":");
+  const sRef = parseCellRef(fromStr);
+  const eRef = parseCellRef(toStr ?? fromStr);
+  if (!sRef || !eRef) return undefined;
+
+  const r1 = Math.min(sRef.row, eRef.row);
+  const r2 = Math.max(sRef.row, eRef.row);
+  const c1 = Math.min(sRef.col, eRef.col);
+  const c2 = Math.max(sRef.col, eRef.col);
+
+  const ownerLayout = layouts[sheet];
+  const matchingTable = ownerLayout?.blocks.find(
+    (b): b is Extract<SheetLayout["blocks"][number], { kind: "table" }> =>
+      b.kind === "table" &&
+      c1 >= b.rect.c1 &&
+      c2 <= b.rect.c2 &&
+      (r1 === b.headerRow || (r1 >= b.headerRow && r2 <= (b.summaryRow ?? b.lastDataRow))),
+  );
+
+  if (matchingTable && matchingTable.firstDataRow > 0 && matchingTable.lastDataRow >= matchingTable.firstDataRow) {
+    if (r1 === matchingTable.headerRow) {
+      const dataR2 = r2 === r1 ? matchingTable.lastDataRow : Math.min(r2, matchingTable.lastDataRow);
+      return {
+        sheet,
+        c1,
+        c2,
+        dataR1: matchingTable.firstDataRow,
+        dataR2: Math.max(matchingTable.firstDataRow, dataR2),
+        headerRow: matchingTable.headerRow,
+      };
+    }
+    return {
+      sheet,
+      c1,
+      c2,
+      dataR1: r1,
+      dataR2: Math.min(r2, matchingTable.lastDataRow),
+      headerRow: matchingTable.headerRow,
+    };
+  }
+
+  return {
+    sheet,
+    c1,
+    c2,
+    dataR1: r1,
+    dataR2: r2,
+    headerRow: r1 > 1 ? r1 - 1 : undefined,
+  };
+}
+
 function toNumber(v: CellValue): number {
   if (typeof v === "number" && Number.isFinite(v)) return v;
   const n = Number(v ?? 0);
@@ -172,10 +243,20 @@ function inheritHeaderStyle(
     if (!cmd) continue;
     return {
       ...(cmd.bold !== undefined ? { bold: cmd.bold } : {}),
+      ...(cmd.fontName !== undefined ? { fontName: cmd.fontName } : {}),
+      ...(cmd.fontSize !== undefined ? { fontSize: cmd.fontSize } : {}),
       ...(cmd.fillColor !== undefined ? { fillColor: cmd.fillColor } : {}),
       ...(cmd.fontColor !== undefined ? { fontColor: cmd.fontColor } : {}),
+      ...(cmd.align !== undefined ? { align: cmd.align } : {}),
+      ...(cmd.verticalAlign !== undefined ? { verticalAlign: cmd.verticalAlign } : {}),
+      ...(cmd.indent !== undefined ? { indent: cmd.indent } : {}),
+      ...(cmd.wrapText !== undefined ? { wrapText: cmd.wrapText } : {}),
       ...(cmd.borderBottom !== undefined ? { borderBottom: cmd.borderBottom } : {}),
       ...(cmd.borderTop !== undefined ? { borderTop: cmd.borderTop } : {}),
+      ...(cmd.borderLeft !== undefined ? { borderLeft: cmd.borderLeft } : {}),
+      ...(cmd.borderRight !== undefined ? { borderRight: cmd.borderRight } : {}),
+      ...(cmd.borderColor !== undefined ? { borderColor: cmd.borderColor } : {}),
+      ...(cmd.borderLeftColor !== undefined ? { borderLeftColor: cmd.borderLeftColor } : {}),
     };
   }
   return undefined;
@@ -227,6 +308,52 @@ export function compileWorkbook(
   const skippedLockedSheets: string[] = [];
   let chartCount = 0;
 
+  // Index known formatted cells (`Sheet!A1 -> numFmt`) so linked KPI tiles and
+  // cellOverrides inherit `$#,##0.0"M"` / `0.0%` instead of displaying `General`.
+  const cellFormatIndex = new Map<string, string>();
+  for (const s of spec.sheets) {
+    if (!isNativeSheet(s)) continue;
+    const lyt = layouts[s.name];
+    for (const pl of lyt.blocks) {
+      const rb = s.blocks[pl.blockIndex];
+      if (pl.kind === "assumptions" && rb.kind === "assumptions") {
+        pl.rows.forEach((pr, ri) => {
+          const fmt = combo.numberFormats[rb.rows[ri].format ?? "decimal"];
+          cellFormatIndex.set(`${s.name}!${pr.valueCell.toUpperCase()}`, fmt);
+        });
+      } else if (pl.kind === "table" && rb.kind === "table") {
+        rb.rows.forEach((_, ri) => {
+          const excelRow = pl.firstDataRow + ri;
+          rb.columns.forEach((col, ci) => {
+            cellFormatIndex.set(`${s.name}!${pl.colLetters[ci]}${excelRow}`, combo.numberFormats[col.type]);
+          });
+        });
+        if (pl.summaryRow) {
+          rb.columns.forEach((col, ci) => {
+            if (ci > 0) {
+              cellFormatIndex.set(`${s.name}!${pl.colLetters[ci]}${pl.summaryRow}`, combo.numberFormats[col.type]);
+            }
+          });
+        }
+      }
+    }
+  }
+  const inferFormatFromFormula = (defaultSheet: string, expr: unknown): string | undefined => {
+    if (typeof expr !== "string" || !expr.startsWith("=")) return undefined;
+    const direct = /^=\s*(?:([A-Za-z0-9_]+)!)?\$?([A-Za-z]+)\$?(\d+)\s*$/.exec(expr);
+    if (!direct) return undefined;
+    const targetSheet = direct[1] ?? defaultSheet;
+    const targetCell = `${direct[2].toUpperCase()}${direct[3]}`;
+    return cellFormatIndex.get(`${targetSheet}!${targetCell}`);
+  };
+  const resolveExplicitFormat = (rawFmt: string | undefined): string | undefined => {
+    if (!rawFmt) return undefined;
+    if (rawFmt in combo.numberFormats) {
+      return combo.numberFormats[rawFmt as keyof typeof combo.numberFormats];
+    }
+    return rawFmt;
+  };
+
   for (const sheet of spec.sheets) {
     if (!isNativeSheet(sheet)) {
       passthroughSheets.push(sheet.name);
@@ -239,6 +366,42 @@ export function compileWorkbook(
 
     const layout = layouts[sheet.name];
     commands.push({ op: "sheet.add", name: sheet.name });
+
+    if (layout.bannerTitle && layout.bannerTitleRow) {
+      commands.push({
+        op: "cell.set",
+        sheet: sheet.name,
+        cell: `A${layout.bannerTitleRow}`,
+        value: layout.bannerTitle,
+        bold: true,
+        fontName: "Calibri",
+        fontSize: 15,
+        align: "left",
+        verticalAlign: "middle",
+        indent: 1,
+        wrapText: false,
+        fontColor: combo.palette.ink,
+        borderBottom: "medium",
+        borderColor: combo.palette.accent,
+      });
+      commands.push({ op: "row.height", sheet: sheet.name, row: layout.bannerTitleRow, height: 32 });
+      if (layout.bannerSubtitle && layout.bannerSubtitleRow) {
+        commands.push({
+          op: "cell.set",
+          sheet: sheet.name,
+          cell: `A${layout.bannerSubtitleRow}`,
+          value: layout.bannerSubtitle,
+          fontName: "Calibri",
+          fontSize: 10,
+          align: "left",
+          verticalAlign: "middle",
+          indent: 1,
+          wrapText: false,
+          fontColor: "#6E6E73",
+        });
+        commands.push({ op: "row.height", sheet: sheet.name, row: layout.bannerSubtitleRow, height: 18 });
+      }
+    }
 
     const placedTablesByName = new Map<
       string,
@@ -255,6 +418,7 @@ export function compileWorkbook(
       const rawBlock = sheet.blocks[placed.blockIndex];
 
       if (placed.kind === "kpi-banner" && rawBlock.kind === "kpi-banner") {
+        let hasDeltaRow = false;
         placed.items.forEach((pos, idx) => {
           const item = rawBlock.items[idx];
           const colLetter = colIndexToLetter(pos.col);
@@ -265,13 +429,25 @@ export function compileWorkbook(
             op: "cell.set",
             sheet: sheet.name,
             cell: labelCell,
-            value: item.label,
+            value: item.label.toUpperCase(),
             bold: true,
-            fillColor: combo.palette.headerWash,
-            fontColor: combo.palette.inkMuted,
+            fontName: "Calibri",
+            fontSize: 9,
+            align: "center",
+            verticalAlign: "middle",
+            wrapText: false,
+            fillColor: "#FFFFFF",
+            fontColor: "#6E6E73",
+            borderTop: "thin",
+            borderLeft: "thick",
+            borderRight: "thin",
+            borderColor: "#E5E1D8",
+            borderLeftColor: combo.palette.accent,
           });
 
-          const numFmt = item.format ? combo.numberFormats[item.format] : undefined;
+          const numFmt =
+            (item.format ? combo.numberFormats[item.format] : undefined) ??
+            inferFormatFromFormula(sheet.name, item.formula);
           const evalVal = evaluatedCells[`${sheet.name}!${valueCell}`] ?? item.value ?? 0;
           commands.push({
             op: "cell.set",
@@ -280,23 +456,48 @@ export function compileWorkbook(
             ...(item.formula ? { formula: item.formula, value: evalVal } : { value: evalVal }),
             ...(numFmt ? { numberFormat: numFmt } : {}),
             bold: true,
-            fillColor: combo.palette.accentSoft,
-            fontColor: combo.palette.accent,
+            fontName: "Calibri",
+            fontSize: 16,
+            align: "center",
+            verticalAlign: "middle",
+            wrapText: false,
+            fillColor: "#FFFFFF",
+            fontColor: combo.palette.ink,
+            borderLeft: "thick",
+            borderRight: "thin",
+            ...(!pos.deltaRow ? { borderBottom: "thin" } : {}),
+            borderColor: "#E5E1D8",
+            borderLeftColor: combo.palette.accent,
           });
 
-          if (pos.deltaRow && item.delta) {
+          if (pos.deltaRow) {
+            hasDeltaRow = true;
             commands.push({
               op: "cell.set",
               sheet: sheet.name,
               cell: `${colLetter}${pos.deltaRow}`,
-              value: item.delta,
+              value: item.delta ?? "",
+              fontName: "Calibri",
+              fontSize: 9,
+              align: "center",
+              verticalAlign: "middle",
+              wrapText: false,
+              fillColor: "#FFFFFF",
               fontColor: combo.palette.inkMuted,
+              borderBottom: "thin",
+              borderLeft: "thick",
+              borderRight: "thin",
+              borderColor: "#E5E1D8",
+              borderLeftColor: combo.palette.accent,
             });
           }
         });
 
-        commands.push({ op: "row.height", sheet: sheet.name, row: placed.box.r1, height: 18 });
-        commands.push({ op: "row.height", sheet: sheet.name, row: placed.box.r1 + 1, height: 26 });
+        commands.push({ op: "row.height", sheet: sheet.name, row: placed.box.r1, height: 22 });
+        commands.push({ op: "row.height", sheet: sheet.name, row: placed.box.r1 + 1, height: 30 });
+        if (hasDeltaRow) {
+          commands.push({ op: "row.height", sheet: sheet.name, row: placed.box.r1 + 2, height: 20 });
+        }
       } else if (placed.kind === "assumptions" && rawBlock.kind === "assumptions") {
         placed.headers.forEach((h, ci) => {
           commands.push({
@@ -305,11 +506,19 @@ export function compileWorkbook(
             cell: `${placed.colLetters[ci]}${placed.headerRow}`,
             value: h,
             bold: true,
+            fontName: "Calibri",
+            fontSize: 10,
+            align: "center",
+            verticalAlign: "middle",
+            wrapText: false,
             fillColor: combo.palette.headerWash,
             fontColor: combo.palette.headerInk,
+            borderTop: "thin",
+            borderBottom: "medium",
+            borderColor: combo.palette.totalRule,
           });
         });
-        commands.push({ op: "row.height", sheet: sheet.name, row: placed.headerRow, height: 24 });
+        commands.push({ op: "row.height", sheet: sheet.name, row: placed.headerRow, height: 30 });
 
         placed.rows.forEach((pRow, idx) => {
           const row = rawBlock.rows[idx];
@@ -317,13 +526,24 @@ export function compileWorkbook(
           const rawVal = override !== undefined ? override : row.value;
           const evalVal = evaluatedCells[`${sheet.name}!${pRow.valueCell}`] ?? rawVal;
           const numFmt = combo.numberFormats[row.format ?? "decimal"];
+          const useZebra = combo.modeling.zebra && idx % 2 === 1;
+          const rowFill = useZebra ? { fillColor: "#FAF9F6" } : {};
 
           commands.push({
             op: "cell.set",
             sheet: sheet.name,
             cell: pRow.labelCell,
             value: row.label,
+            fontName: "Calibri",
+            fontSize: 10,
+            align: "left",
+            verticalAlign: "middle",
+            indent: 1,
+            wrapText: false,
             fontColor: combo.palette.ink,
+            borderBottom: "thin",
+            borderColor: "#E5E1D8",
+            ...rowFill,
           });
           commands.push({
             op: "cell.set",
@@ -333,15 +553,32 @@ export function compileWorkbook(
               ? { formula: rawVal, value: evalVal }
               : { value: rawVal }),
             numberFormat: numFmt,
+            fontName: "Calibri",
+            fontSize: 10,
+            align: "right",
+            verticalAlign: "middle",
+            indent: 1,
+            wrapText: false,
             fontColor: isFormulaString(rawVal) ? combo.palette.formulaInk : combo.palette.inputInk,
+            borderBottom: "thin",
+            borderColor: "#E5E1D8",
+            ...rowFill,
           });
-          if (row.unit) {
+          if (row.unit || useZebra) {
             commands.push({
               op: "cell.set",
               sheet: sheet.name,
               cell: pRow.unitCell,
-              value: row.unit,
+              value: row.unit ?? "",
+              fontName: "Calibri",
+              fontSize: 10,
+              align: "center",
+              verticalAlign: "middle",
+              wrapText: false,
               fontColor: combo.palette.inkMuted,
+              borderBottom: "thin",
+              borderColor: "#E5E1D8",
+              ...rowFill,
             });
           }
           (rawBlock.extraColumns ?? []).forEach((extraCol, ei) => {
@@ -356,9 +593,19 @@ export function compileWorkbook(
               sheet: sheet.name,
               cell,
               value: rawExtra as CellValue,
+              fontName: "Calibri",
+              fontSize: 10,
+              align: "left",
+              verticalAlign: "middle",
+              indent: 1,
+              wrapText: false,
               fontColor: combo.palette.inkMuted,
+              borderBottom: "thin",
+              borderColor: "#E5E1D8",
+              ...rowFill,
             });
           });
+          commands.push({ op: "row.height", sheet: sheet.name, row: pRow.row, height: 21 });
           commands.push({
             op: "name.define",
             name: `Assump_${row.key}`,
@@ -382,12 +629,19 @@ export function compileWorkbook(
             cell: `${placed.colLetters[ci]}${placed.headerRow}`,
             value: col.label,
             bold: true,
+            fontName: "Calibri",
+            fontSize: 10,
+            align: "center",
+            verticalAlign: "middle",
+            wrapText: false,
             fillColor: combo.palette.headerWash,
             fontColor: combo.palette.headerInk,
-            borderBottom: "thin",
+            borderTop: "thin",
+            borderBottom: "medium",
+            borderColor: combo.palette.totalRule,
           });
         });
-        commands.push({ op: "row.height", sheet: sheet.name, row: placed.headerRow, height: 24 });
+        commands.push({ op: "row.height", sheet: sheet.name, row: placed.headerRow, height: 30 });
 
         rawBlock.rows.forEach((rowObj, ri) => {
           const excelRow = placed.firstDataRow + ri;
@@ -420,23 +674,58 @@ export function compileWorkbook(
               cell: cellA1,
               ...(isFormula ? { formula: effective, value: evalVal } : { value: effective }),
               numberFormat: combo.numberFormats[col.type],
+              fontName: "Calibri",
+              fontSize: 10,
+              align:
+                ci === 0
+                  ? "left"
+                  : isNumericColumnType(col.type) || typeof effective === "number"
+                    ? "right"
+                    : "center",
+              verticalAlign: "middle",
+              indent: 1,
+              wrapText: false,
               fontColor,
-              ...(useZebra ? { fillColor: combo.palette.zebra } : {}),
+              borderBottom: "thin",
+              borderColor: "#E5E1D8",
+              ...(useZebra ? { fillColor: "#FAF9F6" } : {}),
             });
           });
+          commands.push({ op: "row.height", sheet: sheet.name, row: excelRow, height: 21 });
         });
 
         if (placed.summaryRow && rawBlock.summaryRow) {
+          let summaryLabel = rawBlock.summaryRow.label;
+          if (summaryLabel.trim().toLowerCase() === "total") {
+            const opStrs = Object.values(rawBlock.summaryRow.ops ?? {}).map((o) =>
+              typeof o === "string"
+                ? o.toUpperCase()
+                : typeof o === "object" && o !== null && "op" in o
+                  ? String((o as { op: unknown }).op).toUpperCase()
+                  : "",
+            );
+            const hasSum = opStrs.includes("SUM");
+            const hasAvg = opStrs.includes("AVERAGE");
+            if (hasAvg && hasSum) summaryLabel = "Total / Avg";
+            else if (hasAvg && !hasSum) summaryLabel = "Average";
+          }
           commands.push({
             op: "cell.set",
             sheet: sheet.name,
             cell: `${placed.colLetters[0]}${placed.summaryRow}`,
-            value: rawBlock.summaryRow.label,
+            value: summaryLabel,
             bold: true,
+            fontName: "Calibri",
+            fontSize: 10,
+            align: "left",
+            verticalAlign: "middle",
+            indent: 1,
+            wrapText: false,
             fillColor: combo.palette.accentSoft,
             fontColor: combo.palette.ink,
             borderTop: "thin",
             borderBottom: combo.modeling.accountingTotals ? "double" : "thin",
+            borderColor: combo.palette.totalRule,
           });
 
           rawBlock.columns.forEach((col, ci) => {
@@ -453,13 +742,20 @@ export function compileWorkbook(
               ...(formula ? { formula, value: evalVal } : { value: "" }),
               numberFormat: combo.numberFormats[col.type],
               bold: true,
+              fontName: "Calibri",
+              fontSize: 10,
+              align: isNumericColumnType(col.type) ? "right" : "center",
+              verticalAlign: "middle",
+              indent: 1,
+              wrapText: false,
               fillColor: combo.palette.accentSoft,
               fontColor: combo.palette.formulaInk,
               borderTop: "thin",
               borderBottom: combo.modeling.accountingTotals ? "double" : "thin",
+              borderColor: combo.palette.totalRule,
             });
           });
-          commands.push({ op: "row.height", sheet: sheet.name, row: placed.summaryRow, height: 22 });
+          commands.push({ op: "row.height", sheet: sheet.name, row: placed.summaryRow, height: 26 });
         }
 
         const lastCol = placed.colLetters[placed.colLetters.length - 1];
@@ -478,7 +774,18 @@ export function compileWorkbook(
         let seriesRefs: string[] | undefined;
         let seriesNameRefs: string[] | undefined;
 
-        const boundName = rawBlock.table ?? rawBlock.source;
+        if (rawBlock.table && rawBlock.source) {
+          audit.warnings.push({
+            sheet: sheet.name,
+            ref: placed.anchor,
+            location: `${sheet.name}!${placed.anchor}`,
+            code: "CHART_SOURCE_PRECEDENCE",
+            message: `Chart "${rawBlock.title ?? "Chart"}" specified both "table" and "source"; using "source".`,
+            reason: `Chart specified both "table" and "source".`,
+          });
+        }
+
+        const boundName = rawBlock.source ?? rawBlock.table;
 
         if (boundName && !boundName.includes(":")) {
           const bound = placedTablesByName.get(boundName);
@@ -518,30 +825,11 @@ export function compileWorkbook(
             }
           }
         } else if (boundName && boundName.includes(":")) {
-          // If a chart source used `@Table.(c1,c2)[header:*]` (single header row) or `[*]` (data rows),
-          // expand to cover both header + data rows before reading series.
-          let expandedRange = boundName;
-          const [rawLeft, rawRight] = boundName.split("!");
-          const localRange = rawRight ?? rawLeft;
-          const [sStr, eStr] = localRange.split(":");
-          const sRef = parseCellRef(sStr);
-          const eRef = parseCellRef(eStr ?? sStr);
-          if (sRef && eRef) {
-            const ownerSheet = rawRight ? rawLeft : sheet.name;
-            const ownerLayout = layouts[ownerSheet];
-            const matchingTable = ownerLayout?.blocks.find(
-              (b): b is Extract<SheetLayout["blocks"][number], { kind: "table" }> =>
-                b.kind === "table" && sRef.col >= b.rect.c1 && eRef.col <= b.rect.c2,
-            );
-            if (matchingTable) {
-              const prefix = rawRight ? `${ownerSheet}!` : "";
-              if (sRef.row === eRef.row && sRef.row === matchingTable.headerRow) {
-                expandedRange = `${prefix}${colIndexToLetter(sRef.col)}${matchingTable.headerRow}:${colIndexToLetter(eRef.col)}${matchingTable.lastDataRow}`;
-              } else if (sRef.row === matchingTable.firstDataRow && matchingTable.headerRow > 0) {
-                expandedRange = `${prefix}${colIndexToLetter(sRef.col)}${matchingTable.headerRow}:${colIndexToLetter(eRef.col)}${eRef.row}`;
-              }
-            }
-          }
+          const span = resolveTableChartSpan(boundName, sheet.name, layouts);
+          const expandedRange =
+            span && span.headerRow !== undefined
+              ? `${span.sheet}!${colIndexToLetter(span.c1)}${span.headerRow}:${colIndexToLetter(span.c2)}${span.dataR2}`
+              : boundName;
           const derived = deriveChartFromRange(expandedRange, sheet.name, evaluatedCells);
           if (derived) {
             if (categories.length === 0) categories = derived.categories;
@@ -553,10 +841,15 @@ export function compileWorkbook(
         }
 
         if (rawBlock.categoriesRef) {
-          const read = readRangeCells(rawBlock.categoriesRef, sheet.name, evaluatedCells);
-          if (read) {
-            categories = read.values.flat().map((v) => (v === null ? "" : String(v)));
-            categoriesRef = absoluteRange(read.sheet, read.a1);
+          const span = resolveTableChartSpan(rawBlock.categoriesRef, sheet.name, layouts);
+          if (span) {
+            const catCol = colIndexToLetter(span.c1);
+            const catA1 = `${catCol}${span.dataR1}:${catCol}${span.dataR2}`;
+            const read = readRangeCells(`${span.sheet}!${catA1}`, sheet.name, evaluatedCells);
+            if (read) {
+              categories = read.values.flat().map((v) => (v === null ? "" : String(v)));
+              categoriesRef = absoluteRange(read.sheet, read.a1);
+            }
           }
         }
 
@@ -564,24 +857,37 @@ export function compileWorkbook(
           const nextSeries: Array<{ name: string; values: number[] }> = [];
           const nextRefs: string[] = [];
           const nextNameRefs: string[] = [];
-          rawBlock.seriesRefs.forEach((ref, i) => {
-            const read = readRangeCells(ref, sheet.name, evaluatedCells);
-            if (!read) return;
-            const values = read.values
-              .flat()
-              .map((v) => (typeof v === "number" && Number.isFinite(v) ? v : Number(v ?? 0)))
-              .map((v) => (Number.isFinite(v) ? v : 0));
-            const headerCell = headerCellAbove(read.a1);
-            const headerVal = headerCell
-              ? evaluatedCells[`${read.sheet}!${headerCell}`]
-              : undefined;
-            const name =
-              headerVal !== undefined && headerVal !== null && String(headerVal).length > 0
-                ? String(headerVal)
-                : (series[i]?.name ?? `Series ${i + 1}`);
-            nextSeries.push({ name, values });
-            nextRefs.push(absoluteRange(read.sheet, read.a1));
-            if (headerCell) nextNameRefs.push(absoluteRange(read.sheet, headerCell));
+          rawBlock.seriesRefs.forEach((ref) => {
+            const span = resolveTableChartSpan(ref, sheet.name, layouts);
+            if (!span) return;
+            for (let c = span.c1; c <= span.c2 && nextSeries.length < 4; c += 1) {
+              const letter = colIndexToLetter(c);
+              const colA1 = `${letter}${span.dataR1}:${letter}${span.dataR2}`;
+              const read = readRangeCells(`${span.sheet}!${colA1}`, sheet.name, evaluatedCells);
+              if (!read) continue;
+              const values = read.values
+                .flat()
+                .map((v) => (typeof v === "number" && Number.isFinite(v) ? v : Number(v ?? 0)))
+                .map((v) => (Number.isFinite(v) ? v : 0));
+              const headerCell = span.headerRow !== undefined
+                ? `${letter}${span.headerRow}`
+                : headerCellAbove(read.a1);
+              const headerVal = headerCell
+                ? evaluatedCells[`${read.sheet}!${headerCell}`]
+                : undefined;
+              const serIdx = nextSeries.length;
+              const name =
+                headerVal !== undefined && headerVal !== null && String(headerVal).length > 0
+                  ? String(headerVal)
+                  : (series[serIdx]?.name ?? `Series ${serIdx + 1}`);
+              nextSeries.push({ name, values });
+              nextRefs.push(absoluteRange(read.sheet, read.a1));
+              if (headerCell) nextNameRefs.push(absoluteRange(read.sheet, headerCell));
+              if (!numberFormat) {
+                const sampleCellFmt = cellFormatIndex.get(`${read.sheet}!${letter}${span.dataR1}`);
+                if (sampleCellFmt) numberFormat = sampleCellFmt;
+              }
+            }
           });
           if (nextSeries.length > 0) {
             series = nextSeries;
@@ -600,6 +906,8 @@ export function compileWorkbook(
             categories,
             series,
             anchor: placed.anchor,
+            widthCols: placed.box.c2 - placed.box.c1 + 1,
+            heightRows: placed.box.r2 - placed.box.r1 + 1,
             ...(numberFormat ? { numberFormat } : {}),
             ...(categoriesRef ? { categoriesRef } : {}),
             ...(seriesRefs ? { seriesRefs } : {}),
@@ -640,13 +948,32 @@ export function compileWorkbook(
           // An override that lands on a header row inherits the neighbouring
           // header cell's fill/font/border so it never reads as a stray cell.
           const inherited = inheritHeaderStyle(commands, sheet.name, up);
+          const inferredFmt =
+            resolveExplicitFormat(sheet.cellFormats?.[a1] ?? sheet.cellFormats?.[up]) ??
+            inferFormatFromFormula(sheet.name, val);
+          const isNumericOverride = typeof evalVal === "number" || Boolean(inferredFmt);
           commands.push({
             op: "cell.set",
             sheet: sheet.name,
             cell: up,
             ...(isFormulaString(val) ? { formula: val, value: evalVal } : { value: val }),
+            ...(inferredFmt ? { numberFormat: inferredFmt } : {}),
+            fontName: "Calibri",
+            fontSize: inherited?.bold ? 10 : isNumericOverride ? 14 : 10,
+            bold: inherited?.bold ?? isNumericOverride,
+            align: inherited?.bold ? "center" : isNumericOverride ? "right" : "left",
+            verticalAlign: "middle",
+            indent: inherited?.bold ? 0 : 1,
+            wrapText: false,
+            ...(isNumericOverride && !inherited ? { fillColor: "#FFFFFF", borderTop: "thin", borderBottom: "thin", borderLeft: "thick", borderRight: "thin", borderColor: "#E5E1D8", borderLeftColor: combo.palette.accent } : {}),
             ...(inherited ?? {}),
           });
+          if (isNumericOverride && !inherited) {
+            const rowNumMatch = /\d+$/.exec(up);
+            if (rowNumMatch) {
+              commands.push({ op: "row.height", sheet: sheet.name, row: Number(rowNumMatch[0]), height: 30 });
+            }
+          }
         }
       }
     }
@@ -672,16 +999,87 @@ export function compileWorkbook(
     const hideGridlines =
       sheet.hideGridlines ??
       (layout.isDashboard ? combo.modeling.hideDashboardGridlines : false);
+    const fitToWidth =
+      sheet.fitToWidth === undefined
+        ? combo.modeling.fitToWidth
+        : sheet.fitToWidth === false
+          ? 0
+          : sheet.fitToWidth === true
+            ? 1
+            : sheet.fitToWidth;
+    const fitToHeight =
+      sheet.fitToHeight === undefined
+        ? 0
+        : sheet.fitToHeight === false
+          ? 0
+          : sheet.fitToHeight === true
+            ? 1
+            : sheet.fitToHeight;
 
     commands.push({
       op: "page.setup",
       sheet: sheet.name,
       orientation: "landscape",
-      fitToWidth: combo.modeling.fitToWidth,
+      fitToWidth,
+      fitToHeight,
       printArea: layout.printArea,
       hideGridlines,
     });
   }
+
+  for (const cmd of commands) {
+    if (cmd.op !== "insert.chart") continue;
+    if (cmd.categories.length === 0 || cmd.series.length === 0) {
+      audit.errors.push({
+        sheet: cmd.sheet,
+        ref: cmd.anchor,
+        location: `${cmd.sheet}!${cmd.anchor}`,
+        code: "CHART_DATA_INVALID",
+        message: `Chart "${cmd.title ?? cmd.anchor}" has empty categories or series.`,
+        reason: `Chart "${cmd.title ?? cmd.anchor}" has empty categories or series.`,
+      });
+      continue;
+    }
+    cmd.series.forEach((s, si) => {
+      if (s.values.length !== cmd.categories.length) {
+        audit.errors.push({
+          sheet: cmd.sheet,
+          ref: cmd.anchor,
+          location: `${cmd.sheet}!${cmd.anchor}`,
+          code: "CHART_DATA_INVALID",
+          message: `Chart "${cmd.title ?? cmd.anchor}" series[${si}] length (${s.values.length}) !== category length (${cmd.categories.length}).`,
+          reason: `Chart series point count mismatch.`,
+        });
+      }
+      const ref = cmd.seriesRefs?.[si];
+      if (ref) {
+        const read = readRangeCells(ref, cmd.sheet, evaluatedCells);
+        if (!read || read.values.length === 0) {
+          audit.errors.push({
+            sheet: cmd.sheet,
+            ref: cmd.anchor,
+            location: `${cmd.sheet}!${cmd.anchor}`,
+            code: "CHART_DATA_INVALID",
+            message: `Chart "${cmd.title ?? cmd.anchor}" series[${si}] ref "${ref}" resolved to no cells.`,
+            reason: `Chart series ref resolved to empty cells.`,
+          });
+        } else {
+          const flat = read.values.flat();
+          if (flat.some((v) => typeof v !== "number" || !Number.isFinite(v))) {
+            audit.errors.push({
+              sheet: cmd.sheet,
+              ref: cmd.anchor,
+              location: `${cmd.sheet}!${cmd.anchor}`,
+              code: "CHART_DATA_INVALID",
+              message: `Chart "${cmd.title ?? cmd.anchor}" series[${si}] ref "${ref}" contains non-numeric cells (likely a header row).`,
+              reason: `Chart series ref contains non-numeric cells.`,
+            });
+          }
+        }
+      }
+    });
+  }
+  audit.ok = audit.errors.length === 0;
 
   return {
     ok: audit.ok,

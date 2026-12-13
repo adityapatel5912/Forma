@@ -5,6 +5,7 @@ import type {
   CompiledElement,
   CompiledRectElement,
 } from "../archetypes.js";
+import { resolveAccessibleGraphicColor, resolveThemeBorderColor } from "../contrast.js";
 import type { DiagramType, ThemeTokens } from "../schema.js";
 import { resolveLucideIcon } from "./lucide.js";
 
@@ -69,6 +70,10 @@ function snap8pt(inches: number): number {
   return Math.round(inches / step) * step;
 }
 
+const EMU_PER_IN = 914400;
+const CONNECTOR_CLEARANCE_IN = 0.08;
+const CONNECTOR_CLEARANCE_EMU = Math.round(CONNECTOR_CLEARANCE_IN * EMU_PER_IN); // exact 73152
+
 function computeConnectionSites(
   from: PlacedNode,
   to: PlacedNode,
@@ -80,10 +85,28 @@ function computeConnectionSites(
   y: number;
   w: number;
   h: number;
+  xEmu?: number;
+  yEmu?: number;
+  wEmu?: number;
+  hEmu?: number;
   flipH: boolean;
   flipV: boolean;
   route: "straight" | "elbow";
 } {
+  const fromXEmu = Math.round(from.x * EMU_PER_IN);
+  const fromYEmu = Math.round(from.y * EMU_PER_IN);
+  const fromRightEmu = fromXEmu + Math.round(from.w * EMU_PER_IN);
+  const fromBottomEmu = fromYEmu + Math.round(from.h * EMU_PER_IN);
+  const toXEmu = Math.round(to.x * EMU_PER_IN);
+  const toYEmu = Math.round(to.y * EMU_PER_IN);
+  const toRightEmu = toXEmu + Math.round(to.w * EMU_PER_IN);
+  const toBottomEmu = toYEmu + Math.round(to.h * EMU_PER_IN);
+
+  const fcxEmu = Math.round((fromXEmu + fromRightEmu) / 2);
+  const fcyEmu = Math.round((fromYEmu + fromBottomEmu) / 2);
+  const tcxEmu = Math.round((toXEmu + toRightEmu) / 2);
+  const tcyEmu = Math.round((toYEmu + toBottomEmu) / 2);
+
   const fcx = from.x + from.w / 2;
   const fcy = from.y + from.h / 2;
   const tcx = to.x + to.w / 2;
@@ -98,6 +121,10 @@ function computeConnectionSites(
   let sy = fcy;
   let ex = to.x;
   let ey = tcy;
+  let sxEmu = fromRightEmu;
+  let syEmu = fcyEmu;
+  let exEmu = toXEmu;
+  let eyEmu = tcyEmu;
 
   if ((preferHorizontal && Math.abs(dx) >= 0.05) || Math.abs(dx) >= Math.abs(dy)) {
     if (dx >= 0) {
@@ -107,6 +134,10 @@ function computeConnectionSites(
       sy = fcy;
       ex = to.x;
       ey = tcy;
+      sxEmu = fromRightEmu;
+      syEmu = fcyEmu;
+      exEmu = toXEmu;
+      eyEmu = tcyEmu;
     } else {
       fromSite = 1;
       toSite = 3;
@@ -114,6 +145,10 @@ function computeConnectionSites(
       sy = fcy;
       ex = to.x + to.w;
       ey = tcy;
+      sxEmu = fromXEmu;
+      syEmu = fcyEmu;
+      exEmu = toRightEmu;
+      eyEmu = tcyEmu;
     }
   } else if (dy >= 0) {
     fromSite = 2;
@@ -122,6 +157,10 @@ function computeConnectionSites(
     sy = from.y + from.h;
     ex = tcx;
     ey = to.y;
+    sxEmu = fcxEmu;
+    syEmu = fromBottomEmu;
+    exEmu = tcxEmu;
+    eyEmu = toYEmu;
   } else {
     fromSite = 0;
     toSite = 2;
@@ -129,12 +168,48 @@ function computeConnectionSites(
     sy = from.y;
     ex = tcx;
     ey = to.y + to.h;
+    sxEmu = fcxEmu;
+    syEmu = fromYEmu;
+    exEmu = tcxEmu;
+    eyEmu = toBottomEmu;
+  }
+
+  const rawDx = Math.abs(ex - sx);
+  const rawDy = Math.abs(ey - sy);
+  if (rawDx > 0.26 && rawDy < 0.05) {
+    if (ex > sx) {
+      sx += CONNECTOR_CLEARANCE_IN;
+      ex -= CONNECTOR_CLEARANCE_IN;
+      sxEmu += CONNECTOR_CLEARANCE_EMU;
+      exEmu -= CONNECTOR_CLEARANCE_EMU;
+    } else {
+      sx -= CONNECTOR_CLEARANCE_IN;
+      ex += CONNECTOR_CLEARANCE_IN;
+      sxEmu -= CONNECTOR_CLEARANCE_EMU;
+      exEmu += CONNECTOR_CLEARANCE_EMU;
+    }
+  } else if (rawDy > 0.26 && rawDx < 0.05) {
+    if (ey > sy) {
+      sy += CONNECTOR_CLEARANCE_IN;
+      ey -= CONNECTOR_CLEARANCE_IN;
+      syEmu += CONNECTOR_CLEARANCE_EMU;
+      eyEmu -= CONNECTOR_CLEARANCE_EMU;
+    } else {
+      sy -= CONNECTOR_CLEARANCE_IN;
+      ey += CONNECTOR_CLEARANCE_IN;
+      syEmu -= CONNECTOR_CLEARANCE_EMU;
+      eyEmu += CONNECTOR_CLEARANCE_EMU;
+    }
   }
 
   const rawW = Math.abs(ex - sx);
   const rawH = Math.abs(ey - sy);
   const w = rawW < 0.005 ? 0 : rawW;
   const h = rawH < 0.005 ? 0 : rawH;
+  const xEmu = w === 0 ? sxEmu : Math.min(sxEmu, exEmu);
+  const yEmu = h === 0 ? syEmu : Math.min(syEmu, eyEmu);
+  const wEmu = w === 0 ? 0 : Math.abs(exEmu - sxEmu);
+  const hEmu = h === 0 ? 0 : Math.abs(eyEmu - syEmu);
   const flipH = w > 0 && ex < sx;
   const flipV = h > 0 && ey < sy;
   const route: "straight" | "elbow" = w > 0.05 && h > 0.05 ? "elbow" : "straight";
@@ -146,6 +221,10 @@ function computeConnectionSites(
     y: h === 0 ? sy : Math.min(sy, ey),
     w,
     h,
+    xEmu,
+    yEmu,
+    wEmu,
+    hEmu,
     flipH,
     flipV,
     route,
@@ -153,9 +232,7 @@ function computeConnectionSites(
 }
 
 function nodeBorderColor(theme: ThemeTokens, shape?: ComboShapeLanguage): string {
-  if (shape) return shape.borderColor;
-  const bg = theme.colors.background.toLowerCase();
-  return bg === "#0f172a" || bg === "#0e0e10" || bg === "#111214" ? "#334155" : "#CBD5E1";
+  return resolveThemeBorderColor(theme.colors, shape?.borderColor);
 }
 
 function mixHex(baseHex: string, tintHex: string, ratio: number): string {
@@ -191,15 +268,18 @@ function solveFlowOrChevron(
   const gapY = 0.42;
 
   const desiredW = Math.max(
-    ...nodes.map((n) => measureTextWidthIn(n.label, 14) + 0.65),
-    1.65,
+    ...nodes.map((n) => measureTextWidthIn(n.label, 16) + 0.78),
+    1.75,
   );
   const maxCellW = (bounds.w - gapX * (perRow - 1)) / perRow;
-  const nodeW = Math.min(maxCellW, Math.max(1.65, Math.min(desiredW, 3.1)));
+  const nodeW = Math.min(maxCellW, Math.max(1.75, Math.min(desiredW, 3.1)));
   const rowW = perRow * nodeW + gapX * (perRow - 1);
   const startX = bounds.x + Math.max(0, (bounds.w - rowW) / 2);
 
-  const nodeH = rows === 1 ? Math.min(2.65, bounds.h * 0.62) : (bounds.h - gapY) / 2;
+  const hasSublabels = nodes.some((n) => Boolean(n.sublabel && n.sublabel.trim().length > 0));
+  const hasIcons = nodes.some((n) => Boolean(n.icon && n.icon.trim().length > 0));
+  const singleRowTargetH = hasSublabels ? 1.85 : hasIcons ? 1.52 : 1.24;
+  const nodeH = rows === 1 ? Math.min(singleRowTargetH, bounds.h * 0.62) : (bounds.h - gapY) / 2;
   const totalH = rows * nodeH + (rows - 1) * gapY;
   const startY = bounds.y + Math.max(0, (bounds.h - totalH) / 2);
 
@@ -634,14 +714,16 @@ export function compileDiagramElements(input: DiagramCompileInput): CompiledElem
         y: node.y,
         w: node.w,
         h: input.shape?.accentBarHeightIn ?? 0.055,
-        fill: isHighlight ? input.theme.colors.accent : input.theme.colors.primary,
+        fill: isHighlight
+          ? input.theme.colors.accent
+          : resolveAccessibleGraphicColor(input.theme.colors.primary, fill, 3.0),
       });
     }
 
     const compact = node.h < 1.15;
     const hasIcon = Boolean(node.input.icon);
     const iconSize = compact ? 0.26 : 0.34;
-    const textPadX = 0.14;
+    const textPadX = 0.09;
 
     if (hasIcon) {
       const ico = resolveLucideIcon(node.input.icon);
@@ -656,7 +738,11 @@ export function compileDiagramElements(input: DiagramCompileInput): CompiledElem
         h: iconSize,
         viewBox: 24,
         paths: ico.paths,
-        color: isHighlight ? input.theme.colors.accent : input.theme.colors.primary,
+        color: resolveAccessibleGraphicColor(
+          isHighlight ? input.theme.colors.accent : input.theme.colors.primary,
+          fill,
+          3.0,
+        ),
         iconName: ico.name,
       });
     }
@@ -676,8 +762,8 @@ export function compileDiagramElements(input: DiagramCompileInput): CompiledElem
     const textX = compact && hasIcon ? node.x + textPadX + iconSize + 0.1 : node.x + textPadX;
     const textW =
       compact && hasIcon ? Math.max(0.6, node.w - textPadX * 2 - iconSize - 0.1) : node.w - textPadX * 2;
-    const textY = !compact && hasIcon ? node.y + iconSize + 0.22 : node.y + 0.08;
-    const textH = !compact && hasIcon ? Math.max(0.5, node.h - iconSize - 0.28) : Math.max(0.42, node.h - 0.16);
+    const textY = !compact && hasIcon ? node.y + 0.18 + iconSize + 0.1 : node.y + 0.08;
+    const textH = !compact && hasIcon ? Math.max(0.58, node.h - iconSize - 0.3) : Math.max(0.42, node.h - 0.16);
 
     elements.push({
       kind: "text",
@@ -690,7 +776,7 @@ export function compileDiagramElements(input: DiagramCompileInput): CompiledElem
       w: textW,
       h: textH,
       fontFace: input.theme.fontFamily,
-      fontSizePt: compact ? 13 : 14,
+      fontSizePt: compact ? 14 : 16,
       minFontSizePt: 11,
       color: input.theme.colors.textPrimary,
       bgColor: fill,
@@ -728,6 +814,10 @@ export function compileDiagramElements(input: DiagramCompileInput): CompiledElem
       y: sites.y,
       w: sites.w,
       h: sites.h,
+      xEmu: sites.xEmu,
+      yEmu: sites.yEmu,
+      wEmu: sites.wEmu,
+      hEmu: sites.hEmu,
       fromShapeName: fromNode.name,
       toShapeName: toNode.name,
       fromSite: sites.fromSite,
@@ -735,8 +825,12 @@ export function compileDiagramElements(input: DiagramCompileInput): CompiledElem
       flipH: sites.flipH,
       flipV: sites.flipV,
       route: sites.route,
-      stroke: input.theme.colors.primary,
-      strokeWidthPt: input.shape?.connectorStrokePt ?? 1.5,
+      stroke: resolveAccessibleGraphicColor(
+        input.theme.colors.primary,
+        input.theme.colors.background,
+        3.0,
+      ),
+      strokeWidthPt: input.shape?.connectorStrokePt ?? 2,
       arrowEnd: true,
       label: edge.label,
     };
@@ -745,8 +839,6 @@ export function compileDiagramElements(input: DiagramCompileInput): CompiledElem
 
   return elements;
 }
-
-const EMU_PER_IN = 914400;
 
 function stripHash(hex: string): string {
   return hex.replace("#", "").toUpperCase();
@@ -770,13 +862,13 @@ export function buildGluedConnectorXml(
   fromSpid: number,
   toSpid: number,
 ): string {
-  const xEmu = Math.round(conn.x * EMU_PER_IN);
-  const yEmu = Math.round(conn.y * EMU_PER_IN);
-  const wEmu = Math.max(0, Math.round(conn.w * EMU_PER_IN));
-  const hEmu = Math.max(0, Math.round(conn.h * EMU_PER_IN));
+  const xEmu = conn.xEmu ?? Math.round(conn.x * EMU_PER_IN);
+  const yEmu = conn.yEmu ?? Math.round(conn.y * EMU_PER_IN);
+  const wEmu = conn.wEmu ?? Math.max(0, Math.round(conn.w * EMU_PER_IN));
+  const hEmu = conn.hEmu ?? Math.max(0, Math.round(conn.h * EMU_PER_IN));
   const lnW = Math.round((conn.strokeWidthPt || 1.5) * 12700);
   const strokeHex = stripHash(conn.stroke);
-  const tailEnd = conn.arrowEnd !== false ? '<a:tailEnd type="triangle" w="med" len="med"/>' : "";
+  const tailEnd = conn.arrowEnd !== false ? '<a:tailEnd type="triangle" w="lg" len="lg"/>' : "";
   const flipAttrs = `${conn.flipH ? ' flipH="1"' : ""}${conn.flipV ? ' flipV="1"' : ""}`;
   const prst = conn.route === "elbow" ? "bentConnector3" : "straightConnector1";
 

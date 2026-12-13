@@ -43,8 +43,8 @@ export interface GridCellSnapshot {
   fillColor?: string;
   fontColor?: string;
   numberFormat?: string;
-  borderTop?: "thin";
-  borderBottom?: "thin" | "double";
+  borderTop?: "thin" | "medium";
+  borderBottom?: "thin" | "medium" | "double";
 }
 
 export interface SheetChartSnapshot {
@@ -421,7 +421,10 @@ export async function exportWorkbookBuffer(
 ): Promise<{ buffer: Uint8Array; verifiedBy: string }> {
   const compiled = compileWorkbook(workbook);
   const adapter = createSheetEngineAdapter();
-  const res = await adapter.runBatch(compiled.commands, outPath, { comboId: workbook.combo });
+  const res = await adapter.runBatch(compiled.commands, outPath, {
+    comboId: workbook.combo,
+    fontFamily: workbook.fontFamily,
+  });
   if (!res.ok) {
     throw new Error(res.errors.join("; ") || "Workbook export failed");
   }

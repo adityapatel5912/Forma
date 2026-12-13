@@ -1,0 +1,76 @@
+name: Forma Suite CI (TypeScript + Vitest + Regression + Oracle)
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  verify-suite:
+    runs-on: windows-latest
+    env:
+      FORMA_FONT_MODE: bundled-inter
+    steps:
+      - name: Checkout Forma
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Install dependencies
+        working-directory: mcp
+        run: pnpm install --frozen-lockfile
+
+      - name: Fetch latest pre-built Sheets oracle artifact (when available)
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          New-Item -ItemType Directory -Force -Path engine/sheets | Out-Null
+          try {
+            $runId = gh run list --workflow build-sheets-engine.yml --status success --limit 1 --json databaseId --jq '.[0].databaseId'
+            if ($runId) {
+              gh run download $runId -n forma-sheets-windows-x86_64 -D engine/sheets
+              Write-Host "Downloaded forma-sheets-windows-x86_64 from run $runId"
+            } else {
+              Write-Host "::warning::No successful build-sheets-engine.yml run found yet."
+            }
+          } catch {
+            Write-Host "::warning::Skipping Sheets oracle download: $_"
+          }
+
+      - name: Build Browser Studio + Typecheck
+        run: .\mcp\node_modules\.bin\tsc -p apps\browser\tsconfig.json --noEmit
+
+      - name: Build MCP & CLI
+        working-directory: mcp
+        run: pnpm build
+
+      - name: Run full Vitest suite (serial)
+        working-directory: mcp
+        run: pnpm vitest run --no-file-parallelism
+
+      - name: Verify Slides v0.2 regression lock
+        run: node benchmarks/lock-slides-regression.mjs --verify
+
+      - name: Run Suite Benchmark 07 (with strict oracle when binary present)
+        shell: pwsh
+        run: |
+          if (Test-Path engine/sheets/forma-sheets-cli.exe) {
+            Write-Host "Native oracle detected: running with --strict-oracle"
+            node mcp/dist/cli/index.js bench --suite benchmarks/bench-07-suite-model-sync --no-write --strict-oracle --json
+          } else {
+            Write-Host "::warning::forma-sheets-cli.exe absent in CI workspace; running fallback benchmark."
+            node mcp/dist/cli/index.js bench --suite benchmarks/bench-07-suite-model-sync --no-write --json
+          }

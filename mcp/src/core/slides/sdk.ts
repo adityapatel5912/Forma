@@ -62,6 +62,8 @@ export interface DeckBuildReport {
 export interface CreateDeckSpec {
   title?: string;
   combo?: string;
+  /** `"editorial"` enables v0.3.2 typography scale, eyebrows, and footers (default). */
+  styleVersion?: "classic" | "editorial";
   themeOverrides?: Partial<ThemeTokens>;
   slides: AddSlideInput[];
 }
@@ -94,7 +96,7 @@ export interface FormaSdk {
   ): void;
   reorderSlides(orderedIds: string[]): void;
   deleteSlide(slideId: string): void;
-  lockSlide(slideId: string): void;
+  lockSlide(slideId: string, locked?: boolean): void;
   icon(name: string): { kind: "svg"; name: string; paths: string[] };
   getSourceMaterial(docName?: string): string;
   lint(): { ok: boolean; errors: LintError[]; warnings: LintWarning[] };
@@ -155,7 +157,10 @@ export function createHostSdk(
     const norm = normalizeSlideInput(rawInput as Record<string, unknown>);
     const slotCheck = validateArchetypeSlots(norm.archetype, norm.slots);
     if (!slotCheck.ok) {
-      throw new Error(`Invalid slots for archetype "${norm.archetype}": ${slotCheck.error}`);
+      const desc = ARCHETYPE_DESCRIPTIONS[norm.archetype];
+      throw new Error(
+        `Invalid slots for archetype "${norm.archetype}": ${slotCheck.error}. Contract: ${desc.slotContract} (${desc.constraints.join("; ")})`,
+      );
     }
 
     const id = norm.id ?? generateSlideId(deck);
@@ -205,6 +210,7 @@ export function createHostSdk(
       const t0 = performance.now();
       const combo = getComboPreset(spec.combo ?? "swiss-keynote");
       deck.version = "2.0";
+      deck.styleVersion = spec.styleVersion ?? "editorial";
       deck.combo = combo.id;
       if (spec.title) {
         deck.meta.title = spec.title;
@@ -217,6 +223,13 @@ export function createHostSdk(
 
       for (const slideInput of spec.slides) {
         addNormalizedSlide(slideInput);
+      }
+
+      for (const slide of deck.slides) {
+        if (slide.mode === "native" && slide.lockedByHuman && !slide.lockedTheme) {
+          slide.lockedTheme = structuredClone(deck.theme);
+          slide.lockedStyleVersion = deck.styleVersion;
+        }
       }
 
       const varietyUpgrades = enforceDeckVariety(deck, combo);
@@ -410,9 +423,21 @@ export function createHostSdk(
       return addNormalizedSlide(nextInput);
     },
 
-    lockSlide(slideId: string): void {
+    lockSlide(slideId: string, locked = true): void {
       const idx = findSlideIndex(slideId);
-      deck.slides[idx].lockedByHuman = true;
+      const slide = deck.slides[idx];
+      slide.lockedByHuman = locked;
+      if (slide.mode === "native") {
+        if (locked) {
+          if (!slide.lockedTheme) {
+            slide.lockedTheme = structuredClone(deck.theme);
+            slide.lockedStyleVersion = deck.styleVersion;
+          }
+        } else {
+          delete slide.lockedTheme;
+          delete slide.lockedStyleVersion;
+        }
+      }
       markDirty();
     },
 

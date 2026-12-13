@@ -225,12 +225,22 @@ export const NativeSheetSchema = z.object({
   blocks: z.array(BlockSchema).default([]),
   /** Hide gridlines on executive dashboards; model tabs keep them. */
   hideGridlines: z.boolean().optional(),
+  /** Optional title banner printed above the first table/assumptions block. */
+  title: z.string().optional(),
+  /** Optional subtitle printed below the sheet title banner. */
+  subtitle: z.string().optional(),
+  /** Page fit width (defaults to 1). */
+  fitToWidth: z.union([z.number().int().min(0), z.boolean()]).optional(),
+  /** Page fit height (`false` or `0` = automatic pages tall). */
+  fitToHeight: z.union([z.number().int().min(0), z.boolean()]).optional(),
   /** First cell of the scrollable pane, e.g. `B3`. */
   freeze: z.string().optional(),
   /** Explicit print area; derived across all blocks + overrides when omitted. */
   printArea: z.string().optional(),
   /** Host-managed A1 cell overrides from patchCells() for cells outside structured blocks. */
   cellOverrides: z.record(z.string(), CellValueSchema).optional(),
+  /** Explicit column format or Excel formatCode per A1 cell override (e.g. `{ H2: "currency_m" }`). */
+  cellFormats: z.record(z.string(), z.string()).optional(),
 });
 
 export const PassthroughSheetSchema = z.object({
@@ -252,6 +262,7 @@ export type PassthroughSheet = z.infer<typeof PassthroughSheetSchema>;
 export const WorkbookSpecSchema = z.object({
   title: z.string().min(1),
   combo: SheetComboIdSchema.default("emerald-executive"),
+  fontFamily: z.string().min(1).optional(),
   sheets: z.array(SheetSpecSchema).min(1),
 });
 export type WorkbookSpec = z.infer<typeof WorkbookSpecSchema>;

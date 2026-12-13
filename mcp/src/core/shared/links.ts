@@ -338,7 +338,12 @@ export function detectStaleLockedConsumers(
       const raw = slide.mode === "native" ? getByPath(slide.slots, consumer.slot) : undefined;
       const displayed = typeof raw === "string" ? raw : raw === undefined ? undefined : String(raw);
 
-      if (displayed !== undefined && displayed === current) continue;
+      if (
+        displayed !== undefined &&
+        (displayed === current || (!displayed.includes("{{links.") && displayed.includes(current)))
+      ) {
+        continue;
+      }
 
       const shows = displayed === undefined ? "an unknown value" : displayed;
       stale.push({
@@ -569,6 +574,25 @@ export function syncRegistryConsumersFromDeck(
 ): void {
   const refs = collectDeckLinkRefs(deck);
   const slideById = new Map(deck.slides.map((s) => [s.id, s]));
+  const lockedSlideIds = new Set(
+    deck.slides
+      .filter((s) => s.lockedByHuman === true || s.mode === "passthrough")
+      .map((s) => s.id),
+  );
+  const activeSet = new Set(refs.map((r) => `${r.slideId}::${r.slot || "chart"}`));
+
+  // Prune stale unlocked consumers from removed slides or edited unlocked slots,
+  // but always preserve consumers on locked/passthrough slides (whose placeholders may be frozen).
+  for (const entry of Object.values(manifest.links)) {
+    entry.consumers = entry.consumers.filter((c) => {
+      if (c.artifactId !== slideArtifactId) return true;
+      if (c.locked === true || lockedSlideIds.has(c.slideId)) {
+        if (lockedSlideIds.has(c.slideId)) c.locked = true;
+        return true;
+      }
+      return activeSet.has(`${c.slideId}::${c.slot}`);
+    });
+  }
 
   for (const ref of refs) {
     const entry = manifest.links[ref.key];

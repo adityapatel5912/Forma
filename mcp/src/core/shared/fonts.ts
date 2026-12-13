@@ -128,17 +128,31 @@ export function getFontForFace(fontFace: string, bold: boolean, fontsDir?: strin
   const mode = resolveFontFallbackMode();
 
   const interFirst = mode === "bundled-inter";
+  const fontFileStem = (face: string, isBold: boolean): string => {
+    const weight = isBold ? "Bold" : "Regular";
+    if (face === "Inter Tight") return `InterTight-${weight}.ttf`;
+    if (face === "IBM Plex Mono") return `IBMPlexMono-${weight}.ttf`;
+    return `${face}-${weight}.ttf`;
+  };
   const tryOrder =
-    fontFace === "Inter"
+    fontFace === "Inter Tight"
       ? interFirst
-        ? ["Inter", "Arimo", "Carlito"]
+        ? ["Inter Tight", "Inter", "Arimo", "Carlito"]
         : ["Arimo", "Carlito"]
-      : fontFace === "Arimo"
-        ? ["Arimo", "Carlito"]
-        : ["Carlito", "Arimo"];
+      : fontFace === "IBM Plex Mono"
+        ? interFirst
+          ? ["IBM Plex Mono", "Arimo", "Carlito"]
+          : ["Arimo", "Carlito"]
+        : fontFace === "Inter"
+          ? interFirst
+            ? ["Inter", "Arimo", "Carlito"]
+            : ["Arimo", "Carlito"]
+          : fontFace === "Arimo"
+            ? ["Arimo", "Carlito"]
+            : ["Carlito", "Arimo"];
 
   for (const face of tryOrder) {
-    const font = loadFontFile(`${face}-${bold ? "Bold" : "Regular"}.ttf`, dir);
+    const font = loadFontFile(fontFileStem(face, bold), dir);
     if (font) {
       recordSubstitution(
         fontFace,
@@ -146,9 +160,9 @@ export function getFontForFace(fontFace: string, bold: boolean, fontsDir?: strin
         bold,
         face === fontFace
           ? ""
-          : fontFace === "Inter" && !interFirst
+          : (fontFace === "Inter" || fontFace === "Inter Tight" || fontFace === "IBM Plex Mono") && !interFirst
             ? 'fontFallbackMode is "legacy-arimo" (set FORMA_FONT_MODE=bundled-inter to measure with the bundled Inter faces)'
-            : `${fontFace}-${bold ? "Bold" : "Regular"}.ttf is not bundled in assets/fonts`,
+            : `${fontFileStem(fontFace, bold)} is not bundled in assets/fonts`,
       );
       return font;
     }

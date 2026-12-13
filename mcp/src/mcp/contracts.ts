@@ -190,81 +190,64 @@ return report;
  * flags that were previously undocumented, and both golden examples.
  */
 export const SUITE_CONTRACT = `
-// FORMA SUITE v0.3.1 - ONE execute() call builds Sheets + Links + Slides. Sync erasable TS only.
+// FORMA SUITE v0.3.5 - ONE execute() builds Sheets + Links + Slides. Sync erasable TS only.
 // MANDATORY ORDER: project.setOutputs -> sheets.createWorkbook -> links.publish* -> createDeck -> links.sync()
-// (publish* compiles the working workbook; createDeck resolves {{links.*}} AFTER the script.)
 declare const forma: {
-  project: {
-    setOutputs(o: { workbook?: string; deck?: string }): { workbook?: string; deck?: string };
-    getOutputs(): { workbook?: string; deck?: string };
-    get(): null | { name: string; sheets: string[]; slides: string[]; linkKeys: string[] };
-  };
-  sheets: {
-    createWorkbook(spec: Record<string, unknown>): { ok: boolean; sheetCount: number; formulaCount: number; chartCount: number; errors: unknown[]; warnings: unknown[]; durationMs: number };
-    patchCells(sheet: string, updates: Record<string, string|number>): void;
-    lockRange(sheet: string, range: string, locked?: boolean): void;
-    audit(): { ok: boolean; errors: unknown[]; warnings: unknown[]; formulaCount: number };
-  };
-  links: {
-    publishScalar(key: string, ref: { sheet: string; cell: string; formatType?: string }): void;
-    publishSeries(key: string, ref: { sheet: string; range: string; numberFormat?: string }): void;
-    sync(): { ok: boolean; changedLinks: string[]; mutatedSlideIds: string[]; staleLockedConsumers: unknown[] };
-    list(): unknown[];
-  };
-  createDeck(spec: Record<string, unknown>): { ok: boolean; slideCount: number; autoHeals: number; warnings: unknown[] };
-  lockSlide(slideId: string): void;
+  project: { setOutputs(o:{workbook?:string;deck?:string}):any; getOutputs():any; get():any };
+  sheets: { createWorkbook(spec:any):any; patchCells(sheet:string,updates:Record<string,string|number>):void; lockRange(sheet:string,rangeOrSemanticRef:string,locked?:boolean):void; applyCombo(id:string):any; audit():any };
+  links: { publishScalar(key:string,ref:{sheet:string;cell:string;formatType?:string}):void; publishSeries(key:string,ref:{sheet:string;range:string;numberFormat?:string}):void; sync():any; list():any[] };
+  createDeck(spec:any):any; lockSlide(slideId:string,locked?:boolean):void; applyCombo?(id:string):any;
 };
-
-// SEMANTIC REFS - never guess A1 coordinates; the compiler lowers these for you.
-// Usable in kpi formulas, table cell values, column formula templates, publishScalar.cell,
-// publishSeries.range, lockRange and patchCells keys:
-//   @<AssumptionsId>.<key>                 one assumption value cell (default id "Assumptions")
-//   @this.<colKey>                         current row, that column
-//   @<TableId>.<colKey>["<rowKey>"]        one cell, row found by the isRowKey column
-//   @<TableId>.<colKey>[summary]           summary-row cell
-//   @<TableId>.<colKey>[*]                 data range (no header)
-//   @<TableId>.<colKey>[header:*]          header cell
-//   @<TableId>.(c1,c2)[*] | [header:*]     multi-column range / header span
-//   @<BlockId>[all]                        the whole block rectangle
-// Unknown block/column/row keys FAIL LOUDLY and list the valid keys. Plain A1 refs still work.
-
-// UNDOCUMENTED-UNTIL-NOW FLAGS (all optional, all real):
-//   sheet: hideGridlines, freeze ("B3"), printArea ("A1:H30"), lockedRanges, cellOverrides
-//   assumptions: id, headers, extraColumns [{key,header}], columnWidths, rows[].formulaName, rows[].extra
-//   table columns: isRowKey, width ; chart: source, categoriesRef, seriesRefs,
-//     anchor ("G2" or { col, row, widthCols, heightRows })
-//   summaryRow.ops values: "SUM" | "AVERAGE" | "NONE" | { op:"RATIO", numerator, denominator, fallback? }
-//   createDeck: themeOverrides (colors/typeScalePt) - now ACTUALLY APPLIED.
-//   execute({ outputs: { workbook, deck } }) overrides export paths for this turn.
-
-// TURN 1 - build the model, publish links, bind the deck, sync:
+// SEMANTIC @ REFS (preferred over deprecated raw A1 coords; unknown keys fail loudly):
+//   @<AssumptionsId>.<key> | @this.<colKey> | @<TableId>.<colKey>["<rowKey>"]
+//   @<TableId>.<colKey>[summary] | @<TableId>.<colKey>[*] | @<TableId>.<colKey>[header:*]
+//   @<TableId>.(c1,c2)[*] | @<TableId>.(c1,c2)[header:*] | @<BlockId>[all]
+// SHEETS:
+//   sheet flags: title, subtitle, hideGridlines, freeze ("B3"), fitToWidth, fitToHeight (false/0), printArea, lockedRanges, cellOverrides, cellFormats
+//   assumptions: id, headers (3-col default; auto-adds Formula Name when formulaName is set), extraColumns, columnWidths, rows[].{key,label,value,unit?,format?,formulaName?,extra?}
+//   kpi-banner: { kind: "kpi-banner", items: [{ label, formula, delta?, format? }] } (MUST use formula, never value, for @-refs)
+//   table cols: isRowKey, width ; summaryRow.ops: "SUM" | "AVERAGE" | "NONE" | { op:"RATIO", numerator, denominator, fallback? } (never bare "MARGIN")
+//   chart: type, title, source (preferred over table; never pass both), categoriesRef, seriesRefs, anchor ("G2"|{col,row,widthCols,heightRows})
+// SLIDES (10 archetypes + required slots; optional \`eyebrow\` on any slide):
+//   title:{title,subtitle?,footer?} | agenda:{heading,items:[{title,description?}]}
+//   two-column:{heading,left:{title?,bullets?|body?},right:{...}} | quote:{quote,attribution,role?}
+//   metric-cards:{heading,cards:[{label,value,delta?}]} (min 2) | timeline:{heading,milestones:[{date,title,description?}]}
+//   comparison:{heading,columns,rows:[{label,values}],highlightColumn?} | chart-takeaway:{heading,chart:{type,title?,dataLink?,labels?,series?},takeaways:[...]}
+//   diagram:{heading,diagramType:"flow"|"architecture"|"cycle"|"funnel"|"hub-spoke"|"matrix2x2"|"chevron-process"|"layered-stack",nodes:[{id,label,sublabel?,icon?}],edges:[{from,to}]}
+//   bento:{heading,blocks:[{colSpan:3|4|6|8|12,rowSpan?:1|2,kind:"metric"|"bullets"|"chart"|"callout"|"quote"|"diagram",label?,value?,delta?,title?,body?,items?,icon?,chart?:{type,title?,dataLink?,labels?,series?}}]}
+//   createDeck({ title, combo, styleVersion?:"editorial"|"classic", themeOverrides:{ fontFamily?, fontFamilyDisplay?, fontFamilyMono?, colors:{...,accentText?}, typeScalePt:{display,heading,kpi,body} }, slides })
+//   execute({ formaScript, outputs?:{workbook,deck}, dryRun?:boolean })
+// TURN 1:
 forma.project.setOutputs({ workbook: "exports/v1.xlsx", deck: "exports/v1.pptx" });
 forma.sheets.createWorkbook({
   title: "Acme Model", combo: "emerald-executive",
   sheets: [
     { name: "Assumptions", blocks: [{ kind: "assumptions", id: "Assumptions", rows: [
-      { key: "Growth", label: "QoQ Growth", value: 0.25, format: "percent", formulaName: "Assump_Growth" }]}]},
-    { name: "ARR_Model", blocks: [
+      { key: "Growth", label: "QoQ Growth", value: 0.25, unit: "%", format: "percent", formulaName: "Assump_Growth" }]}]},
+    { name: "ARR_Model", title: "ACME MODEL", subtitle: "Quarterly Drivers", blocks: [
       { kind: "table", name: "QuarterlyARR", columns: [
         { key: "q", label: "Quarter", type: "text", isRowKey: true },
         { key: "begin", label: "Begin", type: "currency_m" },
         { key: "ending", label: "Ending", type: "currency_m", formula: "=ROUND(@this.begin*(1+@Assumptions.Growth),2)" }],
         rows: [{ q: "2026 Q1", begin: 4.8 }, { q: "2026 Q2", begin: "=@QuarterlyARR.ending[\"2026 Q1\"]" }],
-        summaryRow: { label: "Total", ops: { begin: "AVERAGE", ending: "AVERAGE" } } },
-      { kind: "chart", type: "column", title: "Ending ARR", table: "QuarterlyARR" }]}
+        summaryRow: { label: "Total / Avg", ops: { begin: "AVERAGE", ending: "AVERAGE" } } },
+      { kind: "chart", type: "column", title: "Ending ARR", source: "@QuarterlyARR.(q,ending)[header:*]" }]}
   ]
 });
 forma.links.publishScalar("q4_arr", { sheet: "ARR_Model", cell: "@QuarterlyARR.ending[\"2026 Q2\"]", formatType: "currency_m" });
 forma.links.publishSeries("arr_by_quarter", { sheet: "ARR_Model", range: "@QuarterlyARR.(q,ending)[header:*]" });
 forma.createDeck({ title: "Acme", combo: "swiss-keynote", slides: [
-  { id: "s01", archetype: "title", slots: { title: "Acme", subtitle: "{{links.q4_arr}}" } },
-  { id: "s02", archetype: "chart-takeaway", slots: { heading: "ARR", chart: { type: "bar", dataLink: "arr_by_quarter" }, takeaways: ["Q4 {{links.q4_arr}}"] } }
+  { id: "s01", archetype: "title", slots: { eyebrow: "01 / COVER", title: "Acme", subtitle: "{{links.q4_arr}}" } },
+  { id: "s02", archetype: "bento", slots: { eyebrow: "02 / METRICS", heading: "ARR", blocks: [
+    { colSpan: 4, kind: "metric", label: "Q2 ARR", value: "{{links.q4_arr}}" },
+    { colSpan: 8, kind: "chart", title: "Trajectory", chart: { type: "bar", dataLink: "arr_by_quarter" } }
+  ] } }
 ]});
 return forma.links.sync();
-
-// TURN 2 - lock, mutate an unlocked driver, re-export as v2, sync:
+// TURN 2:
 forma.project.setOutputs({ workbook: "exports/v2.xlsx", deck: "exports/v2.pptx" });
-forma.sheets.lockRange("Assumptions", "@Assumptions.Growth");
+forma.sheets.lockRange("Assumptions", "@Assumptions.Growth", true);
+forma.lockSlide("s01", true);
 forma.links.publishScalar("q4_arr", { sheet: "ARR_Model", cell: "@QuarterlyARR.ending[\"2026 Q2\"]", formatType: "currency_m" });
 return forma.links.sync();
 `.trim();

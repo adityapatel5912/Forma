@@ -48,6 +48,7 @@ const ARTIFACTS = [
   {
     key: "bench-06/summary.json",
     candidates: [
+      "benchmarks/1st Official/summary.json",
       "benchmarks/Bench-06-Official/summary.json",
       "benchmarks/bench-06-investor-3way/summary.json",
     ],
@@ -55,6 +56,7 @@ const ARTIFACTS = [
   {
     key: "bench-06/comparison.md",
     candidates: [
+      "benchmarks/1st Official/comparison.md",
       "benchmarks/Bench-06-Official/comparison.md",
       "benchmarks/bench-06-investor-3way/comparison.md",
     ],
@@ -62,6 +64,7 @@ const ARTIFACTS = [
   {
     key: "bench-06/opencode-forma/deck.forma.json",
     candidates: [
+      "benchmarks/1st Official/opencode-forma/deck.forma.json",
       "benchmarks/Bench-06-Official/opencode-forma/deck.forma.json",
       "benchmarks/bench-06-investor-3way/opencode-forma/deck.forma.json",
     ],
@@ -69,6 +72,7 @@ const ARTIFACTS = [
   {
     key: "bench-06/opencode-forma/deck-v1.pptx",
     candidates: [
+      "benchmarks/1st Official/opencode-forma/deck-v1.pptx",
       "benchmarks/Bench-06-Official/opencode-forma/deck-v1.pptx",
       "benchmarks/bench-06-investor-3way/opencode-forma/deck-v1.pptx",
     ],
@@ -76,6 +80,7 @@ const ARTIFACTS = [
   {
     key: "bench-06/opencode-forma/deck-v2.pptx",
     candidates: [
+      "benchmarks/1st Official/opencode-forma/deck-v2.pptx",
       "benchmarks/Bench-06-Official/opencode-forma/deck-v2.pptx",
       "benchmarks/bench-06-investor-3way/opencode-forma/deck-v2.pptx",
     ],
@@ -83,6 +88,7 @@ const ARTIFACTS = [
   {
     key: "bench-06/opencode-forma/metrics.json",
     candidates: [
+      "benchmarks/1st Official/opencode-forma/metrics.json",
       "benchmarks/Bench-06-Official/opencode-forma/metrics.json",
       "benchmarks/bench-06-investor-3way/opencode-forma/metrics.json",
     ],

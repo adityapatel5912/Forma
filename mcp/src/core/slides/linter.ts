@@ -1,5 +1,5 @@
 import type { Font as OpentypeFont } from "opentype.js";
-import { getFontForFace } from "../shared/fonts.js";
+import { getFontForFace, resetFontSubstitutions } from "../shared/fonts.js";
 import {
   compileNativeSlide,
   type CompiledElement,
@@ -82,20 +82,28 @@ function measureTextHeightIn(
   availH: number,
   fontsDir?: string,
 ): TextMeasurement {
-  const fontFace = el.fontFace === "Arimo" ? "Arimo" : el.fontFace === "Inter" ? "Inter" : "Carlito";
-  const availW = Math.max(0.4, el.w - CELL_PAD_H_IN);
-  const lineHeightIn = fontSizePt * PT_TO_IN * lineSpacing * VERTICAL_SAFETY_BUFFER;
-  const maxLinesFit = Math.max(1, Math.floor(availH / Math.max(0.01, lineHeightIn)));
+  const fontFace =
+    el.fontFace === "Arimo" ||
+    el.fontFace === "Inter" ||
+    el.fontFace === "Inter Tight" ||
+    el.fontFace === "IBM Plex Mono"
+      ? el.fontFace
+      : "Carlito";
+  const padH = el.marginIn ? el.marginIn[1] + el.marginIn[3] : CELL_PAD_H_IN;
+  const availW = Math.max(0.4, el.w - padH);
 
   const lines: string[] = [];
+  let lineHeights: number[] = [];
   let totalChars = 0;
 
   for (const run of el.runs) {
     totalChars += run.text.length;
     const isBold = Boolean(run.bold ?? el.bold);
+    const activePt = run.fontSizePt ?? fontSizePt;
+    const runLineH = activePt * PT_TO_IN * lineSpacing * VERTICAL_SAFETY_BUFFER;
     const font = getFontForFace(fontFace, isBold, fontsDir);
     const fontKey = `${fontFace}-${isBold ? "B" : "R"}`;
-    const spaceWidthIn = getWordWidthIn(font, fontKey, " ", fontSizePt);
+    const spaceWidthIn = getWordWidthIn(font, fontKey, " ", activePt);
     const paragraphs = run.text.split("\n");
 
     for (const para of paragraphs) {
@@ -105,6 +113,7 @@ function measureTextHeightIn(
 
       if (words.length === 0) {
         lines.push("");
+        lineHeights.push(runLineH);
         continue;
       }
 
@@ -112,11 +121,14 @@ function measureTextHeightIn(
       let currentLineWords: string[] = [];
 
       for (const word of words) {
-        const wordW = getWordWidthIn(font, fontKey, word, fontSizePt);
+        const wordW = getWordWidthIn(font, fontKey, word, activePt);
         if (currentW === 0) {
           if (wordW > maxLineW) {
             const extraLines = Math.floor(wordW / maxLineW);
-            for (let k = 0; k < extraLines; k++) lines.push(word);
+            for (let k = 0; k < extraLines; k++) {
+              lines.push(word);
+              lineHeights.push(runLineH);
+            }
             currentW = wordW - extraLines * maxLineW;
             currentLineWords = [word];
           } else {
@@ -128,18 +140,22 @@ function measureTextHeightIn(
           currentLineWords.push(word);
         } else {
           lines.push(currentLineWords.join(" "));
+          lineHeights.push(runLineH);
           currentW = wordW;
           currentLineWords = [word];
         }
       }
       if (currentLineWords.length > 0) {
         lines.push(currentLineWords.join(" "));
+        lineHeights.push(runLineH);
       }
     }
   }
 
   const lineCount = lines.length;
-  const heightIn = lineCount * lineHeightIn;
+  const heightIn = lineHeights.reduce((acc, h) => acc + h, 0);
+  const nominalLineH = fontSizePt * PT_TO_IN * lineSpacing * VERTICAL_SAFETY_BUFFER;
+  const maxLinesFit = Math.max(1, Math.floor(availH / Math.max(0.01, nominalLineH)));
   const firstOverflowLineText = lineCount > maxLinesFit ? lines[maxLinesFit] : undefined;
   return { heightIn, totalChars, lineCount, maxLinesFit, firstOverflowLineText };
 }
@@ -194,6 +210,9 @@ export function lintSlide(
   const compiled = compileNativeSlide(slide, deck.theme, {
     comboId: slide.combo ?? deck.combo,
     slideIndex: options?.slideIndex,
+    totalSlides: deck.slides.length,
+    deckTitle: deck.meta.title,
+    styleVersion: deck.styleVersion,
     contrastLog: contrastAdjustments,
     autoHealContrast: options?.autoHealContrast === true,
   });
@@ -203,8 +222,8 @@ export function lintSlide(
   for (const el of compiled.elements) {
     if (el.kind !== "text") continue;
 
-    // 1. WCAG contrast check
-    const minRatio = el.fontSizePt >= 24 ? 3.0 : 4.5;
+    // 1. WCAG contrast check (strict >=4.5:1 across all text sizes in editorial mode)
+    const minRatio = deck.styleVersion === "editorial" ? 4.5 : el.fontSizePt >= 24 ? 3.0 : 4.5;
     const ratio = contrastRatio(el.color, el.bgColor);
     if (ratio < minRatio) {
       errors.push({
@@ -315,6 +334,7 @@ export function lintDeck(
   deck: DeckDocument,
   options?: { fontsDir?: string; suppressLinkPlaceholders?: boolean; autoHealContrast?: boolean },
 ): LintResult {
+  resetFontSubstitutions();
   const errors: LintError[] = [];
   const warnings: LintWarning[] = [];
   const contrastAdjustments: ContrastAdjustment[] = [];

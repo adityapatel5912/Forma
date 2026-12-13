@@ -610,25 +610,94 @@ export function buildComboMotionForSlide(slide: NativeSlide, combo: ComboPreset)
  * Non-destructively applies a Combo Preset across all unlocked `native` slides,
  * preserving `lockedByHuman` and `passthrough` slides 100% intact.
  */
+function normalizeThemeOverrides(
+  overrides?: Partial<ThemeTokens> & Record<string, unknown>,
+): Partial<ThemeTokens> | undefined {
+  if (!overrides) return undefined;
+  const rawColors = (overrides.colors ?? {}) as Record<string, unknown>;
+  const colors: Record<string, unknown> = { ...rawColors };
+  if (typeof colors.ink === "string" && !colors.textPrimary) colors.textPrimary = colors.ink;
+  if (typeof colors.muted === "string" && !colors.textMuted) colors.textMuted = colors.muted;
+  if (typeof colors.card === "string" && !colors.surface) colors.surface = colors.card;
+  delete colors.ink;
+  delete colors.muted;
+  delete colors.card;
+
+  const rawScale = (overrides.typeScalePt ?? {}) as Record<string, unknown>;
+  const typeScalePt: Record<string, unknown> = { ...rawScale };
+  if (typeof typeScalePt.hero === "number" && typeScalePt.display === undefined) {
+    typeScalePt.display = typeScalePt.hero;
+  }
+  if (typeof typeScalePt.cover === "number" && typeScalePt.display === undefined) {
+    typeScalePt.display = typeScalePt.cover;
+  }
+  if (typeof typeScalePt.title === "number" && typeScalePt.heading === undefined) {
+    typeScalePt.heading = typeScalePt.title;
+  }
+  if (typeof typeScalePt.metric === "number" && typeScalePt.kpi === undefined) {
+    typeScalePt.kpi = typeScalePt.metric;
+  }
+  if (typeof typeScalePt.eyebrow === "number" && typeScalePt.caption === undefined) {
+    typeScalePt.caption = typeScalePt.eyebrow;
+  }
+  delete typeScalePt.hero;
+  delete typeScalePt.cover;
+  delete typeScalePt.title;
+  delete typeScalePt.metric;
+  delete typeScalePt.eyebrow;
+
+  return {
+    ...overrides,
+    colors: colors as ThemeTokens["colors"],
+    typeScalePt: typeScalePt as ThemeTokens["typeScalePt"],
+  };
+}
+
 export function applyComboToDeck(
   deck: DeckDocument,
   comboId: string,
   options?: { themeOverrides?: Partial<ThemeTokens> },
 ): { updatedSlides: number; skippedLocked: number; combo: ComboPreset } {
   const combo = getComboPreset(comboId);
-  const hasOverrides = Boolean(options?.themeOverrides) &&
-    Object.keys(options?.themeOverrides ?? {}).length > 0;
+  const previousTheme = structuredClone(deck.theme);
+  const previousStyleVersion = deck.styleVersion;
+
+  // Snapshot resolved visual tokens on any locked native slide BEFORE altering deck.theme
+  // so subsequent combo changes never mutate locked slides' resolved palette or typography.
+  for (const slide of deck.slides) {
+    if (slide.mode === "native" && slide.lockedByHuman && !slide.lockedTheme) {
+      slide.lockedTheme = structuredClone(previousTheme);
+      slide.lockedStyleVersion = previousStyleVersion;
+    }
+  }
+
+  const rawOverrideInput =
+    options?.themeOverrides !== undefined
+      ? options.themeOverrides
+      : deck.themeOverrides;
+  const normOverrides = normalizeThemeOverrides(
+    rawOverrideInput as (Partial<ThemeTokens> & Record<string, unknown>) | undefined,
+  );
+  const hasOverrides = Boolean(normOverrides) && Object.keys(normOverrides ?? {}).length > 0;
+  if (hasOverrides) {
+    deck.themeOverrides = structuredClone(normOverrides);
+  } else if (options && "themeOverrides" in options) {
+    delete deck.themeOverrides;
+  }
+
+  const { colors: overrideColors, typeScalePt: overrideScale, ...restOverrides } = normOverrides ?? {};
+  const mergedColors: ThemeTokens["colors"] = {
+    ...combo.theme.colors,
+    ...(overrideColors ?? {}),
+  };
   deck.combo = combo.id;
   deck.theme = structuredClone({
     ...combo.theme,
-    ...(options?.themeOverrides ?? {}),
-    colors: {
-      ...combo.theme.colors,
-      ...(options?.themeOverrides?.colors ?? {}),
-    },
+    ...restOverrides,
+    colors: mergedColors,
     typeScalePt: {
       ...combo.theme.typeScalePt,
-      ...(options?.themeOverrides?.typeScalePt ?? {}),
+      ...(overrideScale ?? {}),
     },
     // An overridden deck owns its theme: `compileNativeSlide` must not swap it
     // back to the combo preset (v0.2 silently discarded `themeOverrides`).

@@ -22,10 +22,20 @@ export interface CellSetCommand {
   formula?: string;
   numberFormat?: string;
   bold?: boolean;
+  fontName?: string;
+  fontSize?: number;
   fillColor?: string;
   fontColor?: string;
-  borderTop?: "thin";
-  borderBottom?: "thin" | "double";
+  align?: "left" | "center" | "right";
+  verticalAlign?: "top" | "middle" | "bottom";
+  indent?: number;
+  wrapText?: boolean;
+  borderTop?: "thin" | "medium";
+  borderBottom?: "thin" | "medium" | "double";
+  borderLeft?: "thin" | "medium" | "thick";
+  borderRight?: "thin" | "medium";
+  borderColor?: string;
+  borderLeftColor?: string;
 }
 
 export interface RangeSetValuesCommand {
@@ -70,6 +80,8 @@ export interface ChartInsertCommand {
   series: Array<{ name: string; values: number[] }>;
   /** Anchor cell of the chart's top-left corner, e.g. `G2`. */
   anchor: string;
+  widthCols?: number;
+  heightRows?: number;
   numberFormat?: string;
   /** Live category range (sheet-qualified), e.g. `ARR_Model!$A$2:$A$7`. */
   categoriesRef?: string;
@@ -105,6 +117,7 @@ export interface PageSetupCommand {
   sheet: string;
   orientation?: "landscape" | "portrait";
   fitToWidth?: number;
+  fitToHeight?: number;
   printArea?: string;
   hideGridlines?: boolean;
 }

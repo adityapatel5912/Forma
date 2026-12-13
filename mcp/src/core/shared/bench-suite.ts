@@ -121,7 +121,7 @@ function decodeUtf8(bytes: Uint8Array): string {
 
 export async function runV03SuiteBenchmark(
   suiteDir: string,
-  options?: { writeReport?: boolean },
+  options?: { writeReport?: boolean; strictOracle?: boolean },
 ): Promise<Bench07Metrics> {
   const warmStats = await warmUpFormaRuntime();
   const workDir = fs.mkdtempSync(path.join(os.tmpdir(), "forma-bench07-"));
@@ -526,7 +526,10 @@ forma.createDeck({
       0,
     );
 
+    const oracleSatisfied =
+      !options?.strictOracle || syncReport.verifiedBy === "forma-sheets-cli";
     const passed =
+      oracleSatisfied &&
       initialSync.ok &&
       syncReport.ok &&
       v1WorkbookLint.formulaCount >= 40 &&

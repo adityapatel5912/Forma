@@ -512,6 +512,20 @@ export async function syncProjectOnDisk(
     forceFallback: options?.forceFallback,
   });
 
+  let primaryDeckFontFamily: string | undefined;
+  const firstSlideArt = manifest.artifacts.slides[0];
+  if (firstSlideArt) {
+    const deckPath = path.resolve(projectDir, firstSlideArt.path);
+    if (fs.existsSync(deckPath)) {
+      try {
+        const deckJson = DeckDocumentSchema.parse(JSON.parse(fs.readFileSync(deckPath, "utf-8")));
+        primaryDeckFontFamily = deckJson.theme.fontFamily;
+      } catch {
+        // Ignore invalid deck JSON here; slide phase below reports it accurately
+      }
+    }
+  }
+
   // 1. Compile & verify all Sheets artifacts BEFORE writing any outputs
   for (const sheetArt of manifest.artifacts.sheets) {
     const bookPath = path.resolve(projectDir, sheetArt.path);
@@ -548,6 +562,7 @@ export async function syncProjectOnDisk(
 
     const batchRes = await adapter.runBatch(compiled.commands, xlsxPath, {
       comboId: workbook.combo,
+      fontFamily: workbook.fontFamily ?? primaryDeckFontFamily,
     });
     if (!batchRes.ok) {
       return {

@@ -1,0 +1,377 @@
+{
+  "version": "2.0",
+  "styleVersion": "editorial",
+  "combo": "swiss-keynote",
+  "themeOverrides": {
+    "fontFamily": "Inter",
+    "fontFamilyDisplay": "Inter Tight",
+    "fontFamilyMono": "IBM Plex Mono",
+    "colors": {
+      "background": "#FAF9F6",
+      "surface": "#FFFFFF",
+      "accent": "#E84D37",
+      "textPrimary": "#111214"
+    },
+    "typeScalePt": {
+      "display": 112,
+      "heading": 40,
+      "kpi": 44
+    }
+  },
+  "meta": {
+    "title": "Acme Cloud Series B",
+    "aspectRatio": "16:9"
+  },
+  "theme": {
+    "source": "combo:swiss-keynote+custom",
+    "fontFamily": "Inter",
+    "fontFamilyDisplay": "Inter Tight",
+    "fontFamilyMono": "IBM Plex Mono",
+    "colors": {
+      "background": "#FAF9F6",
+      "surface": "#FFFFFF",
+      "primary": "#B93220",
+      "accent": "#E84D37",
+      "textPrimary": "#111214",
+      "textMuted": "#52555E"
+    },
+    "typeScalePt": {
+      "display": 112,
+      "heading": 40,
+      "kpi": 44,
+      "body": 18,
+      "bodyMin": 14,
+      "caption": 12
+    }
+  },
+  "slides": [
+    {
+      "id": "s01",
+      "mode": "native",
+      "lockedByHuman": false,
+      "archetype": "title",
+      "slots": {
+        "eyebrow": "01 / EXECUTIVE COVER",
+        "title": "Acme Cloud Series B",
+        "subtitle": "Q4 Ending ARR {{links.q4_arr}}  ·  NRR {{links.nrr}}",
+        "footer": "Executive Cover"
+      },
+      "motion": {
+        "transition": "fade",
+        "steps": [
+          {
+            "target": "title",
+            "preset": "float_in",
+            "trigger": "with-previous",
+            "durationMs": 300
+          },
+          {
+            "target": "subtitle",
+            "preset": "float_in",
+            "trigger": "after-previous",
+            "durationMs": 300
+          }
+        ]
+      },
+      "combo": "swiss-keynote"
+    },
+    {
+      "id": "s02",
+      "mode": "native",
+      "lockedByHuman": false,
+      "archetype": "bento",
+      "slots": {
+        "eyebrow": "02 / TRACTION",
+        "heading": "Traction, Live from the Model",
+        "blocks": [
+          {
+            "colSpan": 3,
+            "rowSpan": 1,
+            "kind": "metric",
+            "label": "Q4 Ending ARR",
+            "value": "{{links.q4_arr}}",
+            "icon": "sparkles"
+          },
+          {
+            "colSpan": 3,
+            "rowSpan": 1,
+            "kind": "metric",
+            "label": "NRR",
+            "value": "{{links.nrr}}",
+            "icon": "repeat"
+          },
+          {
+            "colSpan": 3,
+            "rowSpan": 1,
+            "kind": "metric",
+            "label": "Q4 Op Income",
+            "value": "{{links.q4_opinc}}",
+            "icon": "wallet"
+          },
+          {
+            "colSpan": 3,
+            "rowSpan": 1,
+            "kind": "metric",
+            "label": "Gross Margin",
+            "value": "{{links.gm}}",
+            "icon": "gauge"
+          },
+          {
+            "colSpan": 4,
+            "rowSpan": 1,
+            "kind": "callout",
+            "title": "Live Sync — Linked to ARR_Model",
+            "body": "Every figure is published from v1.xlsx through forma.links and stays in sync with the quarterly engine.",
+            "icon": "sparkles"
+          },
+          {
+            "colSpan": 8,
+            "rowSpan": 1,
+            "kind": "chart",
+            "title": "Quarterly ARR Trajectory ($M)",
+            "chart": {
+              "type": "bar",
+              "title": "Quarterly ARR Trajectory ($M)",
+              "dataLink": "arr_by_quarter"
+            }
+          }
+        ]
+      },
+      "motion": {
+        "transition": "fade",
+        "steps": [
+          {
+            "target": "heading",
+            "preset": "float_in",
+            "trigger": "with-previous",
+            "durationMs": 300
+          },
+          {
+            "target": "blocks",
+            "preset": "float_in",
+            "trigger": "stagger",
+            "durationMs": 300,
+            "delayMs": 85
+          }
+        ]
+      },
+      "combo": "swiss-keynote"
+    },
+    {
+      "id": "s03",
+      "mode": "native",
+      "lockedByHuman": false,
+      "archetype": "metric-cards",
+      "slots": {
+        "eyebrow": "03 / KEY METRICS",
+        "heading": "The Numbers Behind the Round",
+        "cards": [
+          {
+            "label": "Q4 Ending ARR",
+            "value": "{{links.q4_arr}}",
+            "delta": "2026 Q4 exit"
+          },
+          {
+            "label": "Gross Margin",
+            "value": "{{links.gm}}",
+            "delta": "Sustainable unit economics"
+          },
+          {
+            "label": "2027 Q2 ARR",
+            "value": "{{links.q2_arr}}",
+            "delta": "Forward run-rate"
+          }
+        ]
+      },
+      "motion": {
+        "transition": "fade",
+        "steps": [
+          {
+            "target": "heading",
+            "preset": "float_in",
+            "trigger": "with-previous",
+            "durationMs": 300
+          },
+          {
+            "target": "cards",
+            "preset": "float_in",
+            "trigger": "stagger",
+            "durationMs": 300,
+            "delayMs": 85
+          }
+        ]
+      },
+      "combo": "swiss-keynote"
+    },
+    {
+      "id": "s04",
+      "mode": "native",
+      "lockedByHuman": false,
+      "archetype": "diagram",
+      "slots": {
+        "eyebrow": "04 / ARCHITECTURE",
+        "heading": "One Source of Truth, End to End",
+        "diagramType": "flow",
+        "nodes": [
+          {
+            "id": "assumptions",
+            "label": "Assumptions",
+            "sublabel": "Five input drivers",
+            "icon": "sparkles"
+          },
+          {
+            "id": "arr_engine",
+            "label": "ARR Engine",
+            "sublabel": "Six-quarter forecast",
+            "icon": "calculator"
+          },
+          {
+            "id": "forma_links",
+            "label": "Forma Links",
+            "sublabel": "Live scalars & series",
+            "icon": "sparkles"
+          },
+          {
+            "id": "board_deck",
+            "label": "Board Deck",
+            "sublabel": "Series B narrative",
+            "icon": "presentation"
+          }
+        ],
+        "edges": [
+          {
+            "from": "assumptions",
+            "to": "arr_engine"
+          },
+          {
+            "from": "arr_engine",
+            "to": "forma_links"
+          },
+          {
+            "from": "forma_links",
+            "to": "board_deck"
+          }
+        ]
+      },
+      "motion": {
+        "transition": "fade",
+        "steps": [
+          {
+            "target": "heading",
+            "preset": "float_in",
+            "trigger": "with-previous",
+            "durationMs": 300
+          },
+          {
+            "target": "nodes",
+            "preset": "float_in",
+            "trigger": "stagger",
+            "durationMs": 300,
+            "delayMs": 85
+          },
+          {
+            "target": "edges",
+            "preset": "wipe",
+            "trigger": "after-previous",
+            "durationMs": 220,
+            "delayMs": 40
+          }
+        ]
+      },
+      "combo": "swiss-keynote"
+    },
+    {
+      "id": "s05",
+      "mode": "native",
+      "lockedByHuman": false,
+      "archetype": "two-column",
+      "slots": {
+        "eyebrow": "05 / POSITIONING",
+        "heading": "Why Acme Cloud Wins",
+        "left": {
+          "title": "Positioning",
+          "body": "A driver-based SaaS model where assumptions, ARR, and the investor narrative are one connected system. No stale slides, no manual re-keying — the board sees the same numbers the operators see."
+        },
+        "right": {
+          "title": "Live Metrics",
+          "bullets": [
+            "Q4 2026 ending ARR of {{links.q4_arr}} anchors the exit run-rate.",
+            "Q4 operating income of {{links.q4_opinc}} proves operating leverage.",
+            "Gross margin of {{links.gm}} sustains the model at scale.",
+            "2027 Q2 ARR of {{links.q2_arr}} shows the forward trajectory."
+          ]
+        }
+      },
+      "motion": {
+        "transition": "fade",
+        "steps": [
+          {
+            "target": "heading",
+            "preset": "float_in",
+            "trigger": "with-previous",
+            "durationMs": 300
+          },
+          {
+            "target": "left",
+            "preset": "float_in",
+            "trigger": "stagger",
+            "durationMs": 300,
+            "delayMs": 85
+          }
+        ]
+      },
+      "combo": "swiss-keynote"
+    },
+    {
+      "id": "s06",
+      "mode": "native",
+      "lockedByHuman": false,
+      "archetype": "comparison",
+      "slots": {
+        "eyebrow": "06 / RUN-RATE",
+        "heading": "2027 Q2 ARR: {{links.q2_arr}} — the Run-Rate Case",
+        "columns": [
+          "Metric",
+          "2026 Q4 Exit",
+          "2027 Q2 Run-Rate"
+        ],
+        "rows": [
+          {
+            "label": "Ending ARR",
+            "values": [
+              "{{links.q4_arr}}",
+              "{{links.q2_arr}}"
+            ]
+          },
+          {
+            "label": "Gross Margin",
+            "values": [
+              "{{links.gm}}",
+              "{{links.gm}}"
+            ]
+          }
+        ],
+        "highlightColumn": "2027 Q2 Run-Rate"
+      },
+      "motion": {
+        "transition": "fade",
+        "steps": [
+          {
+            "target": "heading",
+            "preset": "float_in",
+            "trigger": "with-previous",
+            "durationMs": 300
+          },
+          {
+            "target": "table",
+            "preset": "float_in",
+            "trigger": "stagger",
+            "durationMs": 300,
+            "delayMs": 85
+          }
+        ]
+      },
+      "combo": "swiss-keynote"
+    }
+  ]
+}

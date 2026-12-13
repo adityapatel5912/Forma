@@ -582,15 +582,22 @@ export function SheetsStudio({ state, onUpdateState, onSyncTrigger, onToast }: S
                                   textAlign: typeof cell?.evaluated === "number" ? "right" : "left",
                                   fontVariantNumeric: "tabular-nums",
                                   borderRight: activeGrid?.hideGridlines ? "none" : "1px solid #EFECE4",
-                                  borderTop: cell?.borderTop === "thin" ? "1px solid #111214" : undefined,
+                                  borderTop:
+                                    cell?.borderTop === "medium"
+                                      ? "2px solid #111214"
+                                      : cell?.borderTop === "thin"
+                                        ? "1px solid #111214"
+                                        : undefined,
                                   borderBottom:
                                     cell?.borderBottom === "double"
                                       ? "3px double #111214"
-                                      : cell?.borderBottom === "thin"
-                                        ? "1px solid #111214"
-                                        : activeGrid?.hideGridlines
-                                          ? "none"
-                                          : "1px solid #EFECE4",
+                                      : cell?.borderBottom === "medium"
+                                        ? "2px solid #111214"
+                                        : cell?.borderBottom === "thin"
+                                          ? "1px solid #111214"
+                                          : activeGrid?.hideGridlines
+                                            ? "none"
+                                            : "1px solid #EFECE4",
                                   outline: isSelected
                                     ? "2px solid var(--accent-sheets)"
                                     : cell?.locked

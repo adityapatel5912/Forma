@@ -1,0 +1,299 @@
+{
+  "title": "Acme Cloud — Series B Financial Model",
+  "combo": "emerald-executive",
+  "sheets": [
+    {
+      "name": "Assumptions",
+      "mode": "native",
+      "lockedRanges": [],
+      "blocks": [
+        {
+          "kind": "assumptions",
+          "id": "Assumptions",
+          "headers": [
+            "Assumption",
+            "Value",
+            "Unit"
+          ],
+          "extraColumns": [
+            {
+              "key": "formulaName",
+              "header": "Formula Name"
+            }
+          ],
+          "rows": [
+            {
+              "key": "StartingARR",
+              "label": "Q1 Starting ARR",
+              "value": 4.8,
+              "unit": "$M",
+              "format": "currency_m",
+              "formulaName": "Assump_StartingARR"
+            },
+            {
+              "key": "GrossMargin",
+              "label": "Gross Margin",
+              "value": 0.82,
+              "unit": "%",
+              "format": "percent",
+              "formulaName": "Assump_GrossMargin"
+            },
+            {
+              "key": "NRR",
+              "label": "Net Dollar Retention",
+              "value": 1.24,
+              "unit": "%",
+              "format": "percent",
+              "formulaName": "Assump_NRR"
+            },
+            {
+              "key": "OpexRatio",
+              "label": "Opex % of Revenue",
+              "value": 0.45,
+              "unit": "%",
+              "format": "percent",
+              "formulaName": "Assump_OpexRatio"
+            },
+            {
+              "key": "GrowthDriver",
+              "label": "Quarterly Growth Driver",
+              "value": 0.25,
+              "unit": "%",
+              "format": "percent",
+              "formulaName": "Assump_GrowthDriver"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "ARR_Model",
+      "mode": "native",
+      "lockedRanges": [],
+      "blocks": [
+        {
+          "kind": "table",
+          "name": "QuarterlyARR",
+          "columns": [
+            {
+              "key": "quarter",
+              "label": "Quarter",
+              "type": "text",
+              "isRowKey": true,
+              "width": 12
+            },
+            {
+              "key": "begin_arr",
+              "label": "Begin ARR ($M)",
+              "type": "currency_m"
+            },
+            {
+              "key": "net_new_arr",
+              "label": "Net New ARR ($M)",
+              "type": "currency_m",
+              "formula": "=ROUND(@this.begin_arr*@Assumptions.GrowthDriver,2)"
+            },
+            {
+              "key": "ending_arr",
+              "label": "Ending ARR ($M)",
+              "type": "currency_m",
+              "formula": "=ROUND(@this.begin_arr+@this.net_new_arr,2)"
+            },
+            {
+              "key": "gross_profit",
+              "label": "Gross Profit ($M)",
+              "type": "currency_m",
+              "formula": "=ROUND(@this.ending_arr*@Assumptions.GrossMargin,2)"
+            },
+            {
+              "key": "opex",
+              "label": "Opex ($M)",
+              "type": "currency_m",
+              "formula": "=ROUND(@this.ending_arr*@Assumptions.OpexRatio,2)"
+            },
+            {
+              "key": "op_income",
+              "label": "Operating Income ($M)",
+              "type": "currency_m",
+              "formula": "=ROUND(@this.gross_profit-@this.opex,2)"
+            },
+            {
+              "key": "op_margin",
+              "label": "Operating Margin",
+              "type": "percent",
+              "formula": "=IFERROR(ROUND(@this.op_income/@this.ending_arr,2),0)"
+            }
+          ],
+          "rows": [
+            {
+              "quarter": "2026 Q1",
+              "begin_arr": "=@Assumptions.StartingARR"
+            },
+            {
+              "quarter": "2026 Q2",
+              "begin_arr": "=@QuarterlyARR.ending_arr[\"2026 Q1\"]"
+            },
+            {
+              "quarter": "2026 Q3",
+              "begin_arr": "=@QuarterlyARR.ending_arr[\"2026 Q2\"]"
+            },
+            {
+              "quarter": "2026 Q4",
+              "begin_arr": "=@QuarterlyARR.ending_arr[\"2026 Q3\"]"
+            },
+            {
+              "quarter": "2027 Q1",
+              "begin_arr": "=@QuarterlyARR.ending_arr[\"2026 Q4\"]"
+            },
+            {
+              "quarter": "2027 Q2",
+              "begin_arr": "=@QuarterlyARR.ending_arr[\"2027 Q1\"]"
+            }
+          ],
+          "summaryRow": {
+            "label": "Total / Avg",
+            "ops": {
+              "begin_arr": "AVERAGE",
+              "net_new_arr": "SUM",
+              "ending_arr": "AVERAGE",
+              "gross_profit": "SUM",
+              "opex": "SUM",
+              "op_income": "SUM",
+              "op_margin": {
+                "op": "RATIO",
+                "numerator": "op_income",
+                "denominator": "ending_arr"
+              }
+            }
+          }
+        },
+        {
+          "kind": "chart",
+          "type": "column",
+          "title": "Quarterly Ending ARR ($M)",
+          "source": "@QuarterlyARR.(quarter,begin_arr,net_new_arr,ending_arr)[header:*]",
+          "anchor": {
+            "col": "J",
+            "row": 2,
+            "widthCols": 10,
+            "heightRows": 15
+          }
+        }
+      ],
+      "title": "ACME CLOUD — ARR MODEL",
+      "subtitle": "Driver-based quarterly forecast, 2026 Q1 – 2027 Q2",
+      "fitToWidth": 1,
+      "fitToHeight": false,
+      "freeze": "B4"
+    },
+    {
+      "name": "Executive_Summary",
+      "mode": "native",
+      "lockedRanges": [],
+      "blocks": [
+        {
+          "kind": "kpi-banner",
+          "items": [
+            {
+              "label": "Q4 Ending ARR",
+              "formula": "=@QuarterlyARR.ending_arr[\"2026 Q4\"]",
+              "format": "currency_m"
+            },
+            {
+              "label": "Gross Margin",
+              "formula": "=@Assumptions.GrossMargin",
+              "format": "percent"
+            },
+            {
+              "label": "2027 Q2 ARR",
+              "formula": "=@QuarterlyARR.ending_arr[\"2027 Q2\"]",
+              "format": "currency_m"
+            }
+          ]
+        },
+        {
+          "kind": "table",
+          "name": "UnitEconomics",
+          "columns": [
+            {
+              "key": "metric",
+              "label": "Metric",
+              "type": "text",
+              "isRowKey": true,
+              "width": 20
+            },
+            {
+              "key": "q4_2026",
+              "label": "2026 Q4",
+              "type": "currency_m"
+            },
+            {
+              "key": "q2_2027",
+              "label": "2027 Q2",
+              "type": "currency_m"
+            },
+            {
+              "key": "delta",
+              "label": "Delta",
+              "type": "currency_m",
+              "formula": "=ROUND(@this.q2_2027-@this.q4_2026,2)"
+            },
+            {
+              "key": "growth_pct",
+              "label": "Growth %",
+              "type": "percent",
+              "formula": "=IFERROR(ROUND(@this.delta/@this.q4_2026,2),0)"
+            }
+          ],
+          "rows": [
+            {
+              "metric": "Ending ARR",
+              "q4_2026": "=@QuarterlyARR.ending_arr[\"2026 Q4\"]",
+              "q2_2027": "=@QuarterlyARR.ending_arr[\"2027 Q2\"]"
+            },
+            {
+              "metric": "Gross Profit",
+              "q4_2026": "=@QuarterlyARR.gross_profit[\"2026 Q4\"]",
+              "q2_2027": "=@QuarterlyARR.gross_profit[\"2027 Q2\"]"
+            },
+            {
+              "metric": "Operating Income",
+              "q4_2026": "=@QuarterlyARR.op_income[\"2026 Q4\"]",
+              "q2_2027": "=@QuarterlyARR.op_income[\"2027 Q2\"]"
+            }
+          ],
+          "summaryRow": {
+            "label": "Total / Avg",
+            "ops": {
+              "q4_2026": "SUM",
+              "q2_2027": "SUM",
+              "delta": "SUM",
+              "growth_pct": {
+                "op": "RATIO",
+                "numerator": "delta",
+                "denominator": "q4_2026"
+              }
+            }
+          }
+        },
+        {
+          "kind": "chart",
+          "type": "line",
+          "title": "Unit Economics Trajectory ($M)",
+          "source": "@UnitEconomics.(metric,q4_2026,q2_2027)[header:*]",
+          "anchor": {
+            "col": "H",
+            "row": 2,
+            "widthCols": 10,
+            "heightRows": 15
+          }
+        }
+      ],
+      "hideGridlines": true,
+      "title": "EXECUTIVE SUMMARY",
+      "subtitle": "Live view of the Acme Cloud Series B model",
+      "fitToWidth": 1,
+      "fitToHeight": false
+    }
+  ]
+}
