@@ -323,7 +323,7 @@ export const DiagramTypeSchema = z.enum([
 export type DiagramType = z.infer<typeof DiagramTypeSchema>;
 
 export const VectorLayerSchema = z.object({
-  kind: z.enum(["path", "rect", "circle", "line", "polygon", "polyline"]).default("path"),
+  kind: z.enum(["path", "rect", "circle", "line", "polygon", "polyline", "text"]).default("path"),
   d: z.string().optional(),
   x: z.number().optional(),
   y: z.number().optional(),
@@ -343,6 +343,11 @@ export const VectorLayerSchema = z.object({
   stroke: z.string().optional(),
   strokeWidthPt: z.number().min(0.25).max(12).optional(),
   strokeDash: z.enum(["solid", "dashed", "dotted"]).optional(),
+  text: z.string().optional(),
+  fontSizePt: z.number().min(6).max(72).optional(),
+  bold: z.boolean().optional(),
+  align: z.enum(["left", "center", "right"]).optional(),
+  color: z.string().optional(),
 });
 
 export type VectorLayerSpec = z.infer<typeof VectorLayerSchema>;

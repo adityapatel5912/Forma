@@ -95,7 +95,7 @@ export interface CompiledRectElement {
 }
 
 export interface CompiledSvgLayer {
-  kind: "path" | "rect" | "circle" | "line" | "polygon" | "polyline";
+  kind: "path" | "rect" | "circle" | "line" | "polygon" | "polyline" | "text";
   d?: string;
   x?: number;
   y?: number;
@@ -115,6 +115,11 @@ export interface CompiledSvgLayer {
   stroke?: string;
   strokeWidthPt?: number;
   strokeDash?: "solid" | "dashed" | "dotted";
+  text?: string;
+  fontSizePt?: number;
+  bold?: boolean;
+  align?: "left" | "center" | "right";
+  color?: string;
 }
 
 export interface CompiledSvgElement {
@@ -154,6 +159,7 @@ export interface CompiledConnectorElement {
   toSite: number;
   flipH?: boolean;
   flipV?: boolean;
+  rot90?: boolean;
   route?: "straight" | "elbow";
   stroke: string;
   strokeWidthPt: number;

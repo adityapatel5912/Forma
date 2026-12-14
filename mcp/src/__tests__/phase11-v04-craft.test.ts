@@ -554,14 +554,41 @@ describe("Phase 11 (v0.4): Bespoke Visual Design & Craft Overhaul (Slides + Shee
                   { col: 5, row: 1, colSpan: 8, rowSpan: 4, kind: "chart", style: "card", title: "Quarterly ARR Trajectory ($M)", chart: { type: "bar", dataLink: "arr_by_quarter", spotlightSeries: "Ending ARR ($M)" } },
                   {
                     col: 5, row: 5, colSpan: 8, rowSpan: 2, kind: "vector", style: "card", morphKey: "pipeline_vec",
-                    title: "Deterministic Sync Architecture", viewBoxW: 480, viewBoxH: 72,
+                    title: "Deterministic Sync Architecture", viewBoxW: 640, viewBoxH: 88,
                     layers: [
-                      { kind: "rect", x: 10, y: 12, w: 96, h: 48, rx: 8, fill: "primary", fillOpacity: 0.14, stroke: "primary", strokeWidthPt: 1.25 },
-                      { kind: "line", x1: 114, y1: 36, x2: 174, y2: 36, stroke: "muted", strokeWidthPt: 1.75, strokeDash: "dashed" },
-                      { kind: "circle", cx: 214, cy: 36, r: 22, fill: "accent", fillOpacity: 0.92 },
-                      { kind: "line", x1: 244, y1: 36, x2: 310, y2: 36, stroke: "accent", strokeWidthPt: 1.75 },
-                      { kind: "polygon", points: "320,14 388,36 320,58", fill: "primary" },
-                      { kind: "polyline", points: [406, 48, 428, 22, 448, 38, 468, 16], stroke: "accent", strokeWidthPt: 2.25 }
+                      // Stage 1: v1.xlsx
+                      { kind: "rect", x: 6, y: 12, w: 124, h: 64, rx: 8, fill: "textPrimary", fillOpacity: 0.04, stroke: "textPrimary", strokeWidthPt: 1.0 },
+                      { kind: "rect", x: 18, y: 24, w: 22, h: 18, rx: 2, fill: "textPrimary", fillOpacity: 0.14, stroke: "textPrimary", strokeWidthPt: 0.9 },
+                      { kind: "line", x1: 18, y1: 31, x2: 40, y2: 31, stroke: "textPrimary", strokeWidthPt: 0.8 },
+                      { kind: "line", x1: 28, y1: 24, x2: 28, y2: 42, stroke: "textPrimary", strokeWidthPt: 0.8 },
+                      { kind: "text", x: 46, y: 22, w: 76, h: 22, text: "v1.xlsx", fontSizePt: 10.5, bold: true, color: "textPrimary", align: "left" },
+                      { kind: "text", x: 16, y: 48, w: 106, h: 20, text: "68 live <f>", fontSizePt: 8.5, color: "muted", align: "left" },
+                      // Connector 1 -> 2
+                      { kind: "line", x1: 134, y1: 44, x2: 162, y2: 44, stroke: "muted", strokeWidthPt: 1.4, strokeDash: "dashed" },
+                      { kind: "polygon", points: "160,39 169,44 160,49", fill: "muted" },
+                      // Stage 2: QuickJS
+                      { kind: "rect", x: 174, y: 12, w: 124, h: 64, rx: 8, fill: "textPrimary", fillOpacity: 0.04, stroke: "textPrimary", strokeWidthPt: 1.0 },
+                      { kind: "circle", cx: 194, cy: 33, r: 9, fill: "textPrimary", fillOpacity: 0.12, stroke: "textPrimary", strokeWidthPt: 1.0 },
+                      { kind: "path", d: "M191,29 L188,33 L191,37 M197,29 L200,33 L197,37", stroke: "textPrimary", strokeWidthPt: 1.1 },
+                      { kind: "text", x: 208, y: 22, w: 82, h: 22, text: "QuickJS", fontSizePt: 10.5, bold: true, color: "textPrimary", align: "left" },
+                      { kind: "text", x: 184, y: 48, w: 106, h: 20, text: "Sync Sandbox", fontSizePt: 8.5, color: "muted", align: "left" },
+                      // Connector 2 -> 3
+                      { kind: "line", x1: 302, y1: 44, x2: 330, y2: 44, stroke: "accent", strokeWidthPt: 1.5 },
+                      { kind: "polygon", points: "328,39 337,44 328,49", fill: "accent" },
+                      // Stage 3: forma.links (highlighted)
+                      { kind: "rect", x: 342, y: 12, w: 132, h: 64, rx: 8, fill: "accent", fillOpacity: 0.12, stroke: "accent", strokeWidthPt: 1.4 },
+                      { kind: "circle", cx: 362, cy: 33, r: 9, fill: "accent", fillOpacity: 0.92 },
+                      { kind: "circle", cx: 362, cy: 33, r: 3.5, fill: "surface" },
+                      { kind: "text", x: 376, y: 22, w: 92, h: 22, text: "forma.links", fontSizePt: 10.5, bold: true, color: "accent", align: "left" },
+                      { kind: "text", x: 352, y: 48, w: 112, h: 20, text: "23 Consumers", fontSizePt: 8.5, color: "textPrimary", align: "left" },
+                      // Connector 3 -> 4
+                      { kind: "line", x1: 478, y1: 44, x2: 506, y2: 44, stroke: "accent", strokeWidthPt: 1.5 },
+                      { kind: "polygon", points: "504,39 513,44 504,49", fill: "accent" },
+                      // Stage 4: v1.pptx (dark charcoal card)
+                      { kind: "rect", x: 518, y: 12, w: 116, h: 64, rx: 8, fill: "textPrimary" },
+                      { kind: "polyline", points: [530, 41, 538, 32, 545, 36, 554, 24], stroke: "accent", strokeWidthPt: 2 },
+                      { kind: "text", x: 560, y: 22, w: 68, h: 22, text: "v1.pptx", fontSizePt: 10.5, bold: true, color: "inverse", align: "left" },
+                      { kind: "text", x: 528, y: 48, w: 96, h: 20, text: "6 Live Slides", fontSizePt: 8.5, color: "inverse", align: "left" }
                     ]
                   }
                 ]

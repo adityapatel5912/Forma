@@ -574,7 +574,15 @@ function injectVectorsAndConnectors(
   );
   if (svgEls.length > 0 && working.includes("</p:spTree>")) {
     const svgXml = svgEls.map((el, i) => buildCustomGeomShapeXml(el, 9000 + i)).join("");
-    working = working.replace("</p:spTree>", `${svgXml}</p:spTree>`);
+    const firstVecTxtMatch = /<p:sp><p:nvSpPr><p:cNvPr[^>]*name="[^"]*_txt_\d+"/.exec(working);
+    if (firstVecTxtMatch && firstVecTxtMatch.index !== undefined) {
+      working =
+        working.slice(0, firstVecTxtMatch.index) +
+        svgXml +
+        working.slice(firstVecTxtMatch.index);
+    } else {
+      working = working.replace("</p:spTree>", `${svgXml}</p:spTree>`);
+    }
   }
 
   // 2. First normalization pass assigns unique sequential p:cNvPr/@id >= 2 to all shapes including SVGs

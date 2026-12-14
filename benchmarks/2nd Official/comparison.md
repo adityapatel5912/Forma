@@ -19,17 +19,17 @@ All three systems received the identical **Acme Cloud Series B** linked workbook
 | **PowerPoint Slides (`v1.pptx`)** | `6` | `6` | **`6` (`0` auto-fit downgrades, all `validateSlideXml` OK)** |
 | **Native PowerPoint Charts** | `1` | `1` | **`1`** *(`ppt/charts/chart1.xml`, `spotlightSeries`, bound via `forma.links`)* |
 | **Glued Connectors (`<a:stCxn>`)** | `0` | `0` | **`3` truly glued `<p:cxnSp>` (`73,152` EMU clearance)** |
-| **Native Vectors (`<a:custGeom>`)** | `0` | `0` | **`10` `<a:custGeom>` paths incl. `1` multi-layer `<p:grpSp>` schematic (`0` PNGs)** |
+| **Native Vectors (`<a:custGeom>`)** | `0` | `0` | **`18` `<a:custGeom>` paths incl. `1` multi-layer `<p:grpSp>` schematic (`0` PNGs)** |
 | **Raster Images (`ppt/media/*`)** | `8` | `6` | **`0` PNGs (`0` spurious `ppt/media/forma_` entries)** |
 | **Animations & Transitions** | `0 / 6` slides | `0 / 6` slides | **`6 / 6` timed & transitioned slides** |
 | **Embedded Font Files (`ppt/fonts/*`)** | `0` | `2` | **`6` (`IBM Plex Sans`, `IBM Plex Serif`, `IBM Plex Mono`)** |
 | **Workbook → Deck Link Provenance** | Static values | Static values | **`6` published links · `23` resolved consumers (`0` mismatches)** |
-| **Export File Sizes** | `17,114 B` `.xlsx` · `149,706 B` `.pptx` | `21,398 B` `.xlsx` · `4,895,491 B` `.pptx` | **`16,991 B` `.xlsx` · `553,578 B` `.pptx`** |
+| **Export File Sizes** | `17,114 B` `.xlsx` · `149,706 B` `.pptx` | `21,398 B` `.xlsx` · `4,895,491 B` `.pptx` | **`16,991 B` `.xlsx` · `555,524 B` `.pptx`** |
 
 ## Observed v0.4 Verification Evidence (`benchmarks/2nd Official/Forma/`)
 
 - **OOXML & Accessibility Audit (Clean-Room Showcase):**
   - `sheets`: `formulaCount: 68`, `formulaErrors: 0`, `charts: 2`, `merges: 12`, `stylesFonts: ["Inter", "IBM Plex Mono"]`, `auditOk: true`.
-  - `slides`: `validatedSlides: 6`, `autoFitDowngrades: 0`, `slideXmlAllValid: true`, `fontFiles: 6`, `custGeomCount: 10`, `grpSpCount: 1`, `gluedConnectors: 3`, `pptMedia: ["ppt/media/"]`.
+  - `slides`: `validatedSlides: 6`, `autoFitDowngrades: 0`, `slideXmlAllValid: true`, `fontFiles: 6`, `custGeomCount: 18`, `grpSpCount: 1`, `gluedConnectors: 3`, `pptMedia: ["ppt/media/"]`.
   - `links`: `publishedLinks: 6`, `resolvedConsumers: 23`, `mismatches: 0`.
 - **Desktop Excel COM check (`Excel.Application`):** verified in final Gate 5 on `v1.xlsx` (`0` repair dialogs, merged banners & KPI grid intact).

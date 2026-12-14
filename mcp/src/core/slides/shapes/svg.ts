@@ -1,5 +1,5 @@
 import type { CompiledElement, CompiledSvgElement, CompiledSvgLayer } from "../archetypes.js";
-import { resolveAccessibleGraphicColor } from "../contrast.js";
+import { resolveAccessibleGraphicColor, resolveAccessibleTextColor } from "../contrast.js";
 import type { ThemeTokens, VectorLayerSpec } from "../schema.js";
 import { resolveLucideIcon } from "./lucide.js";
 
@@ -432,9 +432,13 @@ export function resolveVectorColorToken(
     case "primary":
       candidate = theme.colors.primary;
       break;
-    case "surface":
-      candidate = theme.colors.surface;
+    case "textprimary":
+    case "ink":
+      candidate = theme.colors.textPrimary;
       break;
+    case "surface":
+    case "inverse":
+      return "#FFFFFF";
     case "muted":
       candidate = theme.colors.textMuted;
       break;
@@ -518,6 +522,8 @@ export function vectorLayerToSvgPath(layer: CompiledSvgLayer): string {
       if (layer.kind === "polygon") parts.push("Z");
       return parts.join(" ");
     }
+    case "text":
+      return "";
   }
 }
 
@@ -593,42 +599,101 @@ export function buildVectorBlockElements(input: VectorBlockBuildInput): Compiled
     const drawX = input.x + padX + (availW - drawW) / 2;
     const drawY = boxTopY + (availH - drawH) / 2;
 
-    const resolvedLayers: CompiledSvgLayer[] | undefined = input.layers?.map((layer) => ({
-      ...layer,
-      fill:
-        layer.kind === "line" || layer.kind === "polyline"
-          ? "none"
-          : layer.fill !== undefined
-            ? resolveVectorColorToken(layer.fill, input.theme, input.bgColor, input.defaultStrokeColor)
-            : "none",
-      stroke:
-        layer.stroke !== undefined
-          ? resolveVectorColorToken(layer.stroke, input.theme, input.bgColor, input.defaultStrokeColor)
-          : layer.fill && layer.fill !== "none" && layer.kind !== "line" && layer.kind !== "polyline"
-            ? "none"
-            : input.defaultStrokeColor,
-    }));
+    const shapeLayers = input.layers?.filter((l) => l.kind !== "text") ?? [];
+    const textLayers = input.layers?.filter((l) => l.kind === "text" && l.text) ?? [];
+
+    const resolvedLayers: CompiledSvgLayer[] | undefined =
+      shapeLayers.length > 0
+        ? shapeLayers.map((layer) => ({
+            ...layer,
+            fill:
+              layer.kind === "line" || layer.kind === "polyline"
+                ? "none"
+                : layer.fill !== undefined
+                  ? resolveVectorColorToken(layer.fill, input.theme, input.bgColor, input.defaultStrokeColor)
+                  : "none",
+            stroke:
+              layer.stroke !== undefined
+                ? resolveVectorColorToken(layer.stroke, input.theme, input.bgColor, input.defaultStrokeColor)
+                : layer.fill && layer.fill !== "none" && layer.kind !== "line" && layer.kind !== "polyline"
+                  ? "none"
+                  : input.defaultStrokeColor,
+          }))
+        : undefined;
 
     const paths = [
       ...(input.paths ?? []),
       ...(input.svgPath ? [input.svgPath] : []),
     ];
 
-    out.push({
-      kind: "svg",
-      name: `${input.namePrefix}_svg`,
-      targetGroup: input.targetGroup,
-      morphKey: input.morphKey ? `${input.morphKey}_svg` : undefined,
-      x: drawX,
-      y: drawY,
-      w: drawW,
-      h: drawH,
-      viewBox: Math.max(vbW, vbH),
-      viewBoxW: vbW,
-      viewBoxH: vbH,
-      paths,
-      ...(resolvedLayers ? { layers: resolvedLayers } : {}),
-      color: input.defaultStrokeColor,
+    if ((resolvedLayers && resolvedLayers.length > 0) || paths.length > 0) {
+      out.push({
+        kind: "svg",
+        name: `${input.namePrefix}_svg`,
+        targetGroup: input.targetGroup,
+        morphKey: input.morphKey ? `${input.morphKey}_svg` : undefined,
+        x: drawX,
+        y: drawY,
+        w: drawW,
+        h: drawH,
+        viewBox: Math.max(vbW, vbH),
+        viewBoxW: vbW,
+        viewBoxH: vbH,
+        paths,
+        ...(resolvedLayers ? { layers: resolvedLayers } : {}),
+        color: input.defaultStrokeColor,
+      });
+    }
+
+    textLayers.forEach((tl, ti) => {
+      const tx = drawX + (tl.x ?? 0) * scale;
+      const ty = drawY + (tl.y ?? 0) * scale;
+      const tw = Math.max(0.35, (tl.w ?? vbW * 0.25) * scale);
+      const th = Math.max(0.18, (tl.h ?? 22) * scale);
+      const rawColor = tl.color ?? tl.fill;
+      const resolvedBg =
+        rawColor === "inverse" || rawColor === "surface"
+          ? input.theme.colors.textPrimary
+          : input.bgColor;
+      const desiredColor =
+        rawColor === "accent"
+          ? input.theme.colors.accent
+          : rawColor === "primary"
+            ? input.theme.colors.primary
+            : rawColor === "textPrimary" || rawColor === "ink"
+              ? input.theme.colors.textPrimary
+              : rawColor === "muted"
+                ? input.theme.colors.textMuted
+                : rawColor === "inverse" || rawColor === "surface"
+                  ? "#FFFFFF"
+                  : rawColor && rawColor.startsWith("#")
+                    ? rawColor
+                    : input.fgColor;
+      // Preserve explicit inverse white text when drawn over a dark vector node
+      const finalColor =
+        rawColor === "inverse" || rawColor === "surface"
+          ? "#FFFFFF"
+          : resolveAccessibleTextColor(desiredColor, resolvedBg, { minRatio: 4.5 }).color;
+      out.push({
+        kind: "text",
+        name: `${input.namePrefix}_txt_${ti + 1}`,
+        targetGroup: input.targetGroup,
+        slotPath: `${input.slotPath}.layers[${ti}].text`,
+        morphKey: input.morphKey ? `${input.morphKey}_txt_${ti + 1}` : undefined,
+        x: tx,
+        y: ty,
+        w: tw,
+        h: th,
+        fontFace: input.theme.fontFamily,
+        fontSizePt: tl.fontSizePt ?? 10.5,
+        minFontSizePt: 7.5,
+        color: finalColor,
+        bgColor: resolvedBg,
+        bold: tl.bold,
+        align: tl.align ?? "center",
+        valign: "middle",
+        runs: [{ text: tl.text ?? "", bold: tl.bold, color: finalColor }],
+      });
     });
     return out;
   }

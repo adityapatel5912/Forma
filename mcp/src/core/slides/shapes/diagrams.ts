@@ -95,6 +95,7 @@ function computeConnectionSites(
   hEmu?: number;
   flipH: boolean;
   flipV: boolean;
+  rot90: boolean;
   route: "straight" | "elbow";
 } {
   const fromXEmu = Math.round(from.x * EMU_PER_IN);
@@ -192,7 +193,7 @@ function computeConnectionSites(
       sxEmu -= CONNECTOR_CLEARANCE_EMU;
       exEmu += CONNECTOR_CLEARANCE_EMU;
     }
-  } else if (rawDy > 0.26 && rawDx < 0.05) {
+  } else if (rawDy > 0.26 && (rawDx < 0.05 || fromSite === 0 || fromSite === 2)) {
     if (ey > sy) {
       sy += CONNECTOR_CLEARANCE_IN;
       ey -= CONNECTOR_CLEARANCE_IN;
@@ -214,9 +215,10 @@ function computeConnectionSites(
   const yEmu = h === 0 ? syEmu : Math.min(syEmu, eyEmu);
   const wEmu = w === 0 ? 0 : Math.abs(exEmu - sxEmu);
   const hEmu = h === 0 ? 0 : Math.abs(eyEmu - syEmu);
-  const flipH = w > 0 && ex < sx;
-  const flipV = h > 0 && ey < sy;
   const route: "straight" | "elbow" = w > 0.05 && h > 0.05 ? "elbow" : "straight";
+  const rot90 = route === "elbow" && (fromSite === 0 || fromSite === 2);
+  const flipH = rot90 ? (h > 0 && ey < sy) : (w > 0 && ex < sx);
+  const flipV = rot90 ? (w > 0 && ex > sx) : (h > 0 && ey < sy);
 
   return {
     fromSite,
@@ -231,6 +233,7 @@ function computeConnectionSites(
     hEmu,
     flipH,
     flipV,
+    rot90,
     route,
   };
 }
@@ -776,9 +779,9 @@ function solveSwimlane(
     );
 
     const mCount = lane.members.length;
-    const gapX = 0.36;
+    const gapX = 0.72;
     const maxNodeW = (contentW - gapX * Math.max(0, mCount - 1)) / Math.max(1, mCount);
-    const nodeW = Math.min(3.6, Math.max(1.25, maxNodeW));
+    const nodeW = Math.min(3.15, Math.max(1.25, maxNodeW));
     const totalRowW = mCount * nodeW + gapX * Math.max(0, mCount - 1);
     const rowStartX = contentX + Math.max(0, (contentW - totalRowW) / 2);
     const nodeH = Math.min(2.05, Math.max(0.75, laneH - 0.24));
@@ -1221,6 +1224,7 @@ export function compileDiagramElements(input: DiagramCompileInput): CompiledElem
       toSite: sites.toSite,
       flipH: sites.flipH,
       flipV: sites.flipV,
+      rot90: sites.rot90,
       route: sites.route,
       stroke: resolveAccessibleGraphicColor(
         input.theme.colors.primary,
@@ -1266,8 +1270,12 @@ export function buildGluedConnectorXml(
   const lnW = Math.round((conn.strokeWidthPt || 1.5) * 12700);
   const strokeHex = stripHash(conn.stroke);
   const tailEnd = conn.arrowEnd !== false ? '<a:tailEnd type="triangle" w="lg" len="lg"/>' : "";
-  const flipAttrs = `${conn.flipH ? ' flipH="1"' : ""}${conn.flipV ? ' flipV="1"' : ""}`;
+  const flipAttrs = `${conn.rot90 ? ' rot="5400000"' : ""}${conn.flipH ? ' flipH="1"' : ""}${conn.flipV ? ' flipV="1"' : ""}`;
   const prst = conn.route === "elbow" ? "bentConnector3" : "straightConnector1";
+  const boxX = conn.rot90 ? Math.round(xEmu + wEmu / 2 - hEmu / 2) : xEmu;
+  const boxY = conn.rot90 ? Math.round(yEmu + hEmu / 2 - wEmu / 2) : yEmu;
+  const boxW = conn.rot90 ? hEmu : wEmu;
+  const boxH = conn.rot90 ? wEmu : hEmu;
 
   return (
     `<p:cxnSp>` +
@@ -1280,7 +1288,7 @@ export function buildGluedConnectorXml(
     `<p:nvPr/>` +
     `</p:nvCxnSpPr>` +
     `<p:spPr>` +
-    `<a:xfrm${flipAttrs}><a:off x="${xEmu}" y="${yEmu}"/><a:ext cx="${wEmu}" cy="${hEmu}"/></a:xfrm>` +
+    `<a:xfrm${flipAttrs}><a:off x="${boxX}" y="${boxY}"/><a:ext cx="${boxW}" cy="${boxH}"/></a:xfrm>` +
     `<a:prstGeom prst="${prst}"><a:avLst/></a:prstGeom>` +
     `<a:ln w="${lnW}"><a:solidFill><a:srgbClr val="${strokeHex}"/></a:solidFill>${tailEnd}</a:ln>` +
     `</p:spPr>` +

@@ -330,8 +330,12 @@ export function lintSlide(
 
   // 3. Check sibling foreground element overlaps (text/table/chart/svg)
   const fgElements = compiled.elements.filter((e) => e.kind !== "rect" && e.kind !== "connector");
+  const isOwnVectorLabel = (a: { kind: string; name: string }, b: { kind: string; name: string }): boolean =>
+    (a.kind === "svg" && b.kind === "text" && b.name.startsWith(a.name.replace(/_svg$/, "_txt_"))) ||
+    (b.kind === "svg" && a.kind === "text" && a.name.startsWith(b.name.replace(/_svg$/, "_txt_")));
   for (let i = 0; i < fgElements.length; i++) {
     for (let j = i + 1; j < fgElements.length; j++) {
+      if (isOwnVectorLabel(fgElements[i], fgElements[j])) continue;
       if (boxesOverlap(fgElements[i], fgElements[j])) {
         errors.push({
           slideId: slide.id,
