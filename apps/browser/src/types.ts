@@ -6,6 +6,29 @@ export interface TextRunSpec {
   color?: string;
 }
 
+export interface CompiledSvgLayer {
+  kind: "path" | "rect" | "circle" | "line" | "polygon" | "polyline" | "text";
+  d?: string;
+  x?: number;
+  y?: number;
+  w?: number;
+  h?: number;
+  rx?: number;
+  cx?: number;
+  cy?: number;
+  r?: number;
+  x1?: number;
+  y1?: number;
+  x2?: number;
+  y2?: number;
+  points?: string | number[];
+  fill?: string;
+  fillOpacity?: number;
+  stroke?: string;
+  strokeWidthPt?: number;
+  strokeDash?: "solid" | "dashed" | "dotted";
+}
+
 export interface CompiledElement {
   kind: "text" | "rect" | "svg" | "connector" | "table" | "chart";
   name: string;
@@ -35,13 +58,17 @@ export interface CompiledElement {
   runs?: TextRunSpec[];
   // svg
   viewBox?: number;
+  viewBoxW?: number;
+  viewBoxH?: number;
   paths?: string[];
+  layers?: CompiledSvgLayer[];
   iconName?: string;
   // connector
   fromSite?: number;
   toSite?: number;
   flipH?: boolean;
   flipV?: boolean;
+  rot90?: boolean;
   route?: "straight" | "elbow";
   arrowEnd?: boolean;
   label?: string;
@@ -117,6 +144,9 @@ export interface ComboInfo {
 }
 
 export interface StudioState {
+  revision?: string;
+  undoDepth?: number;
+  redoDepth?: number;
   deck: {
     version: string;
     combo?: string;
@@ -182,6 +212,15 @@ export interface GridCellSnapshot {
   numberFormat?: string;
   borderTop?: "thin" | "medium";
   borderBottom?: "thin" | "medium" | "double";
+  colSpan?: number;
+  rowSpan?: number;
+  mergedSkip?: boolean;
+  mergeAnchor?: { row: number; col: number };
+  dataBarPct?: number;
+  dataBarColor?: string;
+  monospace?: boolean;
+  evalStatus?: "ok" | "error" | "cached" | "cycle";
+  publishedLinkKeys?: string[];
 }
 
 export interface SheetChartSnapshot {

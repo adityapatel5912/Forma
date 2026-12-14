@@ -6,14 +6,14 @@
 
 <p align="center">
   <strong>AI-agent-native office files that humans can still edit.</strong><br/>
-  <strong>Forma v0.4 Suite</strong> unites <strong>Forma Slides (v0.4)</strong> and <strong>Forma Sheets (v0.4)</strong> around <code>forma.links</code> and semantic <code>@</code> references — a zero-archaeology TypeScript + QuickJS compiler suite with editorial typography (<code>IBM Plex Serif</code> + <code>IBM Plex Sans</code> + <code>IBM Plex Mono</code>), a 12-column declarative <code>canvas</code> grid, multi-layer native <code>&lt;a:custGeom&gt;</code> vectors, <code>flowSpec</code> diagrams, merged Sheets KPI grids, schema-validated ECMA-376 charts, and host-enforced locks.
+  <strong>Forma v0.5 Suite (Run 1)</strong> unites <strong>Forma Slides</strong>, <strong>Forma Sheets</strong>, and a <strong>Zero-Paywall Google Slides & Sheets-grade Browser Studio</strong> around <code>forma.links</code> and semantic <code>@</code> references — a zero-archaeology TypeScript + QuickJS compiler suite with editorial typography (<code>IBM Plex Serif</code> + <code>IBM Plex Sans</code> + <code>IBM Plex Mono</code>), a 12-column declarative <code>canvas</code> grid, multi-layer native <code>&lt;a:custGeom&gt;</code> vectors, <code>flowSpec</code> diagrams, merged Sheets KPI grids, live MIT DAG formula evaluation, browser-memory BYOK AI keys, and host-enforced locks.
 </p>
 
 <p align="center">
   <a href="https://github.com/adityapatel5912/Forma/actions/workflows/build-slides-engine.yml"><img alt="Build Forma Slides Engine" src="https://github.com/adityapatel5912/Forma/actions/workflows/build-slides-engine.yml/badge.svg" /></a>
   <a href="https://github.com/adityapatel5912/Forma/actions/workflows/build-sheets-engine.yml"><img alt="Build Forma Sheets Engine" src="https://github.com/adityapatel5912/Forma/actions/workflows/build-sheets-engine.yml/badge.svg" /></a>
-  <img alt="Version v0.4 Suite" src="https://img.shields.io/badge/release-v0.4%20Suite-16A34A" />
-  <img alt="Vitest 80/80 passing" src="https://img.shields.io/badge/vitest-80%2F80%20passing-16A34A" />
+  <img alt="Version v0.5 Run 1" src="https://img.shields.io/badge/release-v0.5%20Run%201-16A34A" />
+  <img alt="Vitest 84/84 passing" src="https://img.shields.io/badge/vitest-84%2F84%20passing-16A34A" />
   <img alt="Node 22.18+" src="https://img.shields.io/badge/node-22.18%2B-339933" />
   <a href="LICENSE"><img alt="License MIT" src="https://img.shields.io/badge/license-MIT-111214" /></a>
 </p>
@@ -240,8 +240,9 @@ Build `mcp/` first (`cd mcp && pnpm install && pnpm build`), then register `mcp/
 </p>
 
 - **Unified 44px Suite Switcher Rail (`apps/browser/`):** Switch cleanly between **Forma Slides** (`#E84D37` Coral), **Forma Sheets** (`#16A34A` Emerald), and the **Links Dependency Drawer** (`Sheet Cell → Link Key → Slide Target`, stale-lock alerts, and 1-click **Sync All** / **Unlock & Sync**), backed by [`spec/forma-tokens.json`](spec/forma-tokens.json) and [`spec/forma-suite-tokens.json`](spec/forma-suite-tokens.json).
-- **Forma Sheets Studio & Combo Gallery:** Live **`fx` Formula Bar**, semantic input/formula/lock tinting, gold lock badges on `lockedRanges`/`lockedByHuman`, interactive **2×3 Sheet Combo Gallery** (`emerald-executive`, `wall-street-model`, `swiss-clean`, `obsidian-ledger`, `boardroom-financial`, `ops-warroom`) plus v0.4 institutional presets (`swiss-editorial-sheet`, `ib-navy-model`), live SVG charts, health badge (`✓ N formulas · 0 errors`), and `.xlsx` export.
-- **Editorial AI Director (Slides & Sheets):** Structured white Execution Cards with 1-click **Revert**, clickable changed-slide/tab pills, `@context` chips, and `Ctrl+K` canvas prompt.
+- **Zero-Paywall Google Slides-Grade Stage (`apps/browser/src/App.tsx`, `SlideCanvas.tsx`):** Renders local `/assets/fonts/*` (`IBM Plex Serif`, `IBM Plex Sans`, `IBM Plex Mono`, `Inter`), multi-layer `layers[]` vectors & `rot90` connectors, Filmstrip CRUD (`+ New` / `⧉ Duplicate` / `× Delete`), full Combo Gallery, and an HTML overlay inline editor that edits `rawTemplate` (preserving `{{links.*}}` tokens with live preview and explicit **Unlink**).
+- **Zero-Paywall Google Sheets-Grade Grid (`apps/browser/src/components/SheetsStudio.tsx`, `mcp/src/core/sheets/{eval,mutate}.ts`):** Pure-TS MIT DAG formula evaluator (`#CYCLE!` detection, `NPV`/`IRR`, cached fallback), transactional row/column/tab mutations with A1 shifting & `lockedRanges` enforcement, merged cell spans with Anchor Redirection, conditional `dataBars`, monospace `IBM Plex Mono` formula names, clickable `🔗` slide link pips, Quick Aggregation Bar (`SUM` / `AVG` / `COUNT`), and `.xlsx` import/export.
+- **Browser-Memory BYOK AI Director (`apps/browser/src/components/ByokKeyVault.tsx`, `AiDirector.tsx`, `mcp/src/studio/llm.ts`):** Bring your own key (`Gemini`, `OpenAI`, `Anthropic`, `OpenRouter`, `Ollama`, `Custom OpenAI`) stored strictly in `sessionStorage`/`localStorage` (sent only in `X-Forma-Api-Key`, never written to disk) with `1×` QuickJS repair retry and `$0` Local Mode fallback, protected by per-boot `X-Forma-Session` CSRF tokens and a serial mutation mutex.
 - **Cloud-Built Native Rust Desktop Engines (`engine/`):**
   - **Forma Slides (`engine/slides/`):** Hardware-accelerated Skia canvas (`forma-slides.exe` + `forma-slides-cli.exe`), built on `windows-latest` via [`.github/workflows/build-slides-engine.yml`](.github/workflows/build-slides-engine.yml).
   - **Forma Sheets (`engine/sheets/`):** Forked MIT/Apache-2.0 GridCraft desktop spreadsheet + formula oracle (`forma-sheets.exe` + `forma-sheets-cli.exe`), built on `windows-latest` via [`.github/workflows/build-sheets-engine.yml`](.github/workflows/build-sheets-engine.yml) (with an MIT `exceljs` `static-fallback` mode when local binaries are absent).
@@ -346,7 +347,7 @@ Forma/
     ├── src/mcp/                        # Zero-archaeology describe()/execute() MCP server & pre-flight guard
     ├── src/daemon/                     # Unified warm HTTP/WS Studio daemon & AI Director
     ├── src/cli/                        # forma init / build / restyle / sync / diff / bench / serve
-    └── src/__tests__/                  # 21 Vitest suites (80 tests) incl. phase11-v04-craft.test.ts
+    └── src/__tests__/                  # 22 Vitest suites (84 tests) incl. phase11-v04-craft & phase12-studio-v05
 ```
 
 ---

@@ -11,6 +11,7 @@ interface SlideCanvasProps {
   scrubberProgress?: number; // 0..1 (1 = fully revealed)
   selectedElementName?: string | null;
   onSelectElement?: (el: CompiledElement, clientRect: { x: number; y: number }) => void;
+  onRequestInlineEdit?: (el: CompiledElement, rect: DOMRect) => void;
   onRemaster?: () => void;
 }
 
@@ -26,6 +27,7 @@ export function SlideCanvas({
   scrubberProgress = 1,
   selectedElementName,
   onSelectElement,
+  onRequestInlineEdit,
   onRemaster,
 }: SlideCanvasProps) {
   const [hoveredName, setHoveredName] = useState<string | null>(null);
@@ -224,14 +226,119 @@ export function SlideCanvas({
             );
           }
         } else if (el.kind === "svg") {
-          const vb = el.viewBox || 24;
-          const sx = w / vb;
-          const sy = h / vb;
+          const vbW = el.viewBoxW ?? el.viewBox ?? 24;
+          const vbH = el.viewBoxH ?? el.viewBox ?? 24;
+          const sx = w / vbW;
+          const sy = h / vbH;
           rendered = (
             <g transform={`translate(${x}, ${y}) scale(${sx}, ${sy})`}>
+              {(el.layers ?? []).map((layer, lIdx) => {
+                const fill = layer.fill && layer.fill !== "none" && layer.fill !== "transparent" ? layer.fill : "none";
+                const fillOp = layer.fillOpacity ?? 1;
+                const stroke = layer.stroke && layer.stroke !== "none" && layer.stroke !== "transparent" ? layer.stroke : "none";
+                const sw = layer.strokeWidthPt ?? 1.5;
+                const dash =
+                  layer.strokeDash === "dashed"
+                    ? "6 4"
+                    : layer.strokeDash === "dotted"
+                      ? "2 3"
+                      : undefined;
+                if (layer.kind === "rect") {
+                  return (
+                    <rect
+                      key={lIdx}
+                      x={layer.x ?? 0}
+                      y={layer.y ?? 0}
+                      width={layer.w ?? 0}
+                      height={layer.h ?? 0}
+                      rx={layer.rx ?? 0}
+                      fill={fill}
+                      fillOpacity={fillOp}
+                      stroke={stroke}
+                      strokeWidth={sw}
+                      strokeDasharray={dash}
+                    />
+                  );
+                }
+                if (layer.kind === "circle") {
+                  return (
+                    <circle
+                      key={lIdx}
+                      cx={layer.cx ?? 0}
+                      cy={layer.cy ?? 0}
+                      r={layer.r ?? 0}
+                      fill={fill}
+                      fillOpacity={fillOp}
+                      stroke={stroke}
+                      strokeWidth={sw}
+                      strokeDasharray={dash}
+                    />
+                  );
+                }
+                if (layer.kind === "line") {
+                  return (
+                    <line
+                      key={lIdx}
+                      x1={layer.x1 ?? 0}
+                      y1={layer.y1 ?? 0}
+                      x2={layer.x2 ?? 0}
+                      y2={layer.y2 ?? 0}
+                      stroke={stroke !== "none" ? stroke : el.color ?? "#111214"}
+                      strokeWidth={sw}
+                      strokeDasharray={dash}
+                      strokeLinecap="round"
+                    />
+                  );
+                }
+                if (layer.kind === "polygon") {
+                  const pts = Array.isArray(layer.points) ? layer.points.join(",") : (layer.points ?? "");
+                  return (
+                    <polygon
+                      key={lIdx}
+                      points={pts}
+                      fill={fill}
+                      fillOpacity={fillOp}
+                      stroke={stroke}
+                      strokeWidth={sw}
+                      strokeLinejoin="round"
+                    />
+                  );
+                }
+                if (layer.kind === "polyline") {
+                  const pts = Array.isArray(layer.points) ? layer.points.join(",") : (layer.points ?? "");
+                  return (
+                    <polyline
+                      key={lIdx}
+                      points={pts}
+                      fill="none"
+                      stroke={stroke !== "none" ? stroke : el.color ?? "#111214"}
+                      strokeWidth={sw}
+                      strokeDasharray={dash}
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  );
+                }
+                if (layer.kind === "path" && layer.d) {
+                  return (
+                    <path
+                      key={lIdx}
+                      d={layer.d}
+                      fill={fill}
+                      fillOpacity={fillOp}
+                      stroke={stroke !== "none" ? stroke : el.color ?? "#111214"}
+                      strokeWidth={sw}
+                      strokeDasharray={dash}
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  );
+                }
+                return null;
+              })}
               {(el.paths ?? []).map((d, pIdx) => (
                 <path
-                  key={pIdx}
+                  key={`p-${pIdx}`}
                   d={d}
                   fill="none"
                   stroke={el.color ?? "#111214"}
@@ -243,16 +350,16 @@ export function SlideCanvas({
             </g>
           );
         } else if (el.kind === "connector") {
-          const sx = el.flipH ? x + w : x;
-          const sy = el.flipV ? y + h : y;
-          const ex = el.flipH ? x : x + w;
-          const ey = el.flipV ? y : y + h;
+          const sx = el.rot90 ? (el.flipV ? x : x + w) : (el.flipH ? x + w : x);
+          const sy = el.rot90 ? (el.flipH ? y + h : y) : (el.flipV ? y + h : y);
+          const ex = el.rot90 ? (el.flipV ? x + w : x) : (el.flipH ? x : x + w);
+          const ey = el.rot90 ? (el.flipH ? y : y + h) : (el.flipV ? y : y + h);
           const stroke = el.stroke ?? "#111214";
           const sw = (el.strokeWidthPt ?? 1.5) * 1.15;
           const marker = el.arrowEnd !== false ? `url(#arrow-${compiled.slideId})` : undefined;
 
           if (el.route === "elbow" && w > 1 && h > 1) {
-            const horiz = el.fromSite === 1 || el.fromSite === 3;
+            const horiz = !el.rot90 && (el.fromSite === 1 || el.fromSite === 3);
             const pts = horiz
               ? `${sx},${sy} ${(sx + ex) / 2},${sy} ${(sx + ex) / 2},${ey} ${ex},${ey}`
               : `${sx},${sy} ${sx},${(sy + ey) / 2} ${ex},${(sy + ey) / 2} ${ex},${ey}`;
@@ -467,6 +574,12 @@ export function SlideCanvas({
             style={{ opacity, cursor: interactive ? "pointer" : "default" }}
             onMouseEnter={() => interactive && setHoveredName(el.name)}
             onClick={handleClick}
+            onDoubleClick={(e) => {
+              if (interactive && el.kind === "text" && el.slotPath && onRequestInlineEdit) {
+                e.stopPropagation();
+                onRequestInlineEdit(el, e.currentTarget.getBoundingClientRect());
+              }
+            }}
           >
             {rendered}
             {showHoverGuide && (

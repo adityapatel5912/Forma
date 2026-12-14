@@ -1,7 +1,9 @@
+import crypto from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import ExcelJS from "exceljs";
 import { PureTsPptxAdapter } from "../core/slides/adapter.js";
 import { loadSavedCombos } from "../core/slides/brand.js";
 import {
@@ -24,12 +26,15 @@ import {
 } from "../core/slides/schema.js";
 import { importPptxToCache } from "../core/slides/splicer.js";
 import { findProjectManifestPath, loadProjectManifest } from "../core/shared/project.js";
-import { registryFromManifest } from "../core/shared/links.js";
+import { applyLinksToDeck, registryFromManifest } from "../core/shared/links.js";
 import { syncProjectOnDisk } from "../core/shared/sync.js";
 import { createSheetsHostSdk } from "../core/sheets/sdk.js";
 import { normalizeComboId } from "../core/sheets/normalizer.js";
+import { applyWorkbookMutation, type WorkbookMutationOp } from "../core/sheets/mutate.js";
 import type { WorkbookSpec } from "../core/sheets/schema.js";
 import { executeFormaScript } from "../sandbox/executor.js";
+import { classifySandboxError, generateDirectorScriptWithByok } from "./llm.js";
+import type { AiProviderId, DirectorResponse, PatchSlideRequest, SlidePatchOp } from "./protocol.js";
 import {
   buildSheetsStatePayload,
   buildSuiteStatePayload,
@@ -50,7 +55,54 @@ const MIME_TYPES: Record<string, string> = {
   ".svg": "image/svg+xml",
   ".png": "image/png",
   ".woff2": "font/woff2",
+  ".ttf": "font/ttf",
 };
+
+function computeRevision(payload: unknown): string {
+  return crypto.createHash("sha256").update(JSON.stringify(payload)).digest("hex").slice(0, 16);
+}
+
+function resolveFontsAssetDir(): string | null {
+  const here = path.dirname(fileURLToPath(import.meta.url));
+  const candidates = [
+    path.resolve(here, "../../../assets/fonts"),
+    path.resolve(process.cwd(), "assets/fonts"),
+    path.resolve(process.cwd(), "../assets/fonts"),
+  ];
+  for (const p of candidates) {
+    if (fs.existsSync(p) && fs.statSync(p).isDirectory()) return p;
+  }
+  return null;
+}
+
+function setNestedSlotValue(target: Record<string, unknown>, slotPath: string, value: string): boolean {
+  const clean = slotPath.replace(/^slots\./, "");
+  const parts: Array<string | number> = [];
+  for (const seg of clean.split(".")) {
+    const arrMatch = /^([a-zA-Z0-9_]+)\[(\d+)\]$/.exec(seg);
+    if (arrMatch) {
+      parts.push(arrMatch[1], Number.parseInt(arrMatch[2], 10));
+    } else {
+      parts.push(seg);
+    }
+  }
+  if (parts.length === 0) return false;
+  let cur: unknown = target;
+  for (let i = 0; i < parts.length - 1; i += 1) {
+    const key = parts[i];
+    if (cur && typeof cur === "object") {
+      cur = (cur as Record<string | number, unknown>)[key];
+    } else {
+      return false;
+    }
+  }
+  const leaf = parts[parts.length - 1];
+  if (cur && typeof cur === "object") {
+    (cur as Record<string | number, unknown>)[leaf] = value;
+    return true;
+  }
+  return false;
+}
 
 interface HistorySnapshot {
   id: string;
@@ -128,12 +180,20 @@ function buildStatePayload(
   deck: DeckDocument,
   projectDir: string,
   historyCount = 0,
+  redoCount = 0,
 ) {
-  const lint = lintDeck(deck);
+  const manifest = loadProjectManifest(projectDir);
+  const registry = manifest ? registryFromManifest(manifest) : null;
+  const applied = registry && Object.keys(registry).length > 0 ? applyLinksToDeck(deck, registry) : null;
+  const lint = lintDeck(applied ? applied.deck : deck);
   const sourcesDir = path.join(projectDir, ".forma-cache", "sources");
   const sources = Object.keys(loadCachedSourcesSync(sourcesDir));
+  const revision = computeRevision(deck);
   return {
     deck,
+    revision,
+    undoDepth: historyCount,
+    redoDepth: redoCount,
     lint: {
       ok: lint.ok,
       errors: lint.errors,
@@ -428,8 +488,26 @@ export async function startStudioServer(
 
   const here = path.dirname(fileURLToPath(import.meta.url));
   const distStudio = path.resolve(here, "../../dist/studio-ui");
+  const fontsDir = resolveFontsAssetDir();
+  const sessionToken = crypto.randomBytes(24).toString("hex");
   const historyStack: HistorySnapshot[] = [];
+  const redoStack: HistorySnapshot[] = [];
   const sheetHistoryStack: SheetHistorySnapshot[] = [];
+  let mutationChain: Promise<void> = Promise.resolve();
+
+  const withMutationLock = async <T>(fn: () => Promise<T>): Promise<T> => {
+    let release!: () => void;
+    const prev = mutationChain;
+    mutationChain = new Promise<void>((r) => {
+      release = r;
+    });
+    await prev;
+    try {
+      return await fn();
+    } finally {
+      release();
+    }
+  };
 
   const pushSheetHistory = (label: string, wbSnapshot: WorkbookSpec): void => {
     sheetHistoryStack.push({
@@ -442,6 +520,7 @@ export async function startStudioServer(
   };
 
   const pushHistory = (label: string, deckSnapshot: DeckDocument): void => {
+    redoStack.length = 0;
     historyStack.push({
       id: `hist_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       label,
@@ -455,6 +534,67 @@ export async function startStudioServer(
     const urlPath = (req.url ?? "/").split("?")[0];
 
     try {
+      // Host / Origin / Session CSRF guard on mutating calls
+      const host = String(req.headers.host ?? "");
+      if (host && !/^(127\.0\.0\.1|localhost)(:\d+)?$/i.test(host)) {
+        res.writeHead(403, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ error: { code: "INVALID_SESSION_TOKEN", message: "Untrusted Host header", recoverable: false } }));
+        return;
+      }
+      if (req.method !== "GET" && req.method !== "HEAD") {
+        const origin = String(req.headers.origin ?? "");
+        if (origin) {
+          if (!/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/i.test(origin)) {
+            res.writeHead(403, { "Content-Type": "application/json" });
+            res.end(JSON.stringify({ error: { code: "INVALID_SESSION_TOKEN", message: "Cross-origin request blocked", recoverable: false } }));
+            return;
+          }
+          const hdrToken = String(req.headers["x-forma-session"] ?? "");
+          if (hdrToken !== sessionToken) {
+            res.writeHead(403, { "Content-Type": "application/json" });
+            res.end(JSON.stringify({ error: { code: "INVALID_SESSION_TOKEN", message: "Missing or invalid X-Forma-Session token", recoverable: true } }));
+            return;
+          }
+        }
+      }
+
+      // Offline bundled TTF fonts (`/assets/fonts/*.ttf`)
+      if (urlPath.startsWith("/assets/fonts/") && req.method === "GET") {
+        const fontName = path.basename(urlPath);
+        if (fontsDir && /^[A-Za-z0-9_.-]+\.(ttf|woff2)$/i.test(fontName)) {
+          const fp = path.join(fontsDir, fontName);
+          if (fs.existsSync(fp) && fs.statSync(fp).isFile()) {
+            const ext = path.extname(fp);
+            res.writeHead(200, {
+              "Content-Type": MIME_TYPES[ext] ?? "font/ttf",
+              "Cache-Control": "public, max-age=31536000, immutable",
+            });
+            fs.createReadStream(fp).pipe(res);
+            return;
+          }
+        }
+        res.writeHead(404, { "Content-Type": "text/plain" });
+        res.end("Font not found");
+        return;
+      }
+
+      // Local Ollama model auto-discovery
+      if (urlPath === "/api/llm/ollama-models" && req.method === "GET") {
+        const ctrl = new AbortController();
+        const t = setTimeout(() => ctrl.abort(), 2000);
+        try {
+          const r = await fetch("http://127.0.0.1:11434/api/tags", { signal: ctrl.signal });
+          const j = (await r.json()) as { models?: Array<{ name: string }> };
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ ok: true, models: (j.models ?? []).map((m) => m.name) }));
+        } catch {
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ ok: false, models: [] }));
+        } finally {
+          clearTimeout(t);
+        }
+        return;
+      }
       // Brand assets route (`/brand/{forma,slides,sheets}/{icon,logo,banner}.png`)
       if (urlPath.startsWith("/brand/") && req.method === "GET") {
         const parts = urlPath.slice("/brand/".length).split("/");
@@ -468,6 +608,131 @@ export async function startStudioServer(
         }
         res.writeHead(404, { "Content-Type": "text/plain" });
         res.end("Brand asset not found");
+        return;
+      }
+
+      // Transactional Sheets mutation endpoint (cell edit, row/col insert/delete, tab CRUD)
+      if (urlPath === "/api/sheets/mutate" && req.method === "POST") {
+        const body = JSON.parse(await readBody(req)) as {
+          expectedRevision?: string;
+          op: WorkbookMutationOp;
+          force?: boolean;
+        };
+        const out = await withMutationLock(async () => {
+          const { bookPath, workbook } = loadOrCreateWorkbook(projectDir);
+          const beforeState = buildSheetsStatePayload(workbook, projectDir, sheetHistoryStack.length);
+          const grid = beforeState.grids.find((g) => g.name === ("tabId" in body.op ? body.op.tabId : ""));
+          const compiled = await import("../core/sheets/compiler.js").then((m) => m.compileWorkbook(workbook));
+          const sheetLayout = "tabId" in body.op ? compiled.layouts[body.op.tabId] : undefined;
+          const resMut = applyWorkbookMutation(workbook, body.op, { sheetLayout, force: body.force });
+          if (!resMut.ok) {
+            return { status: 400, payload: { ok: false, error: { code: resMut.errorCode, message: resMut.message, recoverable: true, impactedLinks: resMut.impactedRefs } } };
+          }
+          pushSheetHistory(`Sheets ${body.op.kind}`, workbook);
+          fs.mkdirSync(path.dirname(bookPath), { recursive: true });
+          fs.writeFileSync(bookPath, JSON.stringify(resMut.workbook, null, 2) + "\n", "utf-8");
+          let syncReport: unknown;
+          const manifest = loadProjectManifest(projectDir);
+          if (manifest) {
+            const mPath = findProjectManifestPath(projectDir);
+            syncReport = await syncProjectOnDisk(mPath ? path.dirname(mPath) : projectDir).catch(() => undefined);
+          }
+          const nextSheets = buildSheetsStatePayload(resMut.workbook, projectDir, sheetHistoryStack.length);
+          const { deck } = loadOrCreateDeck(projectDir);
+          return {
+            status: 200,
+            payload: {
+              ok: true,
+              impactedRefs: resMut.impactedRefs,
+              syncReport,
+              sheetsState: nextSheets,
+              deckState: buildStatePayload(deck, projectDir, historyStack.length, redoStack.length),
+              suiteState: buildSuiteStatePayload(projectDir, deck, resMut.workbook),
+              gridCount: grid ? 1 : 0,
+            },
+          };
+        });
+        res.writeHead(out.status, { "Content-Type": "application/json" });
+        res.end(JSON.stringify(out.payload));
+        return;
+      }
+
+      // Lossless .xlsx import normalization
+      if (urlPath === "/api/sheets/import" && req.method === "POST") {
+        const body = JSON.parse(await readBody(req)) as { fileName?: string; base64: string };
+        const buf = Buffer.from(body.base64, "base64");
+        const wb = new ExcelJS.Workbook();
+        await wb.xlsx.load(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength) as ArrayBuffer);
+        const warnings: string[] = [];
+        const sheets: WorkbookSpec["sheets"] = [];
+        for (const ws of wb.worksheets) {
+          const rowsArr: Array<Record<string, string | number | boolean | null>> = [];
+          const colCount = Math.max(2, Math.min(12, ws.columnCount || 3));
+          const headers: string[] = [];
+          const hdrRow = ws.getRow(1);
+          for (let c = 1; c <= colCount; c += 1) {
+            const raw = hdrRow.getCell(c).text?.trim() || `Col ${c}`;
+            headers.push(raw);
+          }
+          for (let r = 2; r <= Math.min(200, ws.rowCount); r += 1) {
+            const rowObj: Record<string, string | number | boolean | null> = {};
+            const row = ws.getRow(r);
+            let nonEmpty = false;
+            for (let c = 1; c <= colCount; c += 1) {
+              const cell = row.getCell(c);
+              let v: unknown = cell.value;
+              if (v && typeof v === "object") {
+                if ("richText" in v && Array.isArray((v as { richText: Array<{ text: string }> }).richText)) {
+                  v = (v as { richText: Array<{ text: string }> }).richText.map((rt) => rt.text).join("");
+                } else if ("formula" in v) {
+                  v = `=${(v as { formula: string }).formula}`;
+                } else if ("sharedFormula" in v) {
+                  v = (v as { result?: unknown }).result ?? "";
+                  warnings.push(`${ws.name}!R${r}C${c}: shared formula preserved as cached value.`);
+                } else if ("hyperlink" in v) {
+                  v = (v as { text?: string; hyperlink: string }).text ?? (v as { hyperlink: string }).hyperlink;
+                } else if (v instanceof Date) {
+                  v = v.toISOString().slice(0, 10);
+                } else {
+                  v = cell.text ?? "";
+                }
+              }
+              if (v !== null && v !== undefined && v !== "") nonEmpty = true;
+              rowObj[`col_${c}`] = (v as string | number | boolean | null) ?? null;
+            }
+            if (nonEmpty) rowsArr.push(rowObj);
+          }
+          if (rowsArr.length === 0) rowsArr.push({ col_1: "Item", col_2: 0 });
+          sheets.push({
+            name: ws.name.slice(0, 31),
+            mode: "native",
+            lockedRanges: [],
+            blocks: [
+              {
+                kind: "table",
+                name: `${ws.name.replace(/[^A-Za-z0-9_]/g, "_")}_Data`,
+                columns: headers.map((h, idx) => ({
+                  key: `col_${idx + 1}`,
+                  label: h,
+                  type: idx === 0 ? "text" : "decimal",
+                  ...(idx === 0 ? { isRowKey: true } : {}),
+                })),
+                rows: rowsArr,
+              },
+            ],
+          });
+        }
+        const { bookPath, workbook } = loadOrCreateWorkbook(projectDir);
+        pushSheetHistory("Import .xlsx", workbook);
+        const imported: WorkbookSpec = {
+          title: (body.fileName ?? "Imported Workbook").replace(/\.xlsx$/i, ""),
+          combo: workbook.combo,
+          sheets: sheets.length > 0 ? sheets : workbook.sheets,
+        };
+        fs.mkdirSync(path.dirname(bookPath), { recursive: true });
+        fs.writeFileSync(bookPath, JSON.stringify(imported, null, 2) + "\n", "utf-8");
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ ok: true, warnings, sheetsState: buildSheetsStatePayload(imported, projectDir, sheetHistoryStack.length) }));
         return;
       }
 
@@ -563,27 +828,81 @@ export async function startStudioServer(
           prompt: string;
           comboId?: string;
           selectedSheet?: string;
+          provider?: AiProviderId;
+          model?: string;
+          baseUrl?: string;
         };
+        const apiKey = typeof req.headers["x-forma-api-key"] === "string" ? req.headers["x-forma-api-key"] : undefined;
+        const provider: AiProviderId = body.provider ?? "local-deterministic";
         const prompt = (body.prompt ?? "").trim();
         const { bookPath, workbook } = loadOrCreateWorkbook(projectDir);
         const { deckPath, deck } = loadOrCreateDeck(projectDir);
         const manifest = loadProjectManifest(projectDir);
         const links = registryFromManifest(manifest);
         const sources = loadCachedSourcesSync(path.join(projectDir, ".forma-cache", "sources"));
+        const abortCtrl = new AbortController();
+        req.on("close", () => abortCtrl.abort());
 
         const beforeWb = structuredClone(workbook);
-        const plan = synthesizeSheetsDirectorScript({
-          prompt,
-          comboId: body.comboId,
-          selectedSheet: body.selectedSheet,
-          workbook,
-        });
+        let code = "";
+        let summary = "";
+        let badges: string[] = [];
 
-        const result = await executeFormaScript(plan.code, deck, sources, {
+        if (provider !== "local-deterministic") {
+          const ctx = `Workbook "${workbook.title}", combo: ${workbook.combo}, tabs: ${workbook.sheets.map((s) => s.name).join(", ")}, activeSheet: ${body.selectedSheet ?? workbook.sheets[0]?.name ?? ""}`;
+          const firstLlm = await generateDirectorScriptWithByok({
+            provider,
+            apiKey,
+            model: body.model,
+            baseUrl: body.baseUrl,
+            prompt,
+            contextSummary: ctx,
+            signal: abortCtrl.signal,
+          });
+          if (!firstLlm.ok || !firstLlm.script) {
+            res.writeHead(200, { "Content-Type": "application/json" });
+            res.end(JSON.stringify({
+              ok: false,
+              providerUsed: provider,
+              error: { code: firstLlm.errorCode ?? "LLM_AUTH_ERROR", message: firstLlm.errorMessage ?? "LLM request failed", recoverable: true },
+              execution: { id: `sexec_${Date.now()}`, prompt, status: "error", summary: firstLlm.errorMessage ?? "BYOK LLM failed", durationMs: Math.round(performance.now() - t0), formulaCount: 0, autoHeals: 0, changedTabs: [], badges: ["Error"], script: "", errors: [], warnings: [] },
+              sheetsState: buildSheetsStatePayload(beforeWb, projectDir, sheetHistoryStack.length),
+            }));
+            return;
+          }
+          code = firstLlm.script;
+          summary = `Generated via ${provider}${body.model ? ` (${body.model})` : ""}`;
+          badges = ["BYOK"];
+        } else {
+          const plan = synthesizeSheetsDirectorScript({
+            prompt,
+            comboId: body.comboId,
+            selectedSheet: body.selectedSheet,
+            workbook,
+          });
+          code = plan.code;
+          summary = plan.summary;
+          badges = plan.badges;
+        }
+
+        let result = await executeFormaScript(code, structuredClone(deck), sources, {
           links,
           manifest,
-          workbook,
+          workbook: structuredClone(workbook),
         });
+        if (!result.ok && provider !== "local-deterministic") {
+          const errMsg = result.error ?? (result.sheetLint?.errors.map((e) => e.message).join("; ") || "Execution failed");
+          const errKind = classifySandboxError(errMsg);
+          const retry = await generateDirectorScriptWithByok(
+            { provider, apiKey, model: body.model, baseUrl: body.baseUrl, prompt, contextSummary: `Workbook tabs: ${workbook.sheets.map((s) => s.name).join(", ")}`, signal: abortCtrl.signal },
+            { script: code, errorKind: errKind, errorMessage: errMsg },
+          );
+          if (retry.ok && retry.script) {
+            code = retry.script;
+            result = await executeFormaScript(code, structuredClone(deck), sources, { links, manifest, workbook: structuredClone(workbook) });
+            if (result.ok) badges.push("Repaired 1/1");
+          }
+        }
         const elapsed = Math.max(2, Math.round(performance.now() - t0));
 
         if (!result.ok) {
@@ -601,7 +920,7 @@ export async function startStudioServer(
                 autoHeals: 0,
                 changedTabs: [],
                 badges: ["Blocked"],
-                script: plan.code,
+                script: code,
                 errors: result.sheetLint?.errors ?? [],
                 warnings: result.sheetLint?.warnings ?? [],
               },
@@ -638,13 +957,13 @@ export async function startStudioServer(
               id: `sexec_${Date.now()}`,
               prompt,
               status: sheetsState.audit.warnings.length > 0 ? "healed" : "success",
-              summary: plan.summary,
+              summary,
               durationMs: elapsed,
               formulaCount: sheetsState.audit.formulaCount,
               autoHeals: sheetsState.audit.warnings.length,
               changedTabs: changedTabs.length > 0 ? changedTabs : nextWb.sheets.map((s) => s.name),
-              badges: plan.badges,
-              script: plan.code,
+              badges,
+              script: code,
               errors: [],
               warnings: sheetsState.audit.warnings,
               syncReport: result.syncReport,
@@ -837,109 +1156,209 @@ export async function startStudioServer(
           comboId?: string;
           contextRefs?: string[];
           selectedSlideId?: string;
+          provider?: AiProviderId;
+          model?: string;
+          baseUrl?: string;
+          expectedRevision?: string;
         };
+        const apiKey = typeof req.headers["x-forma-api-key"] === "string" ? req.headers["x-forma-api-key"] : undefined;
+        const provider: AiProviderId = body.provider ?? "local-deterministic";
         const prompt = (body.prompt ?? "").trim();
         const mode = body.mode === "surgical" ? "surgical" : "create";
-        const { deckPath, deck } = loadOrCreateDeck(projectDir);
-        const sources = loadCachedSourcesSync(path.join(projectDir, ".forma-cache", "sources"));
+        const abortCtrl = new AbortController();
+        req.on("close", () => abortCtrl.abort());
 
-        const beforeDeck = structuredClone(deck);
-        const beforeLint = lintDeck(beforeDeck);
-        const beforeCompiled = compileDeckMap(beforeLint);
+        const out = await withMutationLock(async () => {
+          const { deckPath, deck } = loadOrCreateDeck(projectDir);
+          const curRev = computeRevision(deck);
+          if (body.expectedRevision && body.expectedRevision !== curRev) {
+            return {
+              status: 409,
+              payload: {
+                ok: false,
+                error: { code: "REVISION_CONFLICT", message: "Workspace changed; reload latest revision.", recoverable: true, latestRevision: curRev },
+                ...buildStatePayload(deck, projectDir, historyStack.length, redoStack.length),
+              },
+            };
+          }
+          const sources = loadCachedSourcesSync(path.join(projectDir, ".forma-cache", "sources"));
+          const beforeDeck = structuredClone(deck);
+          const beforeLint = lintDeck(beforeDeck);
+          const beforeCompiled = compileDeckMap(beforeLint);
 
-        const tPlan0 = performance.now();
-        const plan = synthesizeDirectorScript({
-          prompt,
-          mode,
-          comboId: body.comboId,
-          contextRefs: body.contextRefs ?? [],
-          selectedSlideId: body.selectedSlideId,
-          deck,
-        });
-        const planningMs = Math.max(1, Math.round(performance.now() - tPlan0));
+          let code = "";
+          let summary = "";
+          let inferredBadges: string[] = [];
+          let llmMs = 0;
+          let attempts: 1 | 2 = 1;
+          let repairDiagnostic: DirectorResponse["repairDiagnostic"];
+          let inputTokens: number | undefined;
+          let outputTokens: number | undefined;
 
-        const tExec0 = performance.now();
-        const result = await executeFormaScript(plan.code, deck, sources);
-        const execElapsed = Math.max(2, Math.round(performance.now() - tExec0));
+          if (provider !== "local-deterministic") {
+            const ctxSummary = `Combo: ${deck.combo ?? "editorial-serif"}, Slides: ${deck.slides.map((s) => `${s.id}(${s.mode === "native" ? s.archetype : "passthrough"}${s.lockedByHuman ? ",locked" : ""})`).join(", ")}`;
+            const firstLlm = await generateDirectorScriptWithByok({
+              provider,
+              apiKey,
+              model: body.model,
+              baseUrl: body.baseUrl,
+              prompt,
+              contextSummary: ctxSummary,
+              signal: abortCtrl.signal,
+            });
+            llmMs += firstLlm.llmMs;
+            inputTokens = firstLlm.inputTokens;
+            outputTokens = firstLlm.outputTokens;
+            if (!firstLlm.ok || !firstLlm.script) {
+              return {
+                status: 200,
+                payload: {
+                  ok: false,
+                  providerUsed: provider,
+                  error: { code: firstLlm.errorCode ?? "LLM_AUTH_ERROR", message: firstLlm.errorMessage ?? "LLM request failed", recoverable: true },
+                  execution: {
+                    id: `exec_${Date.now()}`,
+                    prompt,
+                    status: "error",
+                    summary: firstLlm.errorMessage ?? "BYOK LLM failed",
+                    durationMs: Math.round(performance.now() - tTotal0),
+                    phaseTimings: { planningMs: llmMs, shapesMs: 0, lintingMs: 0, motionMs: 0 },
+                    script: "",
+                    touchedSlides: [],
+                  },
+                  ...buildStatePayload(beforeDeck, projectDir, historyStack.length, redoStack.length),
+                },
+              };
+            }
+            code = firstLlm.script;
+            summary = `Generated via ${provider}${body.model ? ` (${body.model})` : ""}`;
+            inferredBadges = ["BYOK"];
+          } else {
+            const tPlan0 = performance.now();
+            const plan = synthesizeDirectorScript({
+              prompt,
+              mode,
+              comboId: body.comboId,
+              contextRefs: body.contextRefs ?? [],
+              selectedSlideId: body.selectedSlideId,
+              deck,
+            });
+            llmMs = Math.max(1, Math.round(performance.now() - tPlan0));
+            code = plan.code;
+            summary = plan.summary;
+            inferredBadges = plan.inferredBadges;
+          }
 
-        if (!result.ok) {
-          res.writeHead(200, { "Content-Type": "application/json" });
-          res.end(
-            JSON.stringify({
-              ok: false,
+          const tExec0 = performance.now();
+          let result = await executeFormaScript(code, structuredClone(deck), sources);
+          if (!result.ok && provider !== "local-deterministic") {
+            const errMsg = result.error ?? result.lintErrors.map((e) => e.reason).join("; ");
+            const errKind = classifySandboxError(errMsg);
+            repairDiagnostic = { firstErrorKind: errKind, firstErrorMessage: errMsg };
+            attempts = 2;
+            const retryLlm = await generateDirectorScriptWithByok(
+              {
+                provider,
+                apiKey,
+                model: body.model,
+                baseUrl: body.baseUrl,
+                prompt,
+                contextSummary: `Slides: ${deck.slides.map((s) => s.id).join(", ")}`,
+                signal: abortCtrl.signal,
+              },
+              { script: code, errorKind: errKind, errorMessage: errMsg },
+            );
+            llmMs += retryLlm.llmMs;
+            if (retryLlm.ok && retryLlm.script) {
+              code = retryLlm.script;
+              result = await executeFormaScript(code, structuredClone(deck), sources);
+              if (result.ok) inferredBadges.push("Repaired 1/1");
+            }
+          }
+          const execElapsed = Math.max(2, Math.round(performance.now() - tExec0));
+
+          if (!result.ok) {
+            return {
+              status: 200,
+              payload: {
+                ok: false,
+                providerUsed: provider,
+                attempts,
+                repairDiagnostic,
+                execution: {
+                  id: `exec_${Date.now()}`,
+                  prompt,
+                  status: "error",
+                  summary: result.error ?? "Execution blocked",
+                  durationMs: Math.round(performance.now() - tTotal0),
+                  phaseTimings: { planningMs: llmMs, shapesMs: execElapsed, lintingMs: 0, motionMs: 0 },
+                  script: code,
+                  touchedSlides: [],
+                  lintErrors: result.lintErrors,
+                  lintWarnings: result.lintWarnings,
+                },
+                ...buildStatePayload(beforeDeck, projectDir, historyStack.length, redoStack.length),
+              },
+            };
+          }
+
+          pushHistory(prompt.slice(0, 40) || "AI Director edit", beforeDeck);
+          fs.writeFileSync(deckPath, JSON.stringify(result.deck, null, 2), "utf-8");
+
+          const afterState = buildStatePayload(result.deck, projectDir, historyStack.length, redoStack.length);
+          const afterCompiled = afterState.compiledSlides;
+          const touchedSlides = result.deck.slides
+            .filter((s) => {
+              const prev = beforeDeck.slides.find((b) => b.id === s.id);
+              return !prev || JSON.stringify(prev) !== JSON.stringify(s);
+            })
+            .map((s) => {
+              const badges = [...inferredBadges];
+              if (s.mode === "native" && s.morphFrom && !badges.includes("+Morph")) badges.push("+Morph");
+              if (s.mode === "native" && s.autoHealedFrom) badges.push("Auto-Healed");
+              if (result.lintWarnings.some((w) => w.slideId === s.id && w.slot === "auto-heal") && !badges.includes("Auto-Healed")) {
+                badges.push("Auto-Healed");
+              }
+              return {
+                id: s.id,
+                beforeCompiled: beforeCompiled[s.id] ?? null,
+                afterCompiled: afterCompiled[s.id] ?? null,
+                badges: badges.slice(0, 3),
+              };
+            });
+
+          const totalMs = Math.max(4, Math.round(performance.now() - tTotal0));
+          const shapesMs = Math.max(1, Math.round(execElapsed * 0.45));
+          const lintingMs = Math.max(1, Math.round(execElapsed * 0.35));
+          const motionMs = Math.max(1, totalMs - llmMs - shapesMs - lintingMs);
+
+          return {
+            status: 200,
+            payload: {
+              ok: true,
+              providerUsed: provider,
+              attempts,
+              repairDiagnostic,
+              metrics: { llmMs, sandboxMs: execElapsed, inputTokens, outputTokens },
               execution: {
                 id: `exec_${Date.now()}`,
                 prompt,
-                status: "error",
-                summary: result.error ?? "Execution blocked",
-                durationMs: Math.round(performance.now() - tTotal0),
-                phaseTimings: { planningMs, shapesMs: execElapsed, lintingMs: 0, motionMs: 0 },
-                script: plan.code,
-                touchedSlides: [],
-                lintErrors: result.lintErrors,
+                status: result.lintWarnings.length > 0 ? "healed" : "success",
+                summary,
+                durationMs: totalMs,
+                phaseTimings: { planningMs: llmMs, shapesMs, lintingMs, motionMs },
+                script: code,
+                touchedSlides,
+                lintErrors: [],
                 lintWarnings: result.lintWarnings,
               },
-              ...buildStatePayload(beforeDeck, projectDir, historyStack.length),
-            }),
-          );
-          return;
-        }
-
-        pushHistory(prompt.slice(0, 40) || "AI Director edit", beforeDeck);
-        fs.writeFileSync(deckPath, JSON.stringify(result.deck, null, 2), "utf-8");
-
-        const afterState = buildStatePayload(result.deck, projectDir, historyStack.length);
-        const afterCompiled = afterState.compiledSlides;
-
-        // Compute touched slides diff for mini-thumbnail Before/After comparison
-        const touchedSlides = result.deck.slides
-          .filter((s) => {
-            const prev = beforeDeck.slides.find((b) => b.id === s.id);
-            return !prev || JSON.stringify(prev) !== JSON.stringify(s);
-          })
-          .map((s) => {
-            const badges = [...plan.inferredBadges];
-            if (s.mode === "native" && s.morphFrom && !badges.includes("+Morph")) {
-              badges.push("+Morph");
-            }
-            if (s.mode === "native" && s.autoHealedFrom) {
-              badges.push("Auto-Healed");
-            }
-            if (result.lintWarnings.some((w) => w.slideId === s.id && w.slot === "auto-heal")) {
-              if (!badges.includes("Auto-Healed")) badges.push("Auto-Healed");
-            }
-            return {
-              id: s.id,
-              beforeCompiled: beforeCompiled[s.id] ?? null,
-              afterCompiled: afterCompiled[s.id] ?? null,
-              badges: badges.slice(0, 3),
-            };
-          });
-
-        const totalMs = Math.max(4, Math.round(performance.now() - tTotal0));
-        const shapesMs = Math.max(1, Math.round(execElapsed * 0.45));
-        const lintingMs = Math.max(1, Math.round(execElapsed * 0.35));
-        const motionMs = Math.max(1, totalMs - planningMs - shapesMs - lintingMs);
-
-        res.writeHead(200, { "Content-Type": "application/json" });
-        res.end(
-          JSON.stringify({
-            ok: true,
-            execution: {
-              id: `exec_${Date.now()}`,
-              prompt,
-              status: result.lintWarnings.length > 0 ? "healed" : "success",
-              summary: plan.summary,
-              durationMs: totalMs,
-              phaseTimings: { planningMs, shapesMs, lintingMs, motionMs },
-              script: plan.code,
-              touchedSlides,
-              lintErrors: [],
-              lintWarnings: result.lintWarnings,
+              ...afterState,
             },
-            ...afterState,
-          }),
-        );
+          };
+        });
+
+        res.writeHead(out.status, { "Content-Type": "application/json" });
+        res.end(JSON.stringify(out.payload));
         return;
       }
 
@@ -958,6 +1377,141 @@ export async function startStudioServer(
             ...buildStatePayload(restored, projectDir, historyStack.length),
           }),
         );
+        return;
+      }
+
+      if (urlPath === "/api/redo" && req.method === "POST") {
+        const snap = redoStack.pop();
+        const { deckPath, deck } = loadOrCreateDeck(projectDir);
+        if (snap) {
+          historyStack.push({ id: `hist_${Date.now()}`, label: snap.label, timestamp: new Date().toISOString(), deck: structuredClone(deck) });
+          fs.writeFileSync(deckPath, JSON.stringify(snap.deck, null, 2), "utf-8");
+        }
+        const restored = snap ? snap.deck : deck;
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ ok: Boolean(snap), ...buildStatePayload(restored, projectDir, historyStack.length, redoStack.length) }));
+        return;
+      }
+
+      if (urlPath === "/api/slides" && req.method === "POST") {
+        const body = JSON.parse(await readBody(req)) as { archetype?: string; afterSlideId?: string };
+        const arch = ArchetypeSchema.parse(body.archetype ?? "two-column");
+        const { deckPath, deck } = loadOrCreateDeck(projectDir);
+        pushHistory(`Add ${arch} slide`, deck);
+        const nextNum = deck.slides.length + 1;
+        const newId = `s${String(nextNum).padStart(2, "0")}_${Date.now().toString(36).slice(-3)}`;
+        const defaultSlots: Record<string, unknown> =
+          arch === "title"
+            ? { eyebrow: `${String(nextNum).padStart(2, "0")} / COVER`, title: "New Presentation", subtitle: "Created in Forma Browser Studio" }
+            : arch === "metric-cards"
+              ? { eyebrow: `${String(nextNum).padStart(2, "0")} / METRICS`, heading: "Key Metrics", cards: [{ label: "ARR", value: "$12.4M", delta: "+28% YoY" }, { label: "NRR", value: "124%", delta: "Net Expansion" }, { label: "Margin", value: "82%", delta: "Gross Margin" }] }
+              : arch === "comparison"
+                ? { eyebrow: `${String(nextNum).padStart(2, "0")} / COMPARISON`, heading: "Option Comparison", columns: ["Dimension", "Baseline", "Forma"], rows: [["Speed", "10 min", "< 2 sec"], ["Links", "Static", "Live"]] }
+                : arch === "diagram"
+                  ? { eyebrow: `${String(nextNum).padStart(2, "0")} / FLOW`, heading: "System Flow", diagramType: "flow", flowSpec: "Input [sliders] -> Engine [calculator] => Output [presentation]" }
+                  : arch === "canvas"
+                    ? { eyebrow: `${String(nextNum).padStart(2, "0")} / CANVAS`, heading: "Modular Canvas", blocks: [{ col: 1, row: 1, colSpan: 6, rowSpan: 6, kind: "callout", title: "Thesis", body: "Double-click any text to edit inline." }, { col: 7, row: 1, colSpan: 6, rowSpan: 6, kind: "bullets", title: "Key Points", items: ["100% free browser editing", "Native PowerPoint export"] }] }
+                    : { eyebrow: `${String(nextNum).padStart(2, "0")} / OVERVIEW`, heading: "New Slide", left: { title: "Left Column", body: "Double-click to edit." }, right: { title: "Right Column", bullets: ["Point 1", "Point 2"] } };
+        const created = {
+          id: newId,
+          mode: "native" as const,
+          lockedByHuman: false,
+          archetype: arch,
+          slots: defaultSlots,
+          ...(deck.combo ? { combo: deck.combo } : {}),
+        };
+        const afterIdx = body.afterSlideId ? deck.slides.findIndex((s) => s.id === body.afterSlideId) : -1;
+        if (afterIdx >= 0) deck.slides.splice(afterIdx + 1, 0, created as DeckDocument["slides"][number]);
+        else deck.slides.push(created as DeckDocument["slides"][number]);
+        fs.writeFileSync(deckPath, JSON.stringify(deck, null, 2), "utf-8");
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ ok: true, createdId: newId, ...buildStatePayload(deck, projectDir, historyStack.length, redoStack.length) }));
+        return;
+      }
+
+      if (urlPath.startsWith("/api/slides/") && urlPath.endsWith("/duplicate") && req.method === "POST") {
+        const slideId = decodeURIComponent(urlPath.slice("/api/slides/".length, -"/duplicate".length));
+        const { deckPath, deck } = loadOrCreateDeck(projectDir);
+        const idx = deck.slides.findIndex((s) => s.id === slideId);
+        if (idx === -1) {
+          res.writeHead(404, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ error: `Slide ${slideId} not found` }));
+          return;
+        }
+        pushHistory(`Duplicate ${slideId}`, deck);
+        const copy = structuredClone(deck.slides[idx]);
+        copy.id = `${slideId}_copy_${Date.now().toString(36).slice(-3)}`;
+        copy.lockedByHuman = false;
+        deck.slides.splice(idx + 1, 0, copy);
+        fs.writeFileSync(deckPath, JSON.stringify(deck, null, 2), "utf-8");
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ ok: true, createdId: copy.id, ...buildStatePayload(deck, projectDir, historyStack.length, redoStack.length) }));
+        return;
+      }
+
+      if (urlPath.startsWith("/api/slides/") && req.method === "DELETE") {
+        const slideId = decodeURIComponent(urlPath.slice("/api/slides/".length));
+        const { deckPath, deck } = loadOrCreateDeck(projectDir);
+        if (deck.slides.length <= 1) {
+          res.writeHead(400, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ error: "Cannot delete the last slide." }));
+          return;
+        }
+        const idx = deck.slides.findIndex((s) => s.id === slideId);
+        if (idx === -1) {
+          res.writeHead(404, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ error: `Slide ${slideId} not found` }));
+          return;
+        }
+        pushHistory(`Delete ${slideId}`, deck);
+        deck.slides.splice(idx, 1);
+        fs.writeFileSync(deckPath, JSON.stringify(deck, null, 2), "utf-8");
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ ok: true, ...buildStatePayload(deck, projectDir, historyStack.length, redoStack.length) }));
+        return;
+      }
+
+      if (urlPath.startsWith("/api/slides/") && req.method === "PATCH") {
+        const slideId = decodeURIComponent(urlPath.slice("/api/slides/".length));
+        const body = JSON.parse(await readBody(req)) as PatchSlideRequest;
+        const { deckPath, deck } = loadOrCreateDeck(projectDir);
+        const curRev = computeRevision(deck);
+        if (body.expectedRevision && body.expectedRevision !== curRev) {
+          res.writeHead(409, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ error: { code: "REVISION_CONFLICT", message: "Slide changed concurrently.", recoverable: true, latestRevision: curRev } }));
+          return;
+        }
+        const slide = deck.slides.find((s) => s.id === slideId);
+        if (!slide) {
+          res.writeHead(404, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ error: `Slide ${slideId} not found` }));
+          return;
+        }
+        if (body.origin === "director" && slide.lockedByHuman) {
+          res.writeHead(423, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ error: { code: "LOCKED_BY_HUMAN", message: `Slide ${slideId} is locked.`, recoverable: true } }));
+          return;
+        }
+        pushHistory(`Patch ${slideId}`, deck);
+        for (const op of body.ops as SlidePatchOp[]) {
+          if (op.kind === "set-lock") {
+            slide.lockedByHuman = op.lockedByHuman;
+          } else if (op.kind === "set-notes" && slide.mode === "native") {
+            (slide.slots as Record<string, unknown>).notes = op.notes;
+          } else if (op.kind === "patch-slot" && slide.mode === "native") {
+            setNestedSlotValue(slide.slots as Record<string, unknown>, op.slotPath, op.rawTemplate);
+          } else if (op.kind === "patch-flow-node" && slide.mode === "native") {
+            const nodes = (slide.slots as Record<string, unknown>).nodes as Array<{ id: string; label: string; sublabel?: string }> | undefined;
+            const n = nodes?.find((item) => item.id === op.flowNodeId);
+            if (n) {
+              n.label = op.label;
+              if (op.sublabel !== undefined) n.sublabel = op.sublabel;
+            }
+          }
+        }
+        fs.writeFileSync(deckPath, JSON.stringify(deck, null, 2), "utf-8");
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ ok: true, ...buildStatePayload(deck, projectDir, historyStack.length, redoStack.length) }));
         return;
       }
 
@@ -1165,6 +1719,14 @@ export async function startStudioServer(
       const filePath = path.join(distStudio, safeRel);
       if (fs.existsSync(filePath) && fs.statSync(filePath).isFile()) {
         const ext = path.extname(filePath);
+        if (ext === ".html") {
+          const html = fs
+            .readFileSync(filePath, "utf-8")
+            .replace("</head>", `<script>window.__FORMA_SESSION__=${JSON.stringify(sessionToken)};</script></head>`);
+          res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+          res.end(html);
+          return;
+        }
         res.writeHead(200, { "Content-Type": MIME_TYPES[ext] ?? "application/octet-stream" });
         fs.createReadStream(filePath).pipe(res);
         return;
@@ -1172,16 +1734,23 @@ export async function startStudioServer(
 
       const fallbackHtml = path.join(distStudio, "index.html");
       if (fs.existsSync(fallbackHtml)) {
+        const html = fs
+          .readFileSync(fallbackHtml, "utf-8")
+          .replace("</head>", `<script>window.__FORMA_SESSION__=${JSON.stringify(sessionToken)};</script></head>`);
         res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
-        fs.createReadStream(fallbackHtml).pipe(res);
+        res.end(html);
         return;
       }
 
       res.writeHead(404, { "Content-Type": "text/plain" });
       res.end("Studio bundle not built. Run `pnpm build:studio` inside mcp/.");
     } catch (err) {
-      res.writeHead(500, { "Content-Type": "application/json" });
-      res.end(JSON.stringify({ error: err instanceof Error ? err.message : String(err) }));
+      if (!res.headersSent) {
+        res.writeHead(500, { "Content-Type": "application/json" });
+      }
+      if (!res.writableEnded) {
+        res.end(JSON.stringify({ error: err instanceof Error ? err.message : String(err) }));
+      }
     }
   });
 

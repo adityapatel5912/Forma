@@ -1,5 +1,7 @@
 import { useState } from "react";
+import type { AiKeyConfig } from "../lib/aiKeys.js";
 import type { ComboInfo, ExecutionRecord, SlideModel } from "../types.js";
+import { ByokKeyVault } from "./ByokKeyVault.js";
 import { SlideCanvas } from "./SlideCanvas.js";
 
 interface AiDirectorProps {
@@ -12,6 +14,8 @@ interface AiDirectorProps {
   sources: string[];
   selectedSlideId: string;
   canRevert: boolean;
+  byokConfig: AiKeyConfig;
+  onChangeByok: (next: AiKeyConfig) => void;
   onSelectSlide: (slideId: string) => void;
   onSelectCombo: (comboId: string) => void;
   onRevert: () => void;
@@ -20,6 +24,7 @@ interface AiDirectorProps {
     mode: "create" | "surgical";
     comboId: string;
     contextRefs: string[];
+    forceLocalFallback?: boolean;
   }) => void;
 }
 
@@ -50,6 +55,8 @@ export function AiDirector({
   sources,
   selectedSlideId,
   canRevert,
+  byokConfig,
+  onChangeByok,
   onSelectSlide,
   onSelectCombo,
   onRevert,
@@ -114,6 +121,10 @@ export function AiDirector({
 
   return (
     <div style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0, padding: 12, gap: 10 }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+        <span style={{ fontSize: 11.5, fontWeight: 700, color: "var(--ink-secondary)" }}>AI Director</span>
+        <ByokKeyVault config={byokConfig} onChange={onChangeByok} />
+      </div>
       {/* Action Feed or High-Craft Empty State */}
       <div style={{ flex: 1, overflowY: "auto", display: "flex", flexDirection: "column", gap: 12, paddingRight: 2 }}>
         {executions.length === 0 && !running ? (
@@ -250,6 +261,28 @@ export function AiDirector({
                     <div style={{ fontSize: 12, color: "var(--ink-secondary)", lineHeight: 1.4 }}>
                       {ex.summary}
                     </div>
+
+                    {ex.status === "error" && (
+                      <div>
+                        <button
+                          type="button"
+                          data-testid="run-local-fallback-btn"
+                          className="forma-btn"
+                          onClick={() =>
+                            onRunPrompt({
+                              prompt: ex.prompt,
+                              mode,
+                              comboId: composerCombo,
+                              contextRefs,
+                              forceLocalFallback: true,
+                            })
+                          }
+                          style={{ padding: "3px 8px", fontSize: 11, color: "var(--accent-coral)" }}
+                        >
+                          Run in $0 Local Mode instead
+                        </button>
+                      </div>
+                    )}
 
                     {/* Timing Bar */}
                     <div

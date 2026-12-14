@@ -18,6 +18,7 @@ import { createSheetEngineAdapter } from "../core/sheets/adapter.js";
 import { listSheetCombos, type SheetComboPreset } from "../core/sheets/combos.js";
 import type { CellValue } from "../core/sheets/commands.js";
 import { compileWorkbook } from "../core/sheets/compiler.js";
+import { evaluateWorkbookLive, type EvalCellStatus } from "../core/sheets/eval.js";
 import { formatCellForWidth } from "../core/sheets/linter.js";
 import { normalizeComboId } from "../core/sheets/normalizer.js";
 import {
@@ -45,6 +46,15 @@ export interface GridCellSnapshot {
   numberFormat?: string;
   borderTop?: "thin" | "medium";
   borderBottom?: "thin" | "medium" | "double";
+  colSpan?: number;
+  rowSpan?: number;
+  mergedSkip?: boolean;
+  mergeAnchor?: { row: number; col: number };
+  dataBarPct?: number;
+  dataBarColor?: string;
+  monospace?: boolean;
+  evalStatus?: EvalCellStatus;
+  publishedLinkKeys?: string[];
 }
 
 export interface SheetChartSnapshot {
@@ -220,6 +230,24 @@ export function buildSheetsStatePayload(
   historyCount = 0,
 ): SheetsStatePayload {
   const compiled = compileWorkbook(workbook);
+  const liveEval = evaluateWorkbookLive(workbook, {
+    comboId: compiled.combo.id,
+    previousCached: compiled.evaluatedCells,
+    accentColor: compiled.combo.palette.accent,
+  });
+  const manifest = loadProjectManifest(_projectDir);
+  const linkKeysByCell = new Map<string, string[]>();
+  if (manifest?.links) {
+    for (const [key, entry] of Object.entries(manifest.links)) {
+      if (entry.source?.sheet && entry.source?.ref) {
+        const refClean = entry.source.ref.replace(/\$/g, "").toUpperCase();
+        const k = `${entry.source.sheet}!${refClean}`;
+        const list = linkKeysByCell.get(k) ?? [];
+        list.push(key);
+        linkKeysByCell.set(k, list);
+      }
+    }
+  }
   const gridBySheet = new Map<string, SheetGridView>();
 
   for (const sheet of workbook.sheets) {
@@ -254,7 +282,9 @@ export function buildSheetsStatePayload(
           sheetSpec.lockedRanges.some((r) => cellInRange(cmd.cell, normalizeRangeRef(r))));
 
       const evalKey = `${cmd.sheet}!${cmd.cell.toUpperCase()}`;
-      const evalVal = compiled.evaluatedCells[evalKey] ?? cmd.value ?? null;
+      const evalVal = liveEval.cells[evalKey] ?? compiled.evaluatedCells[evalKey] ?? cmd.value ?? null;
+      const barInfo = liveEval.dataBars[evalKey];
+      const evalStatus = liveEval.cellMeta[evalKey]?.evalStatus ?? "ok";
       const rawVal: CellValue = cmd.formula ?? cmd.value ?? null;
       const isFormula = typeof cmd.formula === "string" && cmd.formula.startsWith("=");
       const isCrossSheet = Boolean(isFormula && cmd.formula!.includes("!"));
@@ -286,7 +316,55 @@ export function buildSheetsStatePayload(
         numberFormat: cmd.numberFormat,
         borderTop: cmd.borderTop,
         borderBottom: cmd.borderBottom,
+        ...(barInfo ? { dataBarPct: barInfo.pct, dataBarColor: barInfo.color } : {}),
+        ...(cmd.fontName?.toLowerCase().includes("mono") ? { monospace: true } : {}),
+        evalStatus,
+        ...(linkKeysByCell.has(evalKey) ? { publishedLinkKeys: linkKeysByCell.get(evalKey) } : {}),
       };
+    } else if (cmd.op === "range.merge") {
+      const view = gridBySheet.get(cmd.sheet);
+      if (!view) continue;
+      const colon = cmd.range.indexOf(":");
+      if (colon === -1) continue;
+      const start = parseCellRef(cmd.range.slice(0, colon));
+      const end = parseCellRef(cmd.range.slice(colon + 1));
+      if (!start || !end) continue;
+      const r1 = Math.min(start.row, end.row);
+      const r2 = Math.max(start.row, end.row);
+      const c1 = Math.min(start.col, end.col);
+      const c2 = Math.max(start.col, end.col);
+      const colSpan = c2 - c1 + 1;
+      const rowSpan = r2 - r1 + 1;
+      const anchorA1 = `${colIndexToLetter(c1)}${r1}`;
+      const existingAnchor = view.cells[anchorA1];
+      if (existingAnchor) {
+        existingAnchor.colSpan = colSpan;
+        existingAnchor.rowSpan = rowSpan;
+      }
+      for (let r = r1; r <= r2; r += 1) {
+        for (let c = c1; c <= c2; c += 1) {
+          if (r === r1 && c === c1) continue;
+          const a1 = `${colIndexToLetter(c)}${r}`;
+          const prev = view.cells[a1];
+          view.cells[a1] = {
+            ...(prev ?? {
+              a1,
+              row: r,
+              col: c,
+              raw: null,
+              evaluated: null,
+              formatted: "",
+              isFormula: false,
+              isCrossSheet: false,
+              isInput: false,
+              locked: false,
+              bold: false,
+            }),
+            mergedSkip: true,
+            mergeAnchor: { row: r1, col: c1 },
+          };
+        }
+      }
     } else if (cmd.op === "insert.chart") {
       const view = gridBySheet.get(cmd.sheet);
       if (!view) continue;

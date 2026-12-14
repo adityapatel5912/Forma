@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { buildStudioHeaders, type AiKeyConfig } from "../lib/aiKeys.js";
 import type {
   GridCellSnapshot,
   SheetChartSnapshot,
@@ -8,11 +9,15 @@ import type {
   SheetsStatePayload,
 } from "../types.js";
 import { BrandMark } from "./BrandMark.js";
+import { ByokKeyVault } from "./ByokKeyVault.js";
 
 interface SheetsStudioProps {
   state: SheetsStatePayload;
+  byokConfig: AiKeyConfig;
+  onChangeByok: (next: AiKeyConfig) => void;
   onUpdateState: (next: SheetsStatePayload) => void;
   onSyncTrigger?: () => void;
+  onJumpToSlide?: (slideId: string) => void;
   onToast: (msg: string) => void;
 }
 
@@ -137,7 +142,7 @@ const SHEET_STARTER_CHIPS = [
   "Update growth driver to 28%",
 ];
 
-export function SheetsStudio({ state, onUpdateState, onSyncTrigger, onToast }: SheetsStudioProps) {
+export function SheetsStudio({ state, byokConfig, onChangeByok, onUpdateState, onSyncTrigger, onJumpToSlide, onToast }: SheetsStudioProps) {
   const [activeSheetName, setActiveSheetName] = useState<string>(
     state.grids[0]?.name ?? "Summary",
   );
@@ -173,11 +178,52 @@ export function SheetsStudio({ state, onUpdateState, onSyncTrigger, onToast }: S
     }
   }, [cellData, selectedCell, activeSheetName]);
 
-  const handleSelectCell = (a1: string) => {
-    setSelectedCell(a1);
+  const [selectedCells, setSelectedCells] = useState<string[]>(["B2"]);
+
+  const handleSelectCell = (a1: string, extendSelection = false) => {
+    const cell = activeGrid?.cells[a1];
+    const targetA1 =
+      cell?.mergedSkip && cell.mergeAnchor
+        ? `${colIndexToLetter(cell.mergeAnchor.col)}${cell.mergeAnchor.row}`
+        : a1;
+    setSelectedCell(targetA1);
+    setSelectedCells((prev) => (extendSelection ? (prev.includes(targetA1) ? prev : [...prev, targetA1]) : [targetA1]));
     if (activeGrid) {
-      const chip = `@${activeGrid.name}!${a1}`;
+      const chip = `@${activeGrid.name}!${targetA1}`;
       setContextRefs((prev) => (prev.includes(chip) ? prev : [...prev.slice(-2), chip]));
+    }
+  };
+
+  const handleSheetMutate = async (op: Record<string, unknown>, force = false) => {
+    const res = await fetch("/api/sheets/mutate", {
+      method: "POST",
+      headers: buildStudioHeaders(byokConfig),
+      body: JSON.stringify({ op, force }),
+    });
+    const data = await res.json();
+    if (!res.ok || !data.ok) {
+      onToast(data.error?.message ?? "Mutation blocked");
+      return;
+    }
+    if (data.sheetsState) onUpdateState(data.sheetsState as SheetsStatePayload);
+    if (onSyncTrigger) onSyncTrigger();
+    onToast(`Applied ${String(op.kind)}`);
+  };
+
+  const handleImportXlsxFile = async (file: File) => {
+    const buf = await file.arrayBuffer();
+    const bytes = new Uint8Array(buf);
+    let bin = "";
+    for (let i = 0; i < bytes.length; i += 1) bin += String.fromCharCode(bytes[i]);
+    const res = await fetch("/api/sheets/import", {
+      method: "POST",
+      headers: buildStudioHeaders(byokConfig),
+      body: JSON.stringify({ fileName: file.name, base64: btoa(bin) }),
+    });
+    const data = (await res.json()) as { ok: boolean; warnings?: string[]; sheetsState?: SheetsStatePayload };
+    if (data.ok && data.sheetsState) {
+      onUpdateState(data.sheetsState);
+      onToast(data.warnings?.length ? `Imported ${file.name} (${data.warnings.length} notes)` : `Imported ${file.name}`);
     }
   };
 
@@ -187,7 +233,7 @@ export function SheetsStudio({ state, onUpdateState, onSyncTrigger, onToast }: S
     const numeric = raw !== "" && !raw.startsWith("=") && Number.isFinite(Number(raw)) ? Number(raw) : raw;
     const res = await fetch("/api/sheets/cell", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: buildStudioHeaders(byokConfig),
       body: JSON.stringify({ sheet: activeGrid.name, cell: selectedCell, value: numeric }),
     });
     const data = await res.json();
@@ -196,6 +242,7 @@ export function SheetsStudio({ state, onUpdateState, onSyncTrigger, onToast }: S
       return;
     }
     onUpdateState(data as SheetsStatePayload);
+    if (onSyncTrigger) onSyncTrigger();
     onToast(`Updated ${activeGrid.name}!${selectedCell}`);
   };
 
@@ -267,11 +314,14 @@ export function SheetsStudio({ state, onUpdateState, onSyncTrigger, onToast }: S
     try {
       const res = await fetch("/api/sheets/director", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: buildStudioHeaders(byokConfig),
         body: JSON.stringify({
           prompt: text,
           comboId: state.combo.id,
           selectedSheet: activeGrid?.name,
+          provider: byokConfig.provider,
+          model: byokConfig.model,
+          baseUrl: byokConfig.baseUrl,
         }),
       });
       const data = (await res.json()) as {
@@ -352,6 +402,20 @@ export function SheetsStudio({ state, onUpdateState, onSyncTrigger, onToast }: S
               ? `✓ ${effectiveState.audit.formulaCount} formulas · 0 errors`
               : `${effectiveState.audit.errors.length} formula error(s)`}
           </span>
+
+          <label className="forma-btn" style={{ cursor: "pointer" }} title="Import .xlsx">
+            Import .xlsx
+            <input
+              type="file"
+              accept=".xlsx"
+              style={{ display: "none" }}
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f) void handleImportXlsxFile(f);
+                e.currentTarget.value = "";
+              }}
+            />
+          </label>
 
           <button
             data-testid="export-xlsx-btn"
@@ -561,7 +625,8 @@ export function SheetsStudio({ state, onUpdateState, onSyncTrigger, onToast }: S
                           {Array.from({ length: colCount }, (_, ci) => {
                             const a1 = `${colIndexToLetter(ci + 1)}${rowNum}`;
                             const cell = activeGrid?.cells[a1];
-                            const isSelected = selectedCell === a1;
+                            if (cell?.mergedSkip) return null;
+                            const isSelected = selectedCell === a1 || selectedCells.includes(a1);
                             const textColor = cell?.isCrossSheet
                               ? effectiveState.combo.palette.linkInk
                               : cell?.isFormula
@@ -569,15 +634,23 @@ export function SheetsStudio({ state, onUpdateState, onSyncTrigger, onToast }: S
                                 : cell?.isInput
                                   ? effectiveState.combo.palette.inputInk
                                   : cell?.fontColor ?? "#111214";
+                            const baseBg = cell?.fillColor ?? "#FFFFFF";
+                            const bg =
+                              typeof cell?.dataBarPct === "number" && cell.dataBarPct > 0
+                                ? `linear-gradient(90deg, ${cell.dataBarColor ?? "#16A34A"}26 ${cell.dataBarPct}%, ${baseBg} ${cell.dataBarPct}%)`
+                                : baseBg;
                             return (
                               <td
                                 key={a1}
-                                onClick={() => handleSelectCell(a1)}
+                                colSpan={cell?.colSpan}
+                                rowSpan={cell?.rowSpan}
+                                onClick={(e) => handleSelectCell(a1, e.shiftKey)}
                                 style={{
                                   padding: "5px 8px",
                                   minWidth: 96,
-                                  background: cell?.fillColor ?? "#FFFFFF",
+                                  background: bg,
                                   color: textColor,
+                                  fontFamily: cell?.monospace ? "var(--font-mono)" : undefined,
                                   fontWeight: cell?.bold ? 700 : 400,
                                   textAlign: typeof cell?.evaluated === "number" ? "right" : "left",
                                   fontVariantNumeric: "tabular-nums",
@@ -612,6 +685,18 @@ export function SheetsStudio({ state, onUpdateState, onSyncTrigger, onToast }: S
                                 {cell?.locked && (
                                   <span style={{ fontSize: 9, color: "#C9A961", marginRight: 4 }} title="Locked by human">
                                     🔒
+                                  </span>
+                                )}
+                                {cell?.publishedLinkKeys && cell.publishedLinkKeys.length > 0 && (
+                                  <span
+                                    style={{ fontSize: 9, color: "#E84D37", marginRight: 4, cursor: "pointer" }}
+                                    title={`Linked to Slides: ${cell.publishedLinkKeys.join(", ")}`}
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      if (onJumpToSlide) onJumpToSlide("s02");
+                                    }}
+                                  >
+                                    🔗
                                   </span>
                                 )}
                                 {cell?.formatted ?? ""}
@@ -670,6 +755,52 @@ export function SheetsStudio({ state, onUpdateState, onSyncTrigger, onToast }: S
                 </button>
               );
             })}
+            <button
+              type="button"
+              data-testid="sheets-add-tab-btn"
+              className="forma-btn"
+              onClick={() => void handleSheetMutate({ kind: "add-tab", name: `Sheet${effectiveState.grids.length + 1}` })}
+              style={{ padding: "3px 8px", fontSize: 11 }}
+            >
+              + Tab
+            </button>
+            {activeGrid && (
+              <>
+                <button
+                  type="button"
+                  className="forma-btn"
+                  onClick={() => void handleSheetMutate({ kind: "insert-rows", tabId: activeGrid.name, atRow: activeGrid.maxRow, count: 1 })}
+                  style={{ padding: "3px 8px", fontSize: 11 }}
+                >
+                  + Row
+                </button>
+                <button
+                  type="button"
+                  className="forma-btn"
+                  onClick={() => void handleSheetMutate({ kind: "insert-cols", tabId: activeGrid.name, atCol: activeGrid.maxCol, count: 1 })}
+                  style={{ padding: "3px 8px", fontSize: 11 }}
+                >
+                  + Col
+                </button>
+              </>
+            )}
+            {(() => {
+              const nums = selectedCells
+                .map((id) => activeGrid?.cells[id]?.evaluated)
+                .filter((v): v is number => typeof v === "number" && Number.isFinite(v));
+              if (nums.length < 2) return null;
+              const sum = nums.reduce((a, b) => a + b, 0);
+              const avg = sum / nums.length;
+              return (
+                <span
+                  data-testid="sheets-quick-agg"
+                  className="forma-pill forma-mono"
+                  style={{ marginLeft: "auto", fontSize: 10.5 }}
+                >
+                  SUM {sum.toFixed(2)} · AVG {avg.toFixed(2)} · COUNT {nums.length}
+                </span>
+              );
+            })()}
           </div>
         </div>
 
@@ -682,14 +813,18 @@ export function SheetsStudio({ state, onUpdateState, onSyncTrigger, onToast }: S
               display: "flex",
               justifyContent: "space-between",
               alignItems: "center",
+              gap: 6,
             }}
           >
-            <span style={{ fontWeight: 600, fontSize: 12.5 }}>Editorial AI Director · Sheets</span>
-            {state.canRevert && (
-              <button className="forma-btn" style={{ padding: "3px 8px", fontSize: 11 }} onClick={handleRevert}>
-                ↺ Revert
-              </button>
-            )}
+            <span style={{ fontWeight: 600, fontSize: 12 }}>AI Director · Sheets</span>
+            <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+              <ByokKeyVault config={byokConfig} onChange={onChangeByok} />
+              {state.canRevert && (
+                <button className="forma-btn" style={{ padding: "3px 8px", fontSize: 11 }} onClick={handleRevert}>
+                  ↺ Revert
+                </button>
+              )}
+            </div>
           </div>
 
           <div style={{ flex: 1, overflowY: "auto", padding: 12, display: "flex", flexDirection: "column", gap: 10 }}>

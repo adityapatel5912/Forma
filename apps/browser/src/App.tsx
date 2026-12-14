@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { buildStudioHeaders, loadAiKeyConfig, type AiKeyConfig } from "./lib/aiKeys.js";
 import { AiDirector } from "./components/AiDirector.js";
 import { BrandMark } from "./components/BrandMark.js";
 import { ComboGallery } from "./components/ComboGallery.js";
@@ -48,10 +49,25 @@ export function App() {
   const [scrubberPlaying, setScrubberPlaying] = useState(false);
   const [presentMode, setPresentMode] = useState(false);
 
-  // Editorial AI Director State
+  // Editorial AI Director & BYOK State
+  const [byokConfig, setByokConfig] = useState<AiKeyConfig>(() => loadAiKeyConfig());
   const [executions, setExecutions] = useState<ExecutionRecord[]>([]);
   const [directorRunning, setDirectorRunning] = useState(false);
   const [directorStep, setDirectorStep] = useState(0);
+
+  // Google Slides-like Filmstrip CRUD, HTML Overlay Portal Inline Editor & Presenter Notes
+  const [showAddSlideMenu, setShowAddSlideMenu] = useState(false);
+  const [inlineEdit, setInlineEdit] = useState<{
+    slideId: string;
+    slotPath: string;
+    rawTemplate: string;
+    resolvedText: string;
+    draft: string;
+    rect: { left: number; top: number; width: number; height: number };
+    fontSizePx: number;
+    fontFace: string;
+    color: string;
+  } | null>(null);
 
   // Canvas-Anchored Ctrl+K Floating Prompt
   const [selectedElement, setSelectedElement] = useState<CompiledElement | null>(null);
@@ -218,6 +234,7 @@ export function App() {
     mode: "create" | "surgical";
     comboId: string;
     contextRefs: string[];
+    forceLocalFallback?: boolean;
   }) => {
     setDirectorRunning(true);
     setDirectorStep(0);
@@ -225,13 +242,24 @@ export function App() {
       setDirectorStep((prev) => Math.min(3, prev + 1));
     }, 65);
 
+    const activeCfg = opts.forceLocalFallback
+      ? { ...byokConfig, provider: "local-deterministic" as const, apiKey: "" }
+      : byokConfig;
+
     try {
       const res = await fetch("/api/director", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: buildStudioHeaders(activeCfg),
         body: JSON.stringify({
-          ...opts,
+          prompt: opts.prompt,
+          mode: opts.mode,
+          comboId: opts.comboId,
+          contextRefs: opts.contextRefs,
           selectedSlideId: selectedId,
+          expectedRevision: state?.revision,
+          provider: activeCfg.provider,
+          model: activeCfg.model,
+          baseUrl: activeCfg.baseUrl,
         }),
       });
       const data = (await res.json()) as StudioState & { execution: ExecutionRecord };
@@ -428,11 +456,17 @@ export function App() {
         {activeApp === "sheets" && sheetsState ? (
           <SheetsStudio
             state={sheetsState}
+            byokConfig={byokConfig}
+            onChangeByok={setByokConfig}
             onUpdateState={(next) => {
               setSheetsState(next);
               void refreshSuite();
             }}
             onSyncTrigger={() => void handleSyncAll()}
+            onJumpToSlide={(slideId) => {
+              setActiveApp("slides");
+              setSelectedId(slideId);
+            }}
             onToast={(m) => setStatusToast(m)}
           />
         ) : activeApp === "links" && suiteState ? (
@@ -614,9 +648,21 @@ export function App() {
             }}
           >
             {!filmstripCollapsed && (
-              <span className="forma-mono" style={{ fontWeight: 600, color: "var(--ink-secondary)" }}>
-                SLIDES ({state.deck.slides.length})
-              </span>
+              <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                <span className="forma-mono" style={{ fontWeight: 600, color: "var(--ink-secondary)" }}>
+                  SLIDES ({state.deck.slides.length})
+                </span>
+                <button
+                  type="button"
+                  data-testid="add-slide-btn"
+                  className="forma-btn"
+                  onClick={() => setShowAddSlideMenu((v) => !v)}
+                  style={{ padding: "1px 6px", fontSize: 10.5 }}
+                  title="Add New Slide"
+                >
+                  + New
+                </button>
+              </div>
             )}
             <button
               className="forma-btn"
@@ -627,6 +673,42 @@ export function App() {
               {filmstripCollapsed ? "▸" : "◂"}
             </button>
           </div>
+
+          {showAddSlideMenu && !filmstripCollapsed && (
+            <div
+              data-testid="add-slide-menu"
+              style={{
+                padding: 8,
+                borderBottom: "1px solid var(--card-border)",
+                background: "var(--chrome-bg)",
+                display: "grid",
+                gridTemplateColumns: "1fr 1fr",
+                gap: 4,
+              }}
+            >
+              {(["two-column", "canvas", "metric-cards", "comparison", "diagram", "title"] as const).map((arch) => (
+                <button
+                  key={arch}
+                  type="button"
+                  className="forma-btn"
+                  style={{ fontSize: 10, padding: "4px 6px", justifyContent: "center" }}
+                  onClick={async () => {
+                    setShowAddSlideMenu(false);
+                    const res = await fetch("/api/slides", {
+                      method: "POST",
+                      headers: buildStudioHeaders(byokConfig),
+                      body: JSON.stringify({ archetype: arch, afterSlideId: selectedId }),
+                    });
+                    const data = (await res.json()) as StudioState & { createdId?: string };
+                    syncState(data, data.createdId);
+                    setStatusToast(`Added ${arch} slide`);
+                  }}
+                >
+                  + {arch}
+                </button>
+              ))}
+            </div>
+          )}
 
           {!filmstripCollapsed && (
             <div style={{ flex: 1, overflowY: "auto", padding: 12, display: "flex", flexDirection: "column", gap: 0 }}>
@@ -701,6 +783,42 @@ export function App() {
                             style={{ padding: "2px 6px", fontSize: 10, background: "var(--card-bg)" }}
                           >
                             Remaster
+                          </button>
+                        )}
+                        <button
+                          className="forma-btn"
+                          onClick={async (e) => {
+                            e.stopPropagation();
+                            const res = await fetch(`/api/slides/${encodeURIComponent(s.id)}/duplicate`, {
+                              method: "POST",
+                              headers: buildStudioHeaders(byokConfig),
+                            });
+                            const data = (await res.json()) as StudioState & { createdId?: string };
+                            syncState(data, data.createdId);
+                            setStatusToast(`Duplicated ${s.id}`);
+                          }}
+                          style={{ padding: "2px 5px", fontSize: 10, background: "var(--card-bg)" }}
+                          title="Duplicate slide"
+                        >
+                          ⧉
+                        </button>
+                        {state.deck.slides.length > 1 && (
+                          <button
+                            className="forma-btn"
+                            onClick={async (e) => {
+                              e.stopPropagation();
+                              const res = await fetch(`/api/slides/${encodeURIComponent(s.id)}`, {
+                                method: "DELETE",
+                                headers: buildStudioHeaders(byokConfig),
+                              });
+                              const data = (await res.json()) as StudioState;
+                              syncState(data);
+                              setStatusToast(`Deleted ${s.id}`);
+                            }}
+                            style={{ padding: "2px 5px", fontSize: 10, background: "var(--card-bg)" }}
+                            title="Delete slide"
+                          >
+                            ×
                           </button>
                         )}
                         <button
@@ -783,9 +901,128 @@ export function App() {
                   });
                   setQuickPromptOpen(true);
                 }}
+                onRequestInlineEdit={(el, rect) => {
+                  if (!selectedSlide || selectedSlide.mode !== "native" || !el.slotPath) return;
+                  const cleanPath = el.slotPath.replace(/^slots\./, "");
+                  let rawVal: unknown = selectedSlide.slots;
+                  for (const seg of cleanPath.split(".")) {
+                    const m = /^([a-zA-Z0-9_]+)\[(\d+)\]$/.exec(seg);
+                    if (m && rawVal && typeof rawVal === "object") {
+                      rawVal = (rawVal as Record<string, unknown[]>)[m[1]]?.[Number(m[2])];
+                    } else if (rawVal && typeof rawVal === "object") {
+                      rawVal = (rawVal as Record<string, unknown>)[seg];
+                    } else {
+                      rawVal = undefined;
+                    }
+                  }
+                  const resolvedText = (el.runs ?? []).map((r) => r.text).join("\n");
+                  const rawTemplate = typeof rawVal === "string" ? rawVal : resolvedText;
+                  setInlineEdit({
+                    slideId: selectedSlide.id,
+                    slotPath: el.slotPath,
+                    rawTemplate,
+                    resolvedText,
+                    draft: rawTemplate,
+                    rect: { left: rect.left, top: rect.top, width: Math.max(160, rect.width), height: Math.max(40, rect.height) },
+                    fontSizePx: Math.round((el.fontSizePt ?? 16) * 1.25),
+                    fontFace: el.fontFace ?? "IBM Plex Sans",
+                    color: el.color ?? "#111214",
+                  });
+                }}
                 onRemaster={() => selectedSlide && void handleRemaster(selectedSlide)}
               />
             </div>
+
+            {inlineEdit && (
+              <div
+                data-testid="inline-slot-editor"
+                onClick={(e) => e.stopPropagation()}
+                style={{
+                  position: "fixed",
+                  left: Math.max(16, inlineEdit.rect.left),
+                  top: Math.max(52, inlineEdit.rect.top),
+                  width: Math.min(window.innerWidth - 32, inlineEdit.rect.width + 24),
+                  zIndex: 90,
+                  background: "var(--card-bg)",
+                  border: "2px solid var(--accent-coral)",
+                  borderRadius: 8,
+                  boxShadow: "0 12px 32px rgba(17,18,20,0.22)",
+                  padding: 8,
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 6,
+                }}
+              >
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                  <span className="forma-mono" style={{ fontSize: 10, color: "var(--accent-coral)", fontWeight: 600 }}>
+                    Edit {inlineEdit.slotPath}
+                  </span>
+                  {inlineEdit.draft.includes("{{links.") && (
+                    <button
+                      type="button"
+                      className="forma-btn"
+                      onClick={() => setInlineEdit((prev) => (prev ? { ...prev, draft: prev.resolvedText } : null))}
+                      style={{ padding: "1px 6px", fontSize: 10 }}
+                    >
+                      Unlink
+                    </button>
+                  )}
+                </div>
+                <textarea
+                  autoFocus
+                  rows={2}
+                  value={inlineEdit.draft}
+                  onChange={(e) => setInlineEdit((prev) => (prev ? { ...prev, draft: e.target.value } : null))}
+                  style={{
+                    width: "100%",
+                    fontFamily: `"${inlineEdit.fontFace}", var(--font-sans)`,
+                    fontSize: Math.min(22, Math.max(13, inlineEdit.fontSizePx * 0.72)),
+                    color: "var(--ink-primary)",
+                    background: "var(--chrome-bg)",
+                    border: "1px solid var(--card-border)",
+                    borderRadius: 6,
+                    padding: 6,
+                    resize: "vertical",
+                  }}
+                />
+                {inlineEdit.draft.includes("{{links.") && (
+                  <div className="forma-mono" style={{ fontSize: 10, color: "var(--ink-secondary)" }}>
+                    Preview: {inlineEdit.resolvedText}
+                  </div>
+                )}
+                <div style={{ display: "flex", justifyContent: "flex-end", gap: 6 }}>
+                  <button type="button" className="forma-btn" onClick={() => setInlineEdit(null)} style={{ padding: "3px 8px", fontSize: 11 }}>
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="inline-slot-save-btn"
+                    className="forma-btn forma-btn-coral"
+                    style={{ padding: "3px 10px", fontSize: 11 }}
+                    onClick={async () => {
+                      const cur = inlineEdit;
+                      setInlineEdit(null);
+                      const res = await fetch(`/api/slides/${encodeURIComponent(cur.slideId)}`, {
+                        method: "PATCH",
+                        headers: buildStudioHeaders(byokConfig),
+                        body: JSON.stringify({
+                          expectedRevision: state?.revision,
+                          origin: "human",
+                          ops: [{ kind: "patch-slot", slotPath: cur.slotPath, rawTemplate: cur.draft }],
+                        }),
+                      });
+                      const data = (await res.json()) as StudioState;
+                      if (res.ok) {
+                        syncState(data, cur.slideId);
+                        setStatusToast(`Saved ${cur.slotPath}`);
+                      }
+                    }}
+                  >
+                    Save
+                  </button>
+                </div>
+              </div>
+            )}
 
             {/* Canvas-Anchored Ctrl+K Floating Prompt (360px) */}
             {quickPromptOpen && (
@@ -923,6 +1160,8 @@ export function App() {
               sources={state.sources}
               selectedSlideId={selectedId}
               canRevert={state.canRevert}
+              byokConfig={byokConfig}
+              onChangeByok={setByokConfig}
               onSelectSlide={(id) => {
                 const s = state.deck.slides.find((x) => x.id === id);
                 if (s) selectSlide(s);

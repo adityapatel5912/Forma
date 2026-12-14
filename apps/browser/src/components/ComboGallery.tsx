@@ -55,9 +55,12 @@ export function ComboGallery({
           display: "grid",
           gridTemplateColumns: "repeat(4, 1fr)",
           gap: 8,
+          maxHeight: 340,
+          overflowY: "auto",
+          paddingRight: 2,
         }}
       >
-        {combos.slice(0, 8).map((combo) => {
+        {combos.map((combo) => {
           const isActive = combo.id === activeComboId;
           return (
             <button
