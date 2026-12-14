@@ -4,9 +4,15 @@ Rolling log of completed milestones and active blockers. Update this file at the
 
 ## Current phase
 
-**Forma v0.4 — Bespoke Visual Design & Craft Overhaul + Native Multi-Layer Vector Engine (COMPLETE)** — Phases 0–6 complete (`21/21` Vitest files, `80/80` tests passing, `17/17` v0.2 regression hashes intact, `bench-07-suite-model-sync` green, `benchmarks/2nd Official/Forma/` showcase rebuilt in `723 ms`, Desktop Excel COM verified with `0` repairs, all 9 Sheet & Slide PNG renders visually verified). Ready for live OpenCode CLI 2nd Official benchmark timing run.
+**Forma v0.4 — Bespoke Visual Design & Craft Overhaul + Native Multi-Layer Vector Engine (COMPLETE)** — Phases 0–6 + visual polish complete (`21/21` Vitest files, `80/80` tests passing, `17/17` v0.2 regression hashes intact, `bench-07-suite-model-sync` green, `benchmarks/2nd Official/Forma/` ~2-min combined workflow & `723 ms` compile/export verified in Desktop Excel & PowerPoint COM with `9` rendered PNGs). Documented and committed cleanly on `main`.
 
 ## Completed
+
+### v0.4 Visual Polish, `2nd Official` Showcase Renders & Architecture Documentation
+
+- [x] Added `"text"` layer support (`svg.ts`, `schema.ts`, `archetypes.ts`), `<prefix>_svg` vs `<prefix>_txt_N` collision exemption (`linter.ts`), and pre-`_txt_N` z-order injection (`ooxml-motion.ts`), upgrading Slide 2 (`Deterministic Sync Architecture`) to a labeled 4-stage `<p:grpSp>` pipeline (`18` `<a:custGeom>` paths).
+- [x] Fixed `solveSwimlane` horizontal arrow spacing (`gapX = 0.72"`) and added `73,152` EMU vertical clearance + `rot90` (`rot="5400000"`) `V → H → V` routing (`diagrams.ts`) for clean cross-lane `ARR Engine -> Forma Links` connectors.
+- [x] Copied all 9 COM-rendered PNG previews into `benchmarks/2nd Official/Forma/renders/`, documented the **~2 min** combined Sheets + Slides benchmark & full v0.4 architecture in `benchmarks/2nd Official/comparison.md` and `README.md`, and passed all 5 verification gates.
 
 ### v0.4 Phase 6 — Native Multi-Layer Vector Diagrams & AI SVG Primitives
 
