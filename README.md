@@ -322,8 +322,11 @@ Forma/
 │   ├── forma-sheets/SKILL.md           # Forma Sheets guardrails guide
 │   └── forma-suite/SKILL.md            # Cross-app project + links guide
 ├── assets/
-│   ├── brand/{forma,slides,sheets}/    # Official brand logos + drop-in icons
+│   ├── brand/{forma,slides,sheets}/    # Official brand logos, forma-icon-hires.png & drop-in icons
+│   ├── benchmarks/                     # 1st & 2nd Official 3-way scorecard PNGs
+│   ├── showcase/                       # Side-by-side Slides & Sheets comparison PNGs + Studio screenshot
 │   └── fonts/                          # Bundled Inter v4.1, Inter Tight, IBM Plex Serif/Sans/Mono, Carlito & Arimo TTFs
+├── demo-deck/                          # Golden v0.1 animated 8-slide PPTX regression baseline
 ├── benchmarks/
 │   ├── 1st Official/                   # Verified 3-way pitch benchmark (Forma v0.2 vs Manus 2.0 vs Gemini)
 │   ├── 2nd Official/                   # Verified 3-way linked SaaS model + deck benchmark (Forma v0.4 vs Gemini vs Manus 2.0)
