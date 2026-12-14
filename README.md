@@ -118,6 +118,10 @@ In [1st Official Benchmark](benchmarks/1st%20Official/comparison.md), all three 
 
 In [2nd Official Benchmark](benchmarks/2nd%20Official/comparison.md), all three platforms generated an **Acme Cloud Series B** 3-tab SaaS financial model (`v1.xlsx`) with live formulas and 2 native charts **plus** a linked 6-slide investor deck (`v1.pptx`). **Forma v0.4** completed the combined workbook + deck workflow in **~2 min** (`723 ms` deterministic compile/export), adding `editorial-serif` typography, `swiss-editorial-sheet` merged banners & KPI grid (`12` merges, `Inter` `xl/styles.xml`), 12-column `canvas` + `vector` multi-layer `<p:grpSp>` schematic with `"text"` labels, `spotlightSeries`, and `swimlane` + `flowSpec` + `V → H → V` glued connectors:
 
+<p align="center">
+  <img src="assets/benchmarks/bench07-comparison.png" alt="2nd Official Benchmark 3-Way Speed and Suite Engineering Scorecard" width="100%" />
+</p>
+
 | Metric | **Gemini** | **Manus 2.0** | **Forma v0.4 (Suite + Craft Overhaul)** |
 | :--- | :--- | :--- | :--- |
 | **Total Wall-Clock Time (Combined)** | `10 min` | `17 min` | **`~2 min` end-to-end** *(`723 ms` compile/export · `403.7 ms` QuickJS)* |
@@ -127,10 +131,14 @@ In [2nd Official Benchmark](benchmarks/2nd%20Official/comparison.md), all three 
 | **Animations & Embedded Fonts** | `0 / 6` slides · `0` fonts | `0 / 6` slides · `2` fonts | **`6 / 6` animated · `6` `.fntdata` (`IBM Plex Sans`, `IBM Plex Serif`, `IBM Plex Mono`)** |
 | **Model → Deck Link Provenance** | Static values | Static values | **`6` published links · `23` resolved consumers (`0` mismatches)** |
 
+### Side-by-Side Visual Render Inspection (Slides & Sheets)
+
 <p align="center">
-  <img src="benchmarks/2nd%20Official/Forma/renders/sheet-3-Executive_Summary.png" width="32%" alt="Forma Sheets v0.4 Executive Summary" />
-  <img src="benchmarks/2nd%20Official/Forma/renders/slide-2.png" width="32%" alt="Forma Slides v0.4 Canvas + Multi-Layer Vector Schematic" />
-  <img src="benchmarks/2nd%20Official/Forma/renders/slide-4.png" width="32%" alt="Forma Slides v0.4 Swimlane + V-H-V Glued Connectors" />
+  <img src="assets/showcase/bench07-slides-compare.png" alt="Side-by-side Slide 2 and Slide 4 visual renders across Gemini, Manus 2.0, and Forma v0.4" width="100%" />
+</p>
+
+<p align="center">
+  <img src="assets/showcase/bench07-sheets-compare.png" alt="Side-by-side Executive_Summary and ARR_Model Excel renders across Gemini, Manus 2.0, and Forma v0.4" width="100%" />
 </p>
 
 > Full 3-tab Sheet & 6-slide Deck visual renders, OOXML audit, and v0.4 architecture notes live in [`benchmarks/2nd Official/comparison.md`](benchmarks/2nd%20Official/comparison.md).

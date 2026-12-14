@@ -9,6 +9,18 @@ All three systems received the identical **Acme Cloud Series B** linked workbook
 
 ## Observed 3-Way Benchmark Comparison
 
+<p align="center">
+  <img src="../../assets/benchmarks/bench07-comparison.png" alt="2nd Official 3-Way Speed & Engineering Scorecard" width="100%" />
+</p>
+
+<p align="center">
+  <img src="../../assets/showcase/bench07-slides-compare.png" alt="2nd Official Side-by-Side PowerPoint Slides Comparison" width="100%" />
+</p>
+
+<p align="center">
+  <img src="../../assets/showcase/bench07-sheets-compare.png" alt="2nd Official Side-by-Side Excel Sheets Comparison" width="100%" />
+</p>
+
 > **Provenance note:** Gemini (`10 min`) and Manus 2.0 (`17 min`) baseline wall-clock runs are from the official 2nd Benchmark suite (`benchmarks/2nd Official/{gemini,manus}`). **Forma v0.4** completed the combined linked workbook + 6-slide investor deck workflow in **~2 minutes** end-to-end (with deterministic `executeFormaScript()` + `ExcelJsSheetAdapter` + `PureTsPptxAdapter` compilation & OOXML export in **`723 ms`**, QuickJS sandbox in **`403.7 ms`**) using `FORMA_FONT_MODE=bundled-inter`, and was verified cleanly in Desktop Excel COM (`0` repairs) and Desktop PowerPoint COM (`6/6` visual slide renders).
 
 | Metric | **Gemini** | **Manus 2.0** | **Forma v0.4 (Suite + Craft Overhaul)** |
