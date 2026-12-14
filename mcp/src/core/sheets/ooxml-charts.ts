@@ -309,6 +309,58 @@ function nextRelId(relsText: string): string {
   return `rId${max + 1}`;
 }
 
+/**
+ * Finds the start index of the earliest top-level direct child of `<worksheet>`
+ * whose local tag name matches `tagNames`, ignoring nested tags inside
+ * `<cfRule>`, `<extLst>`, etc.
+ */
+function findTopLevelWorksheetChild(worksheetXml: string, tagNames: readonly string[]): number {
+  const targetSet = new Set(tagNames);
+  const wsOpen = worksheetXml.search(/<worksheet\b[^>]*>/);
+  if (wsOpen === -1) return -1;
+  const wsStartEnd = worksheetXml.indexOf(">", wsOpen);
+  if (wsStartEnd === -1) return -1;
+
+  let depth = 1;
+  let pos = wsStartEnd + 1;
+  while (pos < worksheetXml.length) {
+    const lt = worksheetXml.indexOf("<", pos);
+    if (lt === -1) break;
+    // Skip XML declarations / comments / CDATA if any
+    if (worksheetXml.startsWith("<?", lt)) {
+      const end = worksheetXml.indexOf("?>", lt + 2);
+      pos = end === -1 ? worksheetXml.length : end + 2;
+      continue;
+    }
+    if (worksheetXml.startsWith("<!--", lt)) {
+      const end = worksheetXml.indexOf("-->", lt + 4);
+      pos = end === -1 ? worksheetXml.length : end + 3;
+      continue;
+    }
+    const gt = worksheetXml.indexOf(">", lt + 1);
+    if (gt === -1) break;
+    const raw = worksheetXml.slice(lt + 1, gt).trim();
+    if (raw.startsWith("/")) {
+      depth -= 1;
+      if (depth <= 0) break;
+      pos = gt + 1;
+      continue;
+    }
+    const selfClosing = raw.endsWith("/");
+    const spaceIdx = raw.search(/[\s/]/);
+    const rawName = spaceIdx === -1 ? raw : raw.slice(0, spaceIdx);
+    const localName = rawName.includes(":") ? rawName.split(":").pop()! : rawName;
+    if (depth === 1 && targetSet.has(localName)) {
+      return lt;
+    }
+    if (!selfClosing) {
+      depth += 1;
+    }
+    pos = gt + 1;
+  }
+  return -1;
+}
+
 /** Inserts `<drawing r:id="..."/>` respecting the strict worksheet child order. */
 export function insertDrawingElement(worksheetXml: string, relId: string): string {
   const tag = `<drawing r:id="${relId}"/>`;
@@ -322,11 +374,7 @@ export function insertDrawingElement(worksheetXml: string, relId: string): strin
     );
   }
 
-  let insertAt = -1;
-  for (const name of AFTER_DRAWING) {
-    const idx = withNs.indexOf(`<${name}`);
-    if (idx !== -1 && (insertAt === -1 || idx < insertAt)) insertAt = idx;
-  }
+  let insertAt = findTopLevelWorksheetChild(withNs, AFTER_DRAWING);
   if (insertAt === -1) insertAt = withNs.lastIndexOf("</worksheet>");
   if (insertAt === -1) throw new Error("Malformed worksheet XML: no </worksheet> close tag.");
 

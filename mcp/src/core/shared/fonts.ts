@@ -132,6 +132,8 @@ export function getFontForFace(fontFace: string, bold: boolean, fontsDir?: strin
     const weight = isBold ? "Bold" : "Regular";
     if (face === "Inter Tight") return `InterTight-${weight}.ttf`;
     if (face === "IBM Plex Mono") return `IBMPlexMono-${weight}.ttf`;
+    if (face === "IBM Plex Serif") return `IBMPlexSerif-${weight}.ttf`;
+    if (face === "IBM Plex Sans") return `IBMPlexSans-${weight}.ttf`;
     return `${face}-${weight}.ttf`;
   };
   const tryOrder =
@@ -143,13 +145,21 @@ export function getFontForFace(fontFace: string, bold: boolean, fontsDir?: strin
         ? interFirst
           ? ["IBM Plex Mono", "Arimo", "Carlito"]
           : ["Arimo", "Carlito"]
-        : fontFace === "Inter"
+        : fontFace === "IBM Plex Serif"
           ? interFirst
-            ? ["Inter", "Arimo", "Carlito"]
+            ? ["IBM Plex Serif", "Inter", "Arimo", "Carlito"]
             : ["Arimo", "Carlito"]
-          : fontFace === "Arimo"
-            ? ["Arimo", "Carlito"]
-            : ["Carlito", "Arimo"];
+          : fontFace === "IBM Plex Sans"
+            ? interFirst
+              ? ["IBM Plex Sans", "Inter", "Arimo", "Carlito"]
+              : ["Arimo", "Carlito"]
+            : fontFace === "Inter"
+              ? interFirst
+                ? ["Inter", "Arimo", "Carlito"]
+                : ["Arimo", "Carlito"]
+              : fontFace === "Arimo"
+                ? ["Arimo", "Carlito"]
+                : ["Carlito", "Arimo"];
 
   for (const face of tryOrder) {
     const font = loadFontFile(fontFileStem(face, bold), dir);
@@ -160,8 +170,13 @@ export function getFontForFace(fontFace: string, bold: boolean, fontsDir?: strin
         bold,
         face === fontFace
           ? ""
-          : (fontFace === "Inter" || fontFace === "Inter Tight" || fontFace === "IBM Plex Mono") && !interFirst
-            ? 'fontFallbackMode is "legacy-arimo" (set FORMA_FONT_MODE=bundled-inter to measure with the bundled Inter faces)'
+          : (fontFace === "Inter" ||
+              fontFace === "Inter Tight" ||
+              fontFace === "IBM Plex Mono" ||
+              fontFace === "IBM Plex Serif" ||
+              fontFace === "IBM Plex Sans") &&
+              !interFirst
+            ? 'fontFallbackMode is "legacy-arimo" (set FORMA_FONT_MODE=bundled-inter to measure with the bundled Inter/Plex faces)'
             : `${fontFileStem(fontFace, bold)} is not bundled in assets/fonts`,
       );
       return font;

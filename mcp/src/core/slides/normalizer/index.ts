@@ -12,6 +12,95 @@ import type { CompiledSlide } from "../archetypes.js";
 
 const DIAGRAM_TYPE_SET = new Set<string>(DiagramTypeSchema.options);
 
+interface ParsedFlowNode {
+  id: string;
+  label: string;
+  sublabel?: string;
+  icon?: string;
+  highlight?: boolean;
+}
+
+interface ParsedFlowEdge {
+  from: string;
+  to: string;
+}
+
+/**
+ * Expands concise `flowSpec` shorthand (e.g.
+ * `"Assumptions [sliders] -> ARR Engine [calculator] => *Live Links* [link] -> Board Deck"`)
+ * into normalized `{ nodes, edges }`. `=>` or `*Label*` highlights a node, `[icon]` binds an icon.
+ */
+export function parseFlowSpec(
+  spec: string,
+  diagramType?: string,
+): { nodes: ParsedFlowNode[]; edges: ParsedFlowEdge[] } {
+  const tokens = spec.split(/\s*(=>|->)\s*/);
+  const nodes: ParsedFlowNode[] = [];
+  const usedIds = new Map<string, number>();
+
+  for (let i = 0; i < tokens.length; i += 2) {
+    const rawSeg = (tokens[i] ?? "").trim();
+    if (!rawSeg) continue;
+    const prevArrow = i > 0 ? tokens[i - 1] : undefined;
+
+    let highlight = prevArrow === "=>";
+    let working = rawSeg;
+
+    // Extract [icon]
+    let icon: string | undefined;
+    working = working.replace(/\s*\[([a-zA-Z0-9_-]+)\]\s*/g, (_m, iconName: string) => {
+      icon = resolveLucideIcon(iconName).name;
+      return " ";
+    });
+
+    // Optional *Label* emphasis
+    if (/\*[^*]+\*/.test(working)) {
+      highlight = true;
+      working = working.replace(/\*([^*]+)\*/g, "$1");
+    }
+
+    // Optional "| sublabel"
+    const [rawLabel, rawSub] = working.split("|").map((p) => p.trim());
+    const label = rawLabel || `Step ${nodes.length + 1}`;
+    const sublabel = rawSub && rawSub.length > 0 ? rawSub : undefined;
+
+    const baseSlug =
+      label
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "_")
+        .replace(/^_+|_+$/g, "") || `n${nodes.length + 1}`;
+    const seenCount = usedIds.get(baseSlug) ?? 0;
+    usedIds.set(baseSlug, seenCount + 1);
+    const id = seenCount === 0 ? baseSlug : `${baseSlug}_${seenCount + 1}`;
+
+    nodes.push({
+      id,
+      label,
+      ...(sublabel ? { sublabel } : {}),
+      ...(icon ? { icon } : {}),
+      ...(highlight ? { highlight: true } : {}),
+    });
+  }
+
+  const edges: ParsedFlowEdge[] = [];
+  if (nodes.length >= 2) {
+    if (diagramType === "hub-spoke") {
+      for (let i = 1; i < nodes.length; i += 1) {
+        edges.push({ from: nodes[0].id, to: nodes[i].id });
+      }
+    } else {
+      for (let i = 0; i < nodes.length - 1; i += 1) {
+        edges.push({ from: nodes[i].id, to: nodes[i + 1].id });
+      }
+      if ((diagramType === "cycle" || diagramType === "flywheel") && nodes.length > 2) {
+        edges.push({ from: nodes[nodes.length - 1].id, to: nodes[0].id });
+      }
+    }
+  }
+
+  return { nodes, edges };
+}
+
 function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null && !Array.isArray(v);
 }
@@ -41,6 +130,11 @@ function snapBentoColSpan(raw: unknown): 3 | 4 | 6 | 8 | 12 {
 export function normalizeSlideInput(raw: Record<string, unknown>): {
   archetype: Archetype;
   slots: Record<string, unknown>;
+  subheadline?: string;
+  sourceFootnote?: string;
+  cardStyle?: "cards" | "hairline" | "borderless";
+  surfaceMode?: "light" | "dark";
+  variant?: string;
   motion?: Record<string, unknown>;
   morphFrom?: string;
   id?: string;
@@ -94,6 +188,14 @@ export function normalizeSlideInput(raw: Record<string, unknown>): {
     "nodes",
     "edges",
     "caption",
+    "variant",
+    "heroStats",
+    "heroVisual",
+    "heroMetrics",
+    "subheadline",
+    "sourceFootnote",
+    "cardStyle",
+    "surfaceMode",
   ]) {
     if (key in input && !(key in rawSlots)) {
       rawSlots[key] = input[key];
@@ -269,6 +371,14 @@ export function normalizeSlideInput(raw: Record<string, unknown>): {
       rawSlots.diagramType = rawSlots.type;
       delete rawSlots.type;
     }
+    const dtype = String(rawSlots.diagramType ?? "flow");
+    if (typeof rawSlots.flowSpec === "string" && (!Array.isArray(rawSlots.nodes) || rawSlots.nodes.length === 0)) {
+      const parsed = parseFlowSpec(rawSlots.flowSpec, dtype);
+      rawSlots.nodes = parsed.nodes;
+      if (!Array.isArray(rawSlots.edges) && parsed.edges.length > 0) {
+        rawSlots.edges = parsed.edges;
+      }
+    }
     const rawNodes = rawSlots.nodes ?? rawSlots.steps ?? rawSlots.items;
     if (Array.isArray(rawNodes)) {
       rawSlots.nodes = rawNodes.map((n, idx) => {
@@ -293,12 +403,11 @@ export function normalizeSlideInput(raw: Record<string, unknown>): {
       delete rawSlots.links;
     } else if (Array.isArray(rawSlots.nodes) && rawSlots.nodes.length >= 2) {
       const nodes = rawSlots.nodes as Array<{ id: string }>;
-      const dtype = String(rawSlots.diagramType ?? "flow");
       if (dtype === "hub-spoke") {
         rawSlots.edges = nodes.slice(1).map((n) => ({ from: nodes[0].id, to: n.id }));
       } else {
         const edges = nodes.slice(0, -1).map((n, idx) => ({ from: n.id, to: nodes[idx + 1].id }));
-        if (dtype === "cycle" && nodes.length > 2) {
+        if ((dtype === "cycle" || dtype === "flywheel") && nodes.length > 2) {
           edges.push({ from: nodes[nodes.length - 1].id, to: nodes[0].id });
         }
         rawSlots.edges = edges;
@@ -306,15 +415,43 @@ export function normalizeSlideInput(raw: Record<string, unknown>): {
     }
   }
 
-  if (archetype === "bento") {
+  if (archetype === "bento" || archetype === "canvas") {
     const rawBlocks = rawSlots.blocks ?? rawSlots.cards ?? rawSlots.items;
     if (Array.isArray(rawBlocks)) {
       rawSlots.blocks = rawBlocks.map((b) => {
-        if (!isRecord(b)) return { colSpan: 6, rowSpan: 1, kind: "callout", body: String(b) };
+        if (!isRecord(b)) {
+          return archetype === "canvas"
+            ? { col: 1, row: 1, colSpan: 6, rowSpan: 2, kind: "callout", body: String(b) }
+            : { colSpan: 6, rowSpan: 1, kind: "callout", body: String(b) };
+        }
         const next: Record<string, unknown> = { ...b };
         if (!next.kind && isRecord(next.chart)) next.kind = "chart";
+        if (!next.kind && (typeof next.flowSpec === "string" || Array.isArray(next.nodes))) next.kind = "diagram";
+        if (!next.kind && Array.isArray(next.layers)) next.kind = "vector";
         if (!next.kind && typeof next.type === "string") next.kind = next.type;
         if (!next.kind && typeof next.dataLink === "string") next.kind = "chart";
+        if (next.kind === "progressbar" || next.kind === "progress") next.kind = "progress-bar";
+        if (next.kind === "statrow" || next.kind === "stats") next.kind = "stat-row";
+        if (next.kind === "rule") next.kind = "divider";
+        if (next.kind === "badge") next.kind = "pill";
+        if (next.kind === "img") next.kind = "image";
+        if (Array.isArray(next.viewBox) && next.viewBox.length >= 2) {
+          next.viewBoxW = Number(next.viewBox[0]) || 24;
+          next.viewBoxH = Number(next.viewBox[1]) || 24;
+          delete next.viewBox;
+        } else if (isRecord(next.viewBox)) {
+          if (typeof next.viewBox.w === "number") next.viewBoxW = next.viewBox.w;
+          if (typeof next.viewBox.h === "number") next.viewBoxH = next.viewBox.h;
+          delete next.viewBox;
+        }
+        if (next.kind === "diagram" && typeof next.flowSpec === "string" && (!Array.isArray(next.nodes) || next.nodes.length === 0)) {
+          const dtype = typeof next.diagramType === "string" ? next.diagramType : "flow";
+          const parsed = parseFlowSpec(next.flowSpec, dtype);
+          next.nodes = parsed.nodes;
+          if (!Array.isArray(next.edges) && parsed.edges.length > 0) {
+            next.edges = parsed.edges;
+          }
+        }
         if (next.kind === "chart" && !isRecord(next.chart) && typeof next.dataLink === "string") {
           next.chart = {
             type: typeof next.chartType === "string" ? next.chartType : "bar",
@@ -322,10 +459,29 @@ export function normalizeSlideInput(raw: Record<string, unknown>): {
             dataLink: next.dataLink,
           };
         }
-        if (next.colSpan !== undefined) next.colSpan = snapBentoColSpan(next.colSpan);
-        else if (typeof next.span === "number") next.colSpan = snapBentoColSpan(next.span);
         if (!next.items && Array.isArray(next.bullets)) next.items = next.bullets;
         if (!next.items && Array.isArray(next.points)) next.items = next.points;
+        if (!next.delta && typeof next.detail === "string") next.delta = next.detail;
+        if (typeof next.icon === "string") next.icon = resolveLucideIcon(next.icon).name;
+        if (archetype === "canvas") {
+          if (Array.isArray(next.rows)) {
+            next.rows = (next.rows as unknown[]).map((r, idx) => {
+              if (Array.isArray(r)) {
+                return {
+                  label: String(r[0] ?? `Row ${idx + 1}`),
+                  values: r.slice(1).map((v) => String(v ?? "")),
+                };
+              }
+              return r;
+            });
+          }
+          delete next.type;
+          delete next.bullets;
+          delete next.points;
+          return next;
+        }
+        if (next.colSpan !== undefined) next.colSpan = snapBentoColSpan(next.colSpan);
+        else if (typeof next.span === "number") next.colSpan = snapBentoColSpan(next.span);
         if (!next.title && typeof next.heading === "string") next.title = next.heading;
         if (next.kind === "metric") {
           if (!next.label && typeof next.title === "string") next.label = next.title;
@@ -334,8 +490,6 @@ export function normalizeSlideInput(raw: Record<string, unknown>): {
             next.delta = String(next.detail ?? next.sublabel);
           }
         }
-        if (!next.delta && typeof next.detail === "string") next.delta = next.detail;
-        if (typeof next.icon === "string") next.icon = resolveLucideIcon(next.icon).name;
         if (Array.isArray(next.nodes)) {
           next.nodes = (next.nodes as Array<Record<string, unknown>>).map((n, idx) => ({
             ...n,
@@ -366,9 +520,41 @@ export function normalizeSlideInput(raw: Record<string, unknown>): {
     }
   }
 
+  const subheadline =
+    typeof input.subheadline === "string"
+      ? input.subheadline
+      : typeof rawSlots.subheadline === "string"
+        ? rawSlots.subheadline
+        : undefined;
+  const sourceFootnote =
+    typeof input.sourceFootnote === "string"
+      ? input.sourceFootnote
+      : typeof rawSlots.sourceFootnote === "string"
+        ? rawSlots.sourceFootnote
+        : undefined;
+  const rawCardStyle = input.cardStyle ?? rawSlots.cardStyle;
+  const cardStyle =
+    rawCardStyle === "cards" || rawCardStyle === "hairline" || rawCardStyle === "borderless"
+      ? rawCardStyle
+      : undefined;
+  const rawSurfaceMode = input.surfaceMode ?? rawSlots.surfaceMode;
+  const surfaceMode =
+    rawSurfaceMode === "light" || rawSurfaceMode === "dark" ? rawSurfaceMode : undefined;
+  const variant =
+    typeof input.variant === "string"
+      ? input.variant
+      : typeof rawSlots.variant === "string"
+        ? rawSlots.variant
+        : undefined;
+
   return {
     archetype,
     slots: rawSlots,
+    ...(subheadline !== undefined ? { subheadline } : {}),
+    ...(sourceFootnote !== undefined ? { sourceFootnote } : {}),
+    ...(cardStyle !== undefined ? { cardStyle } : {}),
+    ...(surfaceMode !== undefined ? { surfaceMode } : {}),
+    ...(variant !== undefined ? { variant } : {}),
     ...(normalizedMotion ? { motion: normalizedMotion } : {}),
     ...(typeof input.morphFrom === "string" ? { morphFrom: input.morphFrom } : {}),
     ...(typeof input.id === "string" ? { id: input.id } : {}),

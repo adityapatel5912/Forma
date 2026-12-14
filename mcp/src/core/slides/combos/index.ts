@@ -15,7 +15,8 @@ export type ComboId =
   | "academic-clarity"
   | "blueprint-spec"
   | "minimal-story"
-  | "data-warroom";
+  | "data-warroom"
+  | "editorial-serif";
 
 export interface ComboShapeLanguage {
   cardRadiusIn: number;
@@ -60,7 +61,10 @@ export interface ComboPreset {
   pacingRules: ComboPacingRules;
 }
 
-export const COMBO_PRESETS: Record<ComboId, ComboPreset> = {
+export const COMBO_PRESETS: Record<
+  Exclude<ComboId, "editorial-serif">,
+  ComboPreset
+> = {
   "swiss-keynote": {
     id: "swiss-keynote",
     name: "Swiss Keynote",
@@ -76,6 +80,19 @@ export const COMBO_PRESETS: Record<ComboId, ComboPreset> = {
         accent: "#C83622",
         textPrimary: "#111214",
         textMuted: "#52555E",
+      },
+      typeScalePt: { display: 36, heading: 24, body: 18, bodyMin: 14, caption: 12 },
+    },
+    altDarkTheme: {
+      source: "combo:swiss-keynote-dark",
+      fontFamily: "Inter",
+      colors: {
+        background: "#111214",
+        surface: "#1C1D22",
+        primary: "#F87171",
+        accent: "#E84D37",
+        textPrimary: "#FAF9F6",
+        textMuted: "#A1A1AA",
       },
       typeScalePt: { display: 36, heading: 24, body: 18, bodyMin: 14, caption: 12 },
     },
@@ -459,35 +476,148 @@ export const COMBO_PRESETS: Record<ComboId, ComboPreset> = {
   },
 };
 
+const EXTENDED_COMBO_PRESETS: Record<"editorial-serif", ComboPreset> = {
+  "editorial-serif": {
+    id: "editorial-serif",
+    name: "Editorial Serif",
+    tagline: "Warm alabaster, IBM Plex Serif headlines & IBM Plex Sans body",
+    bestFor: "Executive board narratives, editorial briefings, investor letters",
+    theme: {
+      source: "combo:editorial-serif",
+      fontFamily: "IBM Plex Sans",
+      fontFamilyDisplay: "IBM Plex Serif",
+      fontFamilyMono: "IBM Plex Mono",
+      colors: {
+        background: "#FAF9F6",
+        surface: "#FFFFFF",
+        primary: "#B93220",
+        accent: "#C83622",
+        accentText: "#B93220",
+        textPrimary: "#111214",
+        textMuted: "#52555E",
+        border: "#E5E1D8",
+      },
+      typeScalePt: { display: 96, heading: 40, kpi: 48, body: 18, bodyMin: 14, caption: 12 },
+    },
+    altDarkTheme: {
+      source: "combo:editorial-serif-dark",
+      fontFamily: "IBM Plex Sans",
+      fontFamilyDisplay: "IBM Plex Serif",
+      fontFamilyMono: "IBM Plex Mono",
+      colors: {
+        background: "#111214",
+        surface: "#1B1C20",
+        primary: "#E84D37",
+        accent: "#E84D37",
+        accentText: "#F87171",
+        textPrimary: "#FAF9F6",
+        textMuted: "#A1A1AA",
+        border: "#2E3038",
+      },
+      typeScalePt: { display: 96, heading: 40, kpi: 48, body: 18, bodyMin: 14, caption: 12 },
+    },
+    shapeLanguage: {
+      cardRadiusIn: 0.055,
+      borderWidthPt: 0.75,
+      borderColor: "#E5E1D8",
+      accentBarHeightIn: 0.045,
+      connectorStrokePt: 1.5,
+      shadowStyle: "subtle",
+      badgeFont: "IBM Plex Mono",
+    },
+    motionProfile: {
+      name: "editorial-glide",
+      defaultTransition: "fade",
+      titleTransition: "fade",
+      headingPreset: "float_in",
+      bodyPreset: "float_in",
+      durationMs: 300,
+      decel: 80000,
+      staggerMs: 85,
+      preferMorph: true,
+      chartBuild: "byCategory",
+      dimOthers: false,
+    },
+    pacingRules: {
+      forbidConsecutiveSameLayout: true,
+      diagramOrBentoEveryN: 3,
+      preferredUpgradeSequence: ["bento", "chevron-process"],
+      alternatingDarkLight: true,
+    },
+  },
+};
+
 const customComboRegistry = new Map<string, ComboPreset>();
 
 export function registerCustomCombo(preset: ComboPreset): void {
   customComboRegistry.set(preset.id, preset);
 }
 
+/** Returns the 8 core v0.2 presets (+ any registered custom combos). */
 export function listAllCombos(): ComboPreset[] {
   return [...Object.values(COMBO_PRESETS), ...customComboRegistry.values()];
+}
+
+/** Returns all v0.2 + v0.4 extended combo presets. */
+export function listExtendedCombos(): ComboPreset[] {
+  return [
+    ...Object.values(COMBO_PRESETS),
+    ...Object.values(EXTENDED_COMBO_PRESETS),
+    ...customComboRegistry.values(),
+  ];
 }
 
 export function getComboPreset(comboId?: string): ComboPreset {
   if (!comboId) return COMBO_PRESETS["swiss-keynote"];
   const key = comboId.trim().toLowerCase();
   if (key in COMBO_PRESETS) {
-    return COMBO_PRESETS[key as ComboId];
+    return COMBO_PRESETS[key as Exclude<ComboId, "editorial-serif">];
+  }
+  if (key in EXTENDED_COMBO_PRESETS) {
+    return EXTENDED_COMBO_PRESETS[key as "editorial-serif"];
   }
   const custom = customComboRegistry.get(key);
   if (custom) return custom;
 
   // Fuzzy alias match so slight variations never throw unnecessarily
-  const byPartial = listAllCombos().find(
+  const byPartial = listExtendedCombos().find(
     (c) => c.id.includes(key) || c.name.toLowerCase().includes(key),
   );
   return byPartial ?? COMBO_PRESETS["swiss-keynote"];
 }
 
-export function getSlideThemeForCombo(combo: ComboPreset, slideIndex: number, isHero = false): ThemeTokens {
-  if (combo.pacingRules.alternatingDarkLight && combo.altDarkTheme) {
-    if (isHero || slideIndex === 0 || slideIndex % 3 === 0) {
+export function getSlideThemeForCombo(
+  combo: ComboPreset,
+  slideIndex: number,
+  isHero = false,
+  options?: { surfaceMode?: "light" | "dark"; autoDarkPacing?: boolean; archetype?: string },
+): ThemeTokens {
+  if (options?.surfaceMode === "light") {
+    return combo.theme;
+  }
+  if (options?.surfaceMode === "dark") {
+    if (combo.altDarkTheme) return combo.altDarkTheme;
+    return {
+      ...combo.theme,
+      source: `${combo.theme.source}-dark`,
+      colors: {
+        ...combo.theme.colors,
+        background: "#111214",
+        surface: "#1B1C20",
+        textPrimary: "#FAF9F6",
+        textMuted: "#A1A1AA",
+        border: "#2E3038",
+      },
+    };
+  }
+  const useAutoDark = options?.autoDarkPacing ?? combo.pacingRules.alternatingDarkLight;
+  if (useAutoDark && combo.altDarkTheme) {
+    const isPacedDark =
+      isHero ||
+      slideIndex === 0 ||
+      options?.archetype === "quote" ||
+      (slideIndex > 0 && slideIndex % 3 === 0);
+    if (isPacedDark) {
       return combo.altDarkTheme;
     }
   }
@@ -513,6 +643,7 @@ function defaultTargetForSlide(slide: NativeSlide): string {
     case "two-column":
       return "left";
     case "bento":
+    case "canvas":
       return "blocks";
     case "diagram":
       return "nodes";

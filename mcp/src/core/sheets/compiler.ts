@@ -354,6 +354,16 @@ export function compileWorkbook(
     return rawFmt;
   };
 
+  const resolveNumFmt = (rawFmt: string, zeroDash?: boolean): string => {
+    if (!zeroDash) return rawFmt;
+    const parts = rawFmt.split(";");
+    if (parts.length === 2) return `${parts[0]};${parts[1]};"-"`;
+    if (parts.length === 1 && rawFmt !== "General") return `${rawFmt};(${rawFmt});"-"`;
+    return rawFmt;
+  };
+  const workbookFont = spec.fontFamily ?? combo.fontFamily ?? "Inter";
+  const monoFontName = "IBM Plex Mono";
+
   for (const sheet of spec.sheets) {
     if (!isNativeSheet(sheet)) {
       passthroughSheets.push(sheet.name);
@@ -368,13 +378,14 @@ export function compileWorkbook(
     commands.push({ op: "sheet.add", name: sheet.name });
 
     if (layout.bannerTitle && layout.bannerTitleRow) {
+      const spanEndCol = colIndexToLetter(Math.max(2, layout.bannerSpanCols ?? 4));
       commands.push({
         op: "cell.set",
         sheet: sheet.name,
         cell: `A${layout.bannerTitleRow}`,
         value: layout.bannerTitle,
         bold: true,
-        fontName: "Calibri",
+        fontName: workbookFont,
         fontSize: 15,
         align: "left",
         verticalAlign: "middle",
@@ -384,6 +395,21 @@ export function compileWorkbook(
         borderBottom: "medium",
         borderColor: combo.palette.accent,
       });
+      for (let bc = 2; bc <= (layout.bannerSpanCols ?? 4); bc += 1) {
+        commands.push({
+          op: "cell.set",
+          sheet: sheet.name,
+          cell: `${colIndexToLetter(bc)}${layout.bannerTitleRow}`,
+          fontName: workbookFont,
+          borderBottom: "medium",
+          borderColor: combo.palette.accent,
+        });
+      }
+      commands.push({
+        op: "range.merge",
+        sheet: sheet.name,
+        range: `A${layout.bannerTitleRow}:${spanEndCol}${layout.bannerTitleRow}`,
+      });
       commands.push({ op: "row.height", sheet: sheet.name, row: layout.bannerTitleRow, height: 32 });
       if (layout.bannerSubtitle && layout.bannerSubtitleRow) {
         commands.push({
@@ -391,13 +417,18 @@ export function compileWorkbook(
           sheet: sheet.name,
           cell: `A${layout.bannerSubtitleRow}`,
           value: layout.bannerSubtitle,
-          fontName: "Calibri",
+          fontName: workbookFont,
           fontSize: 10,
           align: "left",
           verticalAlign: "middle",
           indent: 1,
           wrapText: false,
-          fontColor: "#6E6E73",
+          fontColor: combo.palette.inkMuted,
+        });
+        commands.push({
+          op: "range.merge",
+          sheet: sheet.name,
+          range: `A${layout.bannerSubtitleRow}:${spanEndCol}${layout.bannerSubtitleRow}`,
         });
         commands.push({ op: "row.height", sheet: sheet.name, row: layout.bannerSubtitleRow, height: 18 });
       }
@@ -419,9 +450,12 @@ export function compileWorkbook(
 
       if (placed.kind === "kpi-banner" && rawBlock.kind === "kpi-banner") {
         let hasDeltaRow = false;
+        const kpiFill = combo.id === "swiss-editorial-sheet" ? "#FAF9F6" : "#FFFFFF";
         placed.items.forEach((pos, idx) => {
           const item = rawBlock.items[idx];
           const colLetter = colIndexToLetter(pos.col);
+          const endLetter = colIndexToLetter(pos.colEnd);
+          const isMergedTile = pos.colEnd > pos.col;
           const labelCell = `${colLetter}${pos.labelRow}`;
           const valueCell = `${colLetter}${pos.valueRow}`;
 
@@ -431,19 +465,38 @@ export function compileWorkbook(
             cell: labelCell,
             value: item.label.toUpperCase(),
             bold: true,
-            fontName: "Calibri",
+            fontName: workbookFont,
             fontSize: 9,
             align: "center",
             verticalAlign: "middle",
             wrapText: false,
-            fillColor: "#FFFFFF",
-            fontColor: "#6E6E73",
+            fillColor: kpiFill,
+            fontColor: combo.palette.inkMuted,
             borderTop: "thin",
             borderLeft: "thick",
-            borderRight: "thin",
-            borderColor: "#E5E1D8",
+            ...(!isMergedTile ? { borderRight: "thin" as const } : {}),
+            borderColor: combo.palette.border,
             borderLeftColor: combo.palette.accent,
           });
+          if (isMergedTile) {
+            for (let tc = pos.col + 1; tc <= pos.colEnd; tc += 1) {
+              commands.push({
+                op: "cell.set",
+                sheet: sheet.name,
+                cell: `${colIndexToLetter(tc)}${pos.labelRow}`,
+                fontName: workbookFont,
+                fillColor: kpiFill,
+                borderTop: "thin",
+                ...(tc === pos.colEnd ? { borderRight: "thin" as const } : {}),
+                borderColor: combo.palette.border,
+              });
+            }
+            commands.push({
+              op: "range.merge",
+              sheet: sheet.name,
+              range: `${colLetter}${pos.labelRow}:${endLetter}${pos.labelRow}`,
+            });
+          }
 
           const numFmt =
             (item.format ? combo.numberFormats[item.format] : undefined) ??
@@ -456,19 +509,38 @@ export function compileWorkbook(
             ...(item.formula ? { formula: item.formula, value: evalVal } : { value: evalVal }),
             ...(numFmt ? { numberFormat: numFmt } : {}),
             bold: true,
-            fontName: "Calibri",
+            fontName: workbookFont,
             fontSize: 16,
             align: "center",
             verticalAlign: "middle",
             wrapText: false,
-            fillColor: "#FFFFFF",
+            fillColor: kpiFill,
             fontColor: combo.palette.ink,
             borderLeft: "thick",
-            borderRight: "thin",
-            ...(!pos.deltaRow ? { borderBottom: "thin" } : {}),
-            borderColor: "#E5E1D8",
+            ...(!isMergedTile ? { borderRight: "thin" as const } : {}),
+            ...(!pos.deltaRow ? { borderBottom: "thin" as const } : {}),
+            borderColor: combo.palette.border,
             borderLeftColor: combo.palette.accent,
           });
+          if (isMergedTile) {
+            for (let tc = pos.col + 1; tc <= pos.colEnd; tc += 1) {
+              commands.push({
+                op: "cell.set",
+                sheet: sheet.name,
+                cell: `${colIndexToLetter(tc)}${pos.valueRow}`,
+                fontName: workbookFont,
+                fillColor: kpiFill,
+                ...(!pos.deltaRow ? { borderBottom: "thin" as const } : {}),
+                ...(tc === pos.colEnd ? { borderRight: "thin" as const } : {}),
+                borderColor: combo.palette.border,
+              });
+            }
+            commands.push({
+              op: "range.merge",
+              sheet: sheet.name,
+              range: `${colLetter}${pos.valueRow}:${endLetter}${pos.valueRow}`,
+            });
+          }
 
           if (pos.deltaRow) {
             hasDeltaRow = true;
@@ -477,19 +549,38 @@ export function compileWorkbook(
               sheet: sheet.name,
               cell: `${colLetter}${pos.deltaRow}`,
               value: item.delta ?? "",
-              fontName: "Calibri",
+              fontName: workbookFont,
               fontSize: 9,
               align: "center",
               verticalAlign: "middle",
               wrapText: false,
-              fillColor: "#FFFFFF",
+              fillColor: kpiFill,
               fontColor: combo.palette.inkMuted,
               borderBottom: "thin",
               borderLeft: "thick",
-              borderRight: "thin",
-              borderColor: "#E5E1D8",
+              ...(!isMergedTile ? { borderRight: "thin" as const } : {}),
+              borderColor: combo.palette.border,
               borderLeftColor: combo.palette.accent,
             });
+            if (isMergedTile) {
+              for (let tc = pos.col + 1; tc <= pos.colEnd; tc += 1) {
+                commands.push({
+                  op: "cell.set",
+                  sheet: sheet.name,
+                  cell: `${colIndexToLetter(tc)}${pos.deltaRow}`,
+                  fontName: workbookFont,
+                  fillColor: kpiFill,
+                  borderBottom: "thin",
+                  ...(tc === pos.colEnd ? { borderRight: "thin" as const } : {}),
+                  borderColor: combo.palette.border,
+                });
+              }
+              commands.push({
+                op: "range.merge",
+                sheet: sheet.name,
+                range: `${colLetter}${pos.deltaRow}:${endLetter}${pos.deltaRow}`,
+              });
+            }
           }
         });
 
@@ -506,7 +597,7 @@ export function compileWorkbook(
             cell: `${placed.colLetters[ci]}${placed.headerRow}`,
             value: h,
             bold: true,
-            fontName: "Calibri",
+            fontName: workbookFont,
             fontSize: 10,
             align: "center",
             verticalAlign: "middle",
@@ -525,7 +616,10 @@ export function compileWorkbook(
           const override = sheet.cellOverrides?.[pRow.valueCell];
           const rawVal = override !== undefined ? override : row.value;
           const evalVal = evaluatedCells[`${sheet.name}!${pRow.valueCell}`] ?? rawVal;
-          const numFmt = combo.numberFormats[row.format ?? "decimal"];
+          const numFmt = resolveNumFmt(
+            combo.numberFormats[row.format ?? "decimal"],
+            sheet.showZerosAsDash ?? spec.showZerosAsDash,
+          );
           const useZebra = combo.modeling.zebra && idx % 2 === 1;
           const rowFill = useZebra ? { fillColor: "#FAF9F6" } : {};
 
@@ -534,7 +628,7 @@ export function compileWorkbook(
             sheet: sheet.name,
             cell: pRow.labelCell,
             value: row.label,
-            fontName: "Calibri",
+            fontName: workbookFont,
             fontSize: 10,
             align: "left",
             verticalAlign: "middle",
@@ -553,7 +647,7 @@ export function compileWorkbook(
               ? { formula: rawVal, value: evalVal }
               : { value: rawVal }),
             numberFormat: numFmt,
-            fontName: "Calibri",
+            fontName: workbookFont,
             fontSize: 10,
             align: "right",
             verticalAlign: "middle",
@@ -570,7 +664,7 @@ export function compileWorkbook(
               sheet: sheet.name,
               cell: pRow.unitCell,
               value: row.unit ?? "",
-              fontName: "Calibri",
+              fontName: workbookFont,
               fontSize: 10,
               align: "center",
               verticalAlign: "middle",
@@ -593,8 +687,8 @@ export function compileWorkbook(
               sheet: sheet.name,
               cell,
               value: rawExtra as CellValue,
-              fontName: "Calibri",
-              fontSize: 10,
+              fontName: extraCol.key === "formulaName" ? monoFontName : workbookFont,
+              fontSize: extraCol.key === "formulaName" ? 9.5 : 10,
               align: "left",
               verticalAlign: "middle",
               indent: 1,
@@ -622,6 +716,7 @@ export function compileWorkbook(
           }
         });
       } else if (placed.kind === "table" && rawBlock.kind === "table") {
+        const zeroDash = rawBlock.showZerosAsDash ?? sheet.showZerosAsDash ?? spec.showZerosAsDash;
         rawBlock.columns.forEach((col, ci) => {
           commands.push({
             op: "cell.set",
@@ -629,7 +724,7 @@ export function compileWorkbook(
             cell: `${placed.colLetters[ci]}${placed.headerRow}`,
             value: col.label,
             bold: true,
-            fontName: "Calibri",
+            fontName: workbookFont,
             fontSize: 10,
             align: "center",
             verticalAlign: "middle",
@@ -673,8 +768,8 @@ export function compileWorkbook(
               sheet: sheet.name,
               cell: cellA1,
               ...(isFormula ? { formula: effective, value: evalVal } : { value: effective }),
-              numberFormat: combo.numberFormats[col.type],
-              fontName: "Calibri",
+              numberFormat: resolveNumFmt(combo.numberFormats[col.type], zeroDash),
+              fontName: workbookFont,
               fontSize: 10,
               align:
                 ci === 0
@@ -715,7 +810,7 @@ export function compileWorkbook(
             cell: `${placed.colLetters[0]}${placed.summaryRow}`,
             value: summaryLabel,
             bold: true,
-            fontName: "Calibri",
+            fontName: workbookFont,
             fontSize: 10,
             align: "left",
             verticalAlign: "middle",
@@ -740,9 +835,9 @@ export function compileWorkbook(
               sheet: sheet.name,
               cell: cellA1,
               ...(formula ? { formula, value: evalVal } : { value: "" }),
-              numberFormat: combo.numberFormats[col.type],
+              numberFormat: resolveNumFmt(combo.numberFormats[col.type], zeroDash),
               bold: true,
-              fontName: "Calibri",
+              fontName: workbookFont,
               fontSize: 10,
               align: isNumericColumnType(col.type) ? "right" : "center",
               verticalAlign: "middle",
@@ -765,6 +860,23 @@ export function compileWorkbook(
           range: `${placed.colLetters[0]}${placed.headerRow}:${lastCol}${placed.lastDataRow}`,
           name: rawBlock.name,
           headerRow: true,
+        });
+        rawBlock.columns.forEach((col, ci) => {
+          if (
+            col.dataBars ||
+            (rawBlock.dataBars && /\b(delta|growth|variance)\b/i.test(col.label))
+          ) {
+            const colLetter = placed.colLetters[ci];
+            commands.push({
+              op: "home.conditionalFormat",
+              sheet: sheet.name,
+              range: `${colLetter}${placed.firstDataRow}:${colLetter}${placed.lastDataRow}`,
+              rule: {
+                type: "data-bars",
+                color: combo.palette.accent,
+              },
+            });
+          }
         });
       } else if (placed.kind === "chart" && rawBlock.kind === "chart") {
         let categories = rawBlock.categories ?? [];
@@ -958,7 +1070,7 @@ export function compileWorkbook(
             cell: up,
             ...(isFormulaString(val) ? { formula: val, value: evalVal } : { value: val }),
             ...(inferredFmt ? { numberFormat: inferredFmt } : {}),
-            fontName: "Calibri",
+            fontName: workbookFont,
             fontSize: inherited?.bold ? 10 : isNumericOverride ? 14 : 10,
             bold: inherited?.bold ?? isNumericOverride,
             align: inherited?.bold ? "center" : isNumericOverride ? "right" : "left",

@@ -235,6 +235,11 @@ export class ExcelJsSheetAdapter implements SheetEngineAdapter {
     workbook.created = new Date(0);
     workbook.calcProperties = { fullCalcOnLoad: true };
 
+    const chartFontFamily =
+      options?.fontFamily ??
+      (options?.comboId ? getSheetCombo(options.comboId).fontFamily : undefined) ??
+      "Inter";
+
     const sheetFor = (name: string): ExcelJS.Worksheet => {
       const existing = workbook.getWorksheet(name);
       return existing ?? workbook.addWorksheet(name);
@@ -261,6 +266,11 @@ export class ExcelJsSheetAdapter implements SheetEngineAdapter {
             }
             break;
           }
+          case "range.merge": {
+            const sheet = sheetFor(command.sheet);
+            sheet.mergeCells(command.range);
+            break;
+          }
           case "cell.set": {
             const sheet = sheetFor(command.sheet);
             const { row, col } = parseA1(command.cell);
@@ -278,7 +288,7 @@ export class ExcelJsSheetAdapter implements SheetEngineAdapter {
             if (command.numberFormat) cell.numFmt = command.numberFormat;
             cell.font = {
               ...cell.font,
-              name: command.fontName ?? cell.font?.name ?? "Calibri",
+              name: command.fontName ?? cell.font?.name ?? chartFontFamily,
               size: command.fontSize ?? cell.font?.size ?? 10,
               ...(command.bold !== undefined ? { bold: command.bold } : {}),
               ...(command.fontColor
@@ -491,16 +501,12 @@ export class ExcelJsSheetAdapter implements SheetEngineAdapter {
       }
     }
 
-    const chartFontFamily =
-      options?.fontFamily ??
-      (options?.comboId ? getSheetCombo(options.comboId).fontFamily : undefined) ??
-      "Inter";
-
     const arrayBuffer = await workbook.xlsx.writeBuffer();
     let buffer = toUint8Array(arrayBuffer as ArrayBuffer);
-    // Normalize OOXML workbook/worksheet metadata:
+    // Normalize OOXML workbook/worksheet/styles metadata:
     // 1. Ensure <calcPr ... fullCalcOnLoad="1"/> on xl/workbook.xml
-    // 2. Ensure explicit showGridLines attribute on every <sheetView> and
+    // 2. Unify xl/styles.xml fonts so ExcelJS default Calibri never leaks when workbookFont is set
+    // 3. Ensure explicit showGridLines attribute on every <sheetView> and
     //    <printOptions horizontalCentered="1" gridLines="0"/> in strict child order.
     try {
       const files = unzipSync(buffer) as Record<string, Uint8Array>;
@@ -512,6 +518,19 @@ export class ExcelJsSheetAdapter implements SheetEngineAdapter {
         if (wbXml.includes("<calcPr") && !wbXml.includes("fullCalcOnLoad")) {
           const patchedWb = wbXml.replace(/<calcPr\b/, '<calcPr fullCalcOnLoad="1"');
           files["xl/workbook.xml"] = enc.encode(patchedWb);
+          dirty = true;
+        }
+      }
+      if (files["xl/styles.xml"]) {
+        const stXml = dec.decode(files["xl/styles.xml"]);
+        const safeFont = chartFontFamily
+          .replaceAll("&", "&amp;")
+          .replaceAll('"', "&quot;")
+          .replaceAll("<", "&lt;")
+          .replaceAll(">", "&gt;");
+        const unified = stXml.replace(/<name val="Calibri"\/>/g, `<name val="${safeFont}"/>`);
+        if (unified !== stXml) {
+          files["xl/styles.xml"] = enc.encode(unified);
           dirty = true;
         }
       }

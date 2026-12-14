@@ -37,7 +37,7 @@
         {
           "artifactId": "deck",
           "slideId": "s01",
-          "slot": "subtitle",
+          "slot": "heroStats[0].value",
           "locked": false
         },
         {
@@ -49,13 +49,7 @@
         {
           "artifactId": "deck",
           "slideId": "s03",
-          "slot": "cards[0].value",
-          "locked": false
-        },
-        {
-          "artifactId": "deck",
-          "slideId": "s05",
-          "slot": "right.bullets[0]",
+          "slot": "cards[1].value",
           "locked": false
         },
         {
@@ -66,29 +60,54 @@
         }
       ]
     },
-    "nrr": {
+    "q2_arr": {
       "kind": "scalar",
       "source": {
         "artifactId": "model",
-        "sheet": "Assumptions",
-        "ref": "B4"
+        "sheet": "ARR_Model",
+        "ref": "D10"
       },
-      "raw": 1.24,
-      "formatted": "124.0%",
-      "formatType": "percent",
-      "hash": "sha256:20fb65183b00e2ef3f2a93dd1d8003452b73294455d55de6c713ddaa67503f2c",
+      "formula": "=ROUND(B10+C10,2)",
+      "raw": 18.33,
+      "formatted": "$18.3M",
+      "formatType": "currency_m",
+      "hash": "sha256:6776837c45815c755712685835fd89aeea0b8531592201b86d83f47c54864bc5",
       "verifiedBy": "static-fallback",
       "consumers": [
         {
           "artifactId": "deck",
           "slideId": "s01",
-          "slot": "subtitle",
+          "slot": "heroStats[2].value",
           "locked": false
         },
         {
           "artifactId": "deck",
-          "slideId": "s02",
-          "slot": "blocks[1].value",
+          "slideId": "s03",
+          "slot": "cards[0].value",
+          "locked": false
+        },
+        {
+          "artifactId": "deck",
+          "slideId": "s05",
+          "slot": "right.bullets[1]",
+          "locked": false
+        },
+        {
+          "artifactId": "deck",
+          "slideId": "s06",
+          "slot": "heading",
+          "locked": false
+        },
+        {
+          "artifactId": "deck",
+          "slideId": "s06",
+          "slot": "heroMetrics[0].value",
+          "locked": false
+        },
+        {
+          "artifactId": "deck",
+          "slideId": "s06",
+          "slot": "rows[0].values[1]",
           "locked": false
         }
       ]
@@ -110,13 +129,13 @@
         {
           "artifactId": "deck",
           "slideId": "s02",
-          "slot": "blocks[2].value",
+          "slot": "blocks[1].stats[0].value",
           "locked": false
         },
         {
           "artifactId": "deck",
           "slideId": "s05",
-          "slot": "right.bullets[1]",
+          "slot": "right.stats[0].value",
           "locked": false
         }
       ]
@@ -126,7 +145,7 @@
       "source": {
         "artifactId": "model",
         "sheet": "Assumptions",
-        "ref": "B3"
+        "ref": "B6"
       },
       "raw": 0.82,
       "formatted": "82.0%",
@@ -136,20 +155,32 @@
       "consumers": [
         {
           "artifactId": "deck",
+          "slideId": "s01",
+          "slot": "heroStats[1].value",
+          "locked": false
+        },
+        {
+          "artifactId": "deck",
           "slideId": "s02",
-          "slot": "blocks[3].value",
+          "slot": "blocks[1].stats[1].value",
           "locked": false
         },
         {
           "artifactId": "deck",
           "slideId": "s03",
-          "slot": "cards[1].value",
+          "slot": "cards[2].value",
           "locked": false
         },
         {
           "artifactId": "deck",
           "slideId": "s05",
-          "slot": "right.bullets[2]",
+          "slot": "right.bullets[0]",
+          "locked": false
+        },
+        {
+          "artifactId": "deck",
+          "slideId": "s06",
+          "slot": "heroMetrics[1].value",
           "locked": false
         },
         {
@@ -166,60 +197,38 @@
         }
       ]
     },
-    "q2_arr": {
+    "nrr": {
       "kind": "scalar",
       "source": {
         "artifactId": "model",
-        "sheet": "ARR_Model",
-        "ref": "D10"
+        "sheet": "Assumptions",
+        "ref": "B7"
       },
-      "formula": "=ROUND(B10+C10,2)",
-      "raw": 18.33,
-      "formatted": "$18.3M",
-      "formatType": "currency_m",
-      "hash": "sha256:6776837c45815c755712685835fd89aeea0b8531592201b86d83f47c54864bc5",
+      "raw": 1.24,
+      "formatted": "124.0%",
+      "formatType": "percent",
+      "hash": "sha256:20fb65183b00e2ef3f2a93dd1d8003452b73294455d55de6c713ddaa67503f2c",
       "verifiedBy": "static-fallback",
       "consumers": [
         {
           "artifactId": "deck",
-          "slideId": "s03",
-          "slot": "cards[2].value",
+          "slideId": "s01",
+          "slot": "heroStats[0].delta",
+          "locked": false
+        },
+        {
+          "artifactId": "deck",
+          "slideId": "s02",
+          "slot": "blocks[0].delta",
           "locked": false
         },
         {
           "artifactId": "deck",
           "slideId": "s05",
-          "slot": "right.bullets[3]",
-          "locked": false
-        },
-        {
-          "artifactId": "deck",
-          "slideId": "s06",
-          "slot": "heading",
-          "locked": false
-        },
-        {
-          "artifactId": "deck",
-          "slideId": "s06",
-          "slot": "rows[0].values[1]",
+          "slot": "left.stats[0].value",
           "locked": false
         }
       ]
-    },
-    "q4_gp": {
-      "kind": "scalar",
-      "source": {
-        "artifactId": "model",
-        "sheet": "ARR_Model",
-        "ref": "E8"
-      },
-      "formula": "=ROUND(D8*Assumptions!B3,2)",
-      "raw": 9.62,
-      "formatted": "$9.6M",
-      "formatType": "currency_m",
-      "hash": "sha256:a3d0f88a0c65b2c9405d7362ddd59efb9c87cbd8e57cff2b187dd3cc9b5b8e9f",
-      "verifiedBy": "static-fallback",
-      "consumers": []
     },
     "arr_by_quarter": {
       "kind": "series",
@@ -271,370 +280,16 @@
           ]
         }
       ],
-      "numberFormat": "currency_m",
-      "hash": "sha256:421bd8560266e6409eb853c0583aa5c5e97cec0c9c865cb12d73224d9a8d5002",
+      "hash": "sha256:61607930405caa66f1f4b1c67823251b6bc22982f742b4961aae399a950e24e3",
       "verifiedBy": "static-fallback",
       "consumers": [
         {
           "artifactId": "deck",
           "slideId": "s02",
-          "slot": "blocks[5].chart",
+          "slot": "blocks[2].chart",
           "locked": false
         }
       ]
-    },
-    "unit_economics": {
-      "kind": "series",
-      "source": {
-        "artifactId": "model",
-        "sheet": "Executive_Summary",
-        "range": "A9:C12"
-      },
-      "categories": [
-        "Ending ARR",
-        "Gross Profit",
-        "Operating Income"
-      ],
-      "series": [
-        {
-          "name": "2026 Q4",
-          "values": [
-            11.73,
-            9.62,
-            4.34
-          ]
-        },
-        {
-          "name": "2027 Q2",
-          "values": [
-            18.33,
-            15.03,
-            6.78
-          ]
-        }
-      ],
-      "numberFormat": "currency_m",
-      "hash": "sha256:63b22764178f4aa0a36217f90580d1a61aee6ba5186105e4ef01463578097c45",
-      "verifiedBy": "static-fallback",
-      "consumers": []
-    }
-  },
-  "lastLayoutMap": {
-    "Assumptions": {
-      "sheet": "Assumptions",
-      "blocks": [
-        {
-          "id": "Assumptions",
-          "kind": "assumptions",
-          "sheet": "Assumptions",
-          "blockIndex": 0,
-          "rect": {
-            "r1": 1,
-            "c1": 1,
-            "r2": 6,
-            "c2": 4
-          },
-          "headerRow": 1,
-          "firstDataRow": 2,
-          "lastDataRow": 6,
-          "columns": [
-            {
-              "key": "Assumption",
-              "letter": "A",
-              "index": 1,
-              "isRowKey": true
-            },
-            {
-              "key": "Value",
-              "letter": "B",
-              "index": 2,
-              "isRowKey": false
-            },
-            {
-              "key": "Unit",
-              "letter": "C",
-              "index": 3,
-              "isRowKey": false
-            },
-            {
-              "key": "Formula Name",
-              "letter": "D",
-              "index": 4,
-              "isRowKey": false
-            }
-          ],
-          "rowKeys": [],
-          "assumptionKeys": [
-            {
-              "key": "StartingARR",
-              "cell": "B2",
-              "row": 2
-            },
-            {
-              "key": "GrossMargin",
-              "cell": "B3",
-              "row": 3
-            },
-            {
-              "key": "NRR",
-              "cell": "B4",
-              "row": 4
-            },
-            {
-              "key": "OpexRatio",
-              "cell": "B5",
-              "row": 5
-            },
-            {
-              "key": "GrowthDriver",
-              "cell": "B6",
-              "row": 6
-            }
-          ],
-          "kpiItems": []
-        }
-      ],
-      "freezeCell": "B2",
-      "printArea": "A1:D6",
-      "maxRow": 6,
-      "maxCol": 4
-    },
-    "ARR_Model": {
-      "sheet": "ARR_Model",
-      "blocks": [
-        {
-          "id": "QuarterlyARR",
-          "kind": "table",
-          "sheet": "ARR_Model",
-          "blockIndex": 0,
-          "rect": {
-            "r1": 4,
-            "c1": 1,
-            "r2": 11,
-            "c2": 8
-          },
-          "headerRow": 4,
-          "firstDataRow": 5,
-          "lastDataRow": 10,
-          "summaryRow": 11,
-          "columns": [
-            {
-              "key": "quarter",
-              "letter": "A",
-              "index": 1,
-              "isRowKey": true
-            },
-            {
-              "key": "begin_arr",
-              "letter": "B",
-              "index": 2,
-              "isRowKey": false
-            },
-            {
-              "key": "net_new_arr",
-              "letter": "C",
-              "index": 3,
-              "isRowKey": false
-            },
-            {
-              "key": "ending_arr",
-              "letter": "D",
-              "index": 4,
-              "isRowKey": false
-            },
-            {
-              "key": "gross_profit",
-              "letter": "E",
-              "index": 5,
-              "isRowKey": false
-            },
-            {
-              "key": "opex",
-              "letter": "F",
-              "index": 6,
-              "isRowKey": false
-            },
-            {
-              "key": "op_income",
-              "letter": "G",
-              "index": 7,
-              "isRowKey": false
-            },
-            {
-              "key": "op_margin",
-              "letter": "H",
-              "index": 8,
-              "isRowKey": false
-            }
-          ],
-          "rowKeys": [
-            {
-              "rowKey": "2026 Q1",
-              "excelRow": 5
-            },
-            {
-              "rowKey": "2026 Q2",
-              "excelRow": 6
-            },
-            {
-              "rowKey": "2026 Q3",
-              "excelRow": 7
-            },
-            {
-              "rowKey": "2026 Q4",
-              "excelRow": 8
-            },
-            {
-              "rowKey": "2027 Q1",
-              "excelRow": 9
-            },
-            {
-              "rowKey": "2027 Q2",
-              "excelRow": 10
-            }
-          ],
-          "assumptionKeys": [],
-          "kpiItems": []
-        },
-        {
-          "id": "chart#2",
-          "kind": "chart",
-          "sheet": "ARR_Model",
-          "blockIndex": 1,
-          "rect": {
-            "r1": 2,
-            "c1": 10,
-            "r2": 16,
-            "c2": 19
-          },
-          "columns": [],
-          "rowKeys": [],
-          "assumptionKeys": [],
-          "kpiItems": []
-        }
-      ],
-      "freezeCell": "B4",
-      "printArea": "A1:S16",
-      "maxRow": 16,
-      "maxCol": 19
-    },
-    "Executive_Summary": {
-      "sheet": "Executive_Summary",
-      "blocks": [
-        {
-          "id": "kpi-banner#1",
-          "kind": "kpi-banner",
-          "sheet": "Executive_Summary",
-          "blockIndex": 0,
-          "rect": {
-            "r1": 4,
-            "c1": 1,
-            "r2": 7,
-            "c2": 3
-          },
-          "columns": [],
-          "rowKeys": [],
-          "assumptionKeys": [],
-          "kpiItems": [
-            {
-              "label": "Q4 Ending ARR",
-              "valueCell": "A5"
-            },
-            {
-              "label": "Gross Margin",
-              "valueCell": "B5"
-            },
-            {
-              "label": "2027 Q2 ARR",
-              "valueCell": "C5"
-            }
-          ]
-        },
-        {
-          "id": "UnitEconomics",
-          "kind": "table",
-          "sheet": "Executive_Summary",
-          "blockIndex": 1,
-          "rect": {
-            "r1": 9,
-            "c1": 1,
-            "r2": 13,
-            "c2": 5
-          },
-          "headerRow": 9,
-          "firstDataRow": 10,
-          "lastDataRow": 12,
-          "summaryRow": 13,
-          "columns": [
-            {
-              "key": "metric",
-              "letter": "A",
-              "index": 1,
-              "isRowKey": true
-            },
-            {
-              "key": "q4_2026",
-              "letter": "B",
-              "index": 2,
-              "isRowKey": false
-            },
-            {
-              "key": "q2_2027",
-              "letter": "C",
-              "index": 3,
-              "isRowKey": false
-            },
-            {
-              "key": "delta",
-              "letter": "D",
-              "index": 4,
-              "isRowKey": false
-            },
-            {
-              "key": "growth_pct",
-              "letter": "E",
-              "index": 5,
-              "isRowKey": false
-            }
-          ],
-          "rowKeys": [
-            {
-              "rowKey": "Ending ARR",
-              "excelRow": 10
-            },
-            {
-              "rowKey": "Gross Profit",
-              "excelRow": 11
-            },
-            {
-              "rowKey": "Operating Income",
-              "excelRow": 12
-            }
-          ],
-          "assumptionKeys": [],
-          "kpiItems": []
-        },
-        {
-          "id": "chart#3",
-          "kind": "chart",
-          "sheet": "Executive_Summary",
-          "blockIndex": 2,
-          "rect": {
-            "r1": 2,
-            "c1": 8,
-            "r2": 16,
-            "c2": 17
-          },
-          "columns": [],
-          "rowKeys": [],
-          "assumptionKeys": [],
-          "kpiItems": []
-        }
-      ],
-      "freezeCell": "B10",
-      "printArea": "A1:Q16",
-      "maxRow": 16,
-      "maxCol": 17
     }
   }
 }

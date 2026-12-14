@@ -305,6 +305,16 @@ export function collectDeckLinkRefs(deck: DeckDocument): ResolvedLinkRef[] {
       }
     };
     visit(slots, "");
+    if (typeof slide.subheadline === "string") {
+      for (const match of slide.subheadline.matchAll(PLACEHOLDER_RE)) {
+        refs.push({ slideId: slide.id, slot: "subheadline", key: match[1], kind: "scalar" });
+      }
+    }
+    if (typeof slide.sourceFootnote === "string") {
+      for (const match of slide.sourceFootnote.matchAll(PLACEHOLDER_RE)) {
+        refs.push({ slideId: slide.id, slot: "sourceFootnote", key: match[1], kind: "scalar" });
+      }
+    }
   }
   return refs;
 }
@@ -402,6 +412,14 @@ export function applyLinksToDeck(deck: DeckDocument, registry: LinkRegistry): Ap
 
     const before = report.resolved.length;
     resolveNodeInPlace(slots, "", registry, slide.id, report);
+    if (typeof slide.subheadline === "string") {
+      const rep = resolveStringSlotValue(slide.subheadline, "subheadline", registry, slide.id, report);
+      if (rep !== undefined) slide.subheadline = rep;
+    }
+    if (typeof slide.sourceFootnote === "string") {
+      const rep = resolveStringSlotValue(slide.sourceFootnote, "sourceFootnote", registry, slide.id, report);
+      if (rep !== undefined) slide.sourceFootnote = rep;
+    }
     if (report.resolved.length > before) report.mutatedSlideIds.push(slide.id);
   }
 

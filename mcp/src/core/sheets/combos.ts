@@ -56,7 +56,15 @@ const BASE_FORMATS: Record<ColumnType, string> = {
   multiple: '0.0"x"',
 };
 
-export const SHEET_COMBOS: Record<SheetComboId, SheetComboPreset> = {
+export type CoreSheetComboId =
+  | "emerald-executive"
+  | "wall-street-model"
+  | "swiss-clean"
+  | "obsidian-ledger"
+  | "boardroom-financial"
+  | "ops-warroom";
+
+export const SHEET_COMBOS: Record<CoreSheetComboId, SheetComboPreset> = {
   "emerald-executive": {
     id: "emerald-executive",
     label: "Emerald Executive",
@@ -234,13 +242,88 @@ export const SHEET_COMBOS: Record<SheetComboId, SheetComboPreset> = {
   },
 };
 
-export const SHEET_COMBO_IDS = Object.keys(SHEET_COMBOS) as SheetComboId[];
+export const EXTENDED_SHEET_COMBOS: Record<
+  "swiss-editorial-sheet" | "ib-navy-model",
+  SheetComboPreset
+> = {
+  "swiss-editorial-sheet": {
+    id: "swiss-editorial-sheet",
+    label: "Swiss Editorial Sheet",
+    pairedSlidesCombo: "editorial-serif",
+    bestFor: "Editorial board packs pairing #FAF9F6/#E84D37 with Swiss Keynote & Editorial Serif",
+    fontFamily: "Inter",
+    palette: {
+      headerWash: "#FAF9F6",
+      headerInk: "#111214",
+      ink: "#111214",
+      inkMuted: "#52555E",
+      zebra: "#FAF9F6",
+      border: "#E5E1D8",
+      accent: "#E84D37",
+      accentSoft: "#FDECE8",
+      totalRule: "#111214",
+      inputInk: "#2563EB",
+      formulaInk: "#111214",
+      linkInk: "#008000",
+    },
+    numberFormats: BASE_FORMATS,
+    modeling: {
+      hideDashboardGridlines: true,
+      zebra: true,
+      accountingTotals: true,
+      freezeBelowHeader: true,
+      fitToWidth: 1,
+    },
+    charts: ["#E84D37", "#111214", "#52555E", "#C9A961"],
+  },
+  "ib-navy-model": {
+    id: "ib-navy-model",
+    label: "IB Navy Model",
+    pairedSlidesCombo: "boardroom-editorial",
+    bestFor: "Institutional investment banking models with #0F2942 navy banners and classic IB ink",
+    fontFamily: "Inter",
+    palette: {
+      headerWash: "#0F2942",
+      headerInk: "#FFFFFF",
+      ink: "#0F172A",
+      inkMuted: "#475569",
+      zebra: "#F8FAFC",
+      border: "#CBD5E1",
+      accent: "#0F2942",
+      accentSoft: "#E2E8F0",
+      totalRule: "#0F2942",
+      inputInk: "#0000FF",
+      formulaInk: "#000000",
+      linkInk: "#008000",
+    },
+    numberFormats: BASE_FORMATS,
+    modeling: {
+      hideDashboardGridlines: false,
+      zebra: true,
+      accountingTotals: true,
+      freezeBelowHeader: true,
+      fitToWidth: 1,
+    },
+    charts: ["#0F2942", "#2563EB", "#64748B", "#B48A3E"],
+  },
+};
+
+export const SHEET_COMBO_IDS = Object.keys(SHEET_COMBOS) as CoreSheetComboId[];
 
 export function getSheetCombo(id: string | undefined): SheetComboPreset {
-  if (id && id in SHEET_COMBOS) return SHEET_COMBOS[id as SheetComboId];
+  if (id && id in SHEET_COMBOS) return SHEET_COMBOS[id as CoreSheetComboId];
+  if (id && id in EXTENDED_SHEET_COMBOS) {
+    return EXTENDED_SHEET_COMBOS[id as "swiss-editorial-sheet" | "ib-navy-model"];
+  }
   return SHEET_COMBOS["emerald-executive"];
 }
 
+/** Returns the 6 canonical 4D Sheet Combo Presets. */
 export function listSheetCombos(): SheetComboPreset[] {
   return SHEET_COMBO_IDS.map((id) => SHEET_COMBOS[id]);
+}
+
+/** Returns all v0.3 + v0.4 extended Sheet Combo Presets. */
+export function listAllSheetCombos(): SheetComboPreset[] {
+  return [...listSheetCombos(), ...Object.values(EXTENDED_SHEET_COMBOS)];
 }

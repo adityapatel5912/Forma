@@ -4,9 +4,50 @@ Rolling log of completed milestones and active blockers. Update this file at the
 
 ## Current phase
 
-**Forma v0.3.7 Suite & Slides Perfection COMPLETE (94/100 local; 100/100 CI with cloud oracle)** — Fixed shared OOXML `<c:dLbls>` schema/enum bugs (`ooxml-chart-labels.ts`) across both Excel (`.xlsx`) and PowerPoint (`.pptx`) chart writers (`numFmt -> txPr -> dLblPos -> ...`, `lineChart` `dLblPos="t"`, `areaChart` `dLblPos="ctr"`, `bar/pie` `dLblPos="outEnd"`), wired strict `<c:dLbls>` validation into `audit.sheets.chartDataValid`, and enforced `.strict()` on `ThemeOverridesSchema`. Desktop Microsoft Excel COM verified opening `Bench-07-v037-Test/v1.xlsx` & `v2.xlsx` with `0` repair prompts and both charts loaded (`ARR_Model_charts=1 ExecSummary_charts=1`). Gates: `20/20` Vitest files (`73/73` tests green), `17/17` v0.2 SHA-256 hashes, `bench-07-suite-model-sync` (`739.66ms`, `passed: true`). (Note: OpenCode's v0.3.6 regression stemmed from an old long-lived MCP server process started prior to v0.3.5 edits; restart OpenCode/MCP before re-testing.)
+**Forma v0.4 — Bespoke Visual Design & Craft Overhaul + Native Multi-Layer Vector Engine (COMPLETE)** — Phases 0–6 complete (`21/21` Vitest files, `80/80` tests passing, `17/17` v0.2 regression hashes intact, `bench-07-suite-model-sync` green, `benchmarks/2nd Official/Forma/` showcase rebuilt in `723 ms`, Desktop Excel COM verified with `0` repairs, all 9 Sheet & Slide PNG renders visually verified). Ready for live OpenCode CLI 2nd Official benchmark timing run.
 
 ## Completed
+
+### v0.4 Phase 6 — Native Multi-Layer Vector Diagrams & AI SVG Primitives
+
+- [x] Extended `CompiledSvgElement` & `shapes/svg.ts` with non-square `viewBoxW`/`viewBoxH`, all 6 SVG primitives (`path`, `rect`, `circle`, `line`, `polygon`, `polyline`), `fill`, `fillOpacity` (`<a:alpha>`), `stroke`, `strokeWidthPt`, `strokeDash` (`"solid"|"dashed"|"dotted"`), and grouped `<p:grpSp>` + layered `<p:sp><a:custGeom>` OOXML emission compatible with `deduplicateShapeIds` and `!!morphKey`.
+- [x] Added semantic vector color resolution (`"accent"`, `"primary"`, `"surface"`, `"muted"`, hex via `resolveAccessibleGraphicColor >= 3.0:1`), shared `buildVectorBlockElements`, and `"vector"` / `"svg"` block support across `canvas` (`archetypes.ts`) and `bento` (`shapes/bento.ts`).
+- [x] Added `parseFlowSpec` shorthand (`"A [sliders] -> B => *C* [link]"`), `DiagramGroupSchema` container zones (`groups`), and `"swimlane"` + `"flywheel"` diagram solvers in `normalizer/index.ts`, `schema.ts`, and `shapes/diagrams.ts` preserving glued `<p:cxnSp>` connectors and `73,152` EMU clearance.
+- [x] Updated `SUITE_CONTRACT` (`685` estimated tokens `<= 1,100`), `skills/forma-suite/SKILL.md`, `.opencode/skills/forma/SKILL.md`, `README.md`, `benchmarks/2nd Official/comparison.md`, and `phase11-v04-craft.test.ts` (`7/7` v0.4 tests green; `21/21` files, `80/80` tests passing).
+
+### v0.4 Phase 5 — Unified DX Contract, Media Hygiene Fix & `2nd Official/Forma` Showcase
+
+- [x] Fixed `normalizeMediaPrefixedParts` in `mcp/src/core/slides/adapter.ts` to skip empty `ppt/media/` zip entries (`!base`), eliminating spurious `"ppt/media/forma_"` entries, and fixed ECMA-376 `<drawing>` placement vs nested `<cfRule><extLst>` (`findTopLevelWorksheetChild` in `ooxml-charts.ts`), diagram `stepBadge`/`icon` clearance (`diagrams.ts`), `buildHeader` subheadline clearance (`archetypes.ts`), and `SlideSchema` canvas overlap validation (`schema.ts`).
+- [x] Rebuilt `benchmarks/2nd Official/Forma/{v1.xlsx,v1.pptx,book.forma.json,deck.forma.json,project.forma.json}` clean-room (`723 ms` end-to-end, `403.7 ms` QuickJS): `68` formulas, `2` Excel charts, `12` merges (`Inter` + `IBM Plex Mono` in `xl/styles.xml`), `6` slides (`0` auto-fit downgrades, `6` `.fntdata` for `IBM Plex Sans`/`IBM Plex Serif`/`IBM Plex Mono`, `10` `<a:custGeom>` vectors incl. `1` `<p:grpSp>`, `3` glued connectors, `23` resolved link consumers).
+
+### v0.4 Phase 4 — Forma Sheets v0.4 Institutional & Dashboard Craft
+
+- [x] Added `RangeMergeCommand` (`range.merge`), `spanCols` on KPIs, `dataBars` on table columns, `showZerosAsDash`, and extended `swiss-editorial-sheet` + `ib-navy-model` combos (`commands.ts`, `schema.ts`, `combos.ts`, `normalizer.ts`).
+- [x] Upgraded `layout.ts` with pre-scanned `maxTableCol` for full-width merged sheet banners (`A1:<EndCol>1`, `A2:<EndCol>2`) and balanced multi-column KPI dashboard grids (fixing empty trailing columns above wide tables while preserving 1-col KPI layout on standalone summary sheets).
+- [x] Unified `xl/styles.xml` fonts in `compiler.ts` & `sheets/adapter.ts` (`Inter` + `IBM Plex Mono`, zero `Calibri` leakage), wired `data-bars` conditional formatting & zero-dash accounting formats, and updated `auditXlsxBuffer` (`linter.ts`) for merged banner/KPI spans (`tsc` + Vite build green).
+
+### v0.4 Phase 3 — Bespoke 12-Column `canvas` Archetype & Keynote Auto-Morph Engine
+
+- [x] Added declarative `"canvas"` archetype (`12×6` grid, `card`/`hairline`/`dark`/`accent`/`plain` styles, all block kinds) across `schema.ts`, `normalizer/index.ts`, `archetypes.ts`, `combos/index.ts`, and `linter.ts`.
+- [x] Added deterministic `12×6` grid overlap rejection in `CanvasSlotsSchema` and `lintSlide` so colliding bespoke blocks fail loudly before export.
+- [x] Upgraded `motion/index.ts`, `ooxml-motion.ts`, and `adapter.ts` for automatic cross-slide `!!forma_<morphKey>` pairing (`p14:dur="900"`) while excluding static chrome (`eyebrow`, `footer*`, rules) from Morph renaming (`tsc` + Vite build green).
+
+### v0.4 Phase 2 — Multi-Variant Archetypes, Editorial Micro-Visuals & Polish Depth
+
+- [x] Extended `schema.ts` & `normalizer/index.ts` with multi-variant selectors, `heroStats[]`/`heroVisual` on `title`, `stats[]` on `two-column`, `heroMetrics[]` on `comparison`, `stepBadge` on `diagram`, `spotlightSeries` on charts, and `sparkline`/`progress-bar`/`stat-row`/`divider`/`pill`/`image` on `bento`.
+- [x] Implemented all archetype variants in `archetypes.ts`, `shapes/diagrams.ts` (`numbered-pillars` + `stepBadge`), and `shapes/bento.ts` while preserving 100% identical v0.2/v0.3 defaults when `variant` is omitted.
+- [x] Added `spotlightSeries` series dimming + selective `<c:dLbls>`, DrawingML `<a:gradFill>`/`<a:outerShdw>`, and `forma_` media prefixing in `slides/adapter.ts` (`tsc` + Vite build green).
+
+### v0.4 Phase 1 — Editorial Typography Triad, Narrative Chrome & Slide Pacing Foundation
+
+- [x] Bundled `IBMPlexSerif-{Regular,Bold}.ttf` & `IBMPlexSans-{Regular,Bold}.ttf` (SIL OFL 1.1) in `assets/fonts/`, verified via `opentype.js`, updated `NOTICE` and `core/shared/fonts.ts`, and registered `IBM Plex Serif` + `IBM Plex Sans` in `FontFamilySchema`, `linter.ts`, and `adapter.ts` (`embedDeckFontsInPptx`).
+- [x] Added `editorial-serif` extended combo (`IBM Plex Serif` display + `IBM Plex Sans` body + `IBM Plex Mono` eyebrows + `altDarkTheme` + `alternatingDarkLight: true`) while preserving all 8 core combos in `listAllCombos()`.
+- [x] Added `subheadline`, `sourceFootnote`, `cardStyle` (`"cards"|"hairline"|"borderless"`), `surfaceMode` (`"light"|"dark"`), `variant`, and `autoDarkPacing` across `schema.ts`, `normalizer/index.ts`, `sdk.ts`, `links.ts`, `archetypes.ts`, and `shapes/bento.ts` (`tsc` + Vite build green).
+
+### v0.4 Phase 0 — Regression Lock Verification & Benchmark Hygiene
+
+- [x] Verified `benchmarks/lock-slides-regression.mjs` resolves `benchmarks/1st Official/{summary.json,comparison.md}` cleanly with `node benchmarks/lock-slides-regression.mjs --verify` (`73/73` tests passed, `17/17` v0.2 SHA-256 hashes matched, `0` regressions, `0` vanished).
+- [x] Confirmed `benchmarks/1st Official/` and `benchmarks/2nd Official/{gemini,manus}` remain untouched.
 
 ### v0.3 Phase 0 — Codebase Audit, Suite vs. Slides Separation & Regression Lock
 

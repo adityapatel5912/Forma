@@ -1,44 +1,30 @@
 {
   "version": "2.0",
   "styleVersion": "editorial",
-  "combo": "swiss-keynote",
-  "themeOverrides": {
-    "fontFamily": "Inter",
-    "fontFamilyDisplay": "Inter Tight",
-    "fontFamilyMono": "IBM Plex Mono",
-    "colors": {
-      "background": "#FAF9F6",
-      "surface": "#FFFFFF",
-      "accent": "#E84D37",
-      "textPrimary": "#111214"
-    },
-    "typeScalePt": {
-      "display": 112,
-      "heading": 40,
-      "kpi": 44
-    }
-  },
+  "combo": "editorial-serif",
   "meta": {
     "title": "Acme Cloud Series B",
     "aspectRatio": "16:9"
   },
   "theme": {
-    "source": "combo:swiss-keynote+custom",
-    "fontFamily": "Inter",
-    "fontFamilyDisplay": "Inter Tight",
+    "source": "combo:editorial-serif",
+    "fontFamily": "IBM Plex Sans",
+    "fontFamilyDisplay": "IBM Plex Serif",
     "fontFamilyMono": "IBM Plex Mono",
     "colors": {
       "background": "#FAF9F6",
       "surface": "#FFFFFF",
       "primary": "#B93220",
-      "accent": "#E84D37",
+      "accent": "#C83622",
+      "accentText": "#B93220",
       "textPrimary": "#111214",
-      "textMuted": "#52555E"
+      "textMuted": "#52555E",
+      "border": "#E5E1D8"
     },
     "typeScalePt": {
-      "display": 112,
+      "display": 96,
       "heading": 40,
-      "kpi": 44,
+      "kpi": 48,
       "body": 18,
       "bodyMin": 14,
       "caption": 12
@@ -53,9 +39,29 @@
       "slots": {
         "eyebrow": "01 / EXECUTIVE COVER",
         "title": "Acme Cloud Series B",
-        "subtitle": "Q4 Ending ARR {{links.q4_arr}}  ·  NRR {{links.nrr}}",
-        "footer": "Executive Cover"
+        "subtitle": "Compounding enterprise ARR tied directly to our live operating model.",
+        "footer": "ACME CLOUD  ·  SERIES B",
+        "variant": "split-hero",
+        "heroStats": [
+          {
+            "label": "2026 Q4 Exit ARR",
+            "value": "{{links.q4_arr}}",
+            "delta": "{{links.nrr}} NRR",
+            "accent": true
+          },
+          {
+            "label": "Gross Margin",
+            "value": "{{links.gm}}",
+            "delta": "Sustained leverage"
+          },
+          {
+            "label": "2027 Q2 Run-Rate",
+            "value": "{{links.q2_arr}}",
+            "delta": "Verified model"
+          }
+        ]
       },
+      "variant": "split-hero",
       "motion": {
         "transition": "fade",
         "steps": [
@@ -73,70 +79,140 @@
           }
         ]
       },
-      "combo": "swiss-keynote"
+      "combo": "editorial-serif"
     },
     {
       "id": "s02",
       "mode": "native",
       "lockedByHuman": false,
-      "archetype": "bento",
+      "archetype": "canvas",
       "slots": {
         "eyebrow": "02 / TRACTION",
         "heading": "Traction, Live from the Model",
         "blocks": [
           {
-            "colSpan": 3,
-            "rowSpan": 1,
+            "col": 1,
+            "row": 1,
+            "colSpan": 4,
+            "rowSpan": 3,
             "kind": "metric",
+            "style": "dark",
+            "morphKey": "q4_arr",
             "label": "Q4 Ending ARR",
             "value": "{{links.q4_arr}}",
-            "icon": "sparkles"
+            "delta": "{{links.nrr}} NRR"
           },
           {
-            "colSpan": 3,
-            "rowSpan": 1,
-            "kind": "metric",
-            "label": "NRR",
-            "value": "{{links.nrr}}",
-            "icon": "repeat"
-          },
-          {
-            "colSpan": 3,
-            "rowSpan": 1,
-            "kind": "metric",
-            "label": "Q4 Op Income",
-            "value": "{{links.q4_opinc}}",
-            "icon": "wallet"
-          },
-          {
-            "colSpan": 3,
-            "rowSpan": 1,
-            "kind": "metric",
-            "label": "Gross Margin",
-            "value": "{{links.gm}}",
-            "icon": "gauge"
-          },
-          {
+            "col": 1,
+            "row": 4,
             "colSpan": 4,
-            "rowSpan": 1,
-            "kind": "callout",
-            "title": "Live Sync — Linked to ARR_Model",
-            "body": "Every figure is published from v1.xlsx through forma.links and stays in sync with the quarterly engine.",
-            "icon": "sparkles"
+            "rowSpan": 3,
+            "kind": "stat-row",
+            "style": "hairline",
+            "stats": [
+              {
+                "label": "Q4 Op Inc",
+                "value": "{{links.q4_opinc}}",
+                "accent": true
+              },
+              {
+                "label": "Gross Margin",
+                "value": "{{links.gm}}"
+              }
+            ]
           },
           {
+            "col": 5,
+            "row": 1,
             "colSpan": 8,
-            "rowSpan": 1,
+            "rowSpan": 4,
             "kind": "chart",
+            "style": "card",
             "title": "Quarterly ARR Trajectory ($M)",
             "chart": {
               "type": "bar",
-              "title": "Quarterly ARR Trajectory ($M)",
+              "spotlightSeries": "Ending ARR ($M)",
               "dataLink": "arr_by_quarter"
             }
+          },
+          {
+            "col": 5,
+            "row": 5,
+            "colSpan": 8,
+            "rowSpan": 2,
+            "kind": "vector",
+            "style": "card",
+            "morphKey": "pipeline_vec",
+            "title": "Deterministic Sync Architecture",
+            "viewBoxW": 480,
+            "viewBoxH": 72,
+            "layers": [
+              {
+                "kind": "rect",
+                "x": 10,
+                "y": 12,
+                "w": 96,
+                "h": 48,
+                "rx": 8,
+                "fill": "primary",
+                "fillOpacity": 0.14,
+                "stroke": "primary",
+                "strokeWidthPt": 1.25
+              },
+              {
+                "kind": "line",
+                "x1": 114,
+                "y1": 36,
+                "x2": 174,
+                "y2": 36,
+                "stroke": "muted",
+                "strokeWidthPt": 1.75,
+                "strokeDash": "dashed"
+              },
+              {
+                "kind": "circle",
+                "cx": 214,
+                "cy": 36,
+                "r": 22,
+                "fill": "accent",
+                "fillOpacity": 0.92
+              },
+              {
+                "kind": "line",
+                "x1": 244,
+                "y1": 36,
+                "x2": 310,
+                "y2": 36,
+                "stroke": "accent",
+                "strokeWidthPt": 1.75
+              },
+              {
+                "kind": "polygon",
+                "points": "320,14 388,36 320,58",
+                "fill": "primary"
+              },
+              {
+                "kind": "polyline",
+                "points": [
+                  406,
+                  48,
+                  428,
+                  22,
+                  448,
+                  38,
+                  468,
+                  16
+                ],
+                "stroke": "accent",
+                "strokeWidthPt": 2.25
+              }
+            ]
           }
         ]
       },
+      "subheadline": "Every figure links live to ARR_Model in v1.xlsx with zero manual transcription.",
+      "sourceFootnote": "Source: Acme Cloud ARR_Model (v1.xlsx)",
+      "cardStyle": "hairline",
       "motion": {
         "transition": "fade",
         "steps": [
@@ -155,7 +231,7 @@
           }
         ]
       },
-      "combo": "swiss-keynote"
+      "combo": "editorial-serif"
     },
     {
       "id": "s03",
@@ -165,24 +241,26 @@
       "slots": {
         "eyebrow": "03 / KEY METRICS",
         "heading": "The Numbers Behind the Round",
+        "variant": "hero-plus-two",
         "cards": [
           {
-            "label": "Q4 Ending ARR",
+            "label": "2027 Q2 Run-Rate",
+            "value": "{{links.q2_arr}}",
+            "delta": "Forward exit run-rate"
+          },
+          {
+            "label": "2026 Q4 Exit ARR",
             "value": "{{links.q4_arr}}",
-            "delta": "2026 Q4 exit"
+            "delta": "Base exit milestone"
           },
           {
             "label": "Gross Margin",
             "value": "{{links.gm}}",
-            "delta": "Sustainable unit economics"
-          },
-          {
-            "label": "2027 Q2 ARR",
-            "value": "{{links.q2_arr}}",
-            "delta": "Forward run-rate"
+            "delta": "Durable SaaS economics"
           }
         ]
       },
+      "variant": "hero-plus-two",
       "motion": {
         "transition": "fade",
         "steps": [
@@ -201,7 +279,7 @@
           }
         ]
       },
-      "combo": "swiss-keynote"
+      "combo": "editorial-serif"
     },
     {
       "id": "s04",
@@ -211,30 +289,33 @@
       "slots": {
         "eyebrow": "04 / ARCHITECTURE",
         "heading": "One Source of Truth, End to End",
-        "diagramType": "flow",
+        "variant": "swimlane",
+        "diagramType": "swimlane",
+        "flowSpec": "Assumptions | 5 Drivers [sliders] -> ARR Engine | 6-Qtr Forecast [calculator] => *Forma Links* | SHA-256 Registry [link] -> Board Deck | Live Slides [presentation]",
         "nodes": [
           {
             "id": "assumptions",
             "label": "Assumptions",
-            "sublabel": "Five input drivers",
-            "icon": "sparkles"
+            "sublabel": "5 Drivers",
+            "icon": "sliders"
           },
           {
             "id": "arr_engine",
             "label": "ARR Engine",
-            "sublabel": "Six-quarter forecast",
+            "sublabel": "6-Qtr Forecast",
             "icon": "calculator"
           },
           {
             "id": "forma_links",
             "label": "Forma Links",
-            "sublabel": "Live scalars & series",
-            "icon": "sparkles"
+            "sublabel": "SHA-256 Registry",
+            "icon": "link",
+            "highlight": true
           },
           {
             "id": "board_deck",
             "label": "Board Deck",
-            "sublabel": "Series B narrative",
+            "sublabel": "Live Slides",
             "icon": "presentation"
           }
         ],
@@ -251,8 +332,29 @@
             "from": "forma_links",
             "to": "board_deck"
           }
+        ],
+        "groups": [
+          {
+            "id": "model_lane",
+            "label": "Financial Oracle",
+            "nodeIds": [
+              "assumptions",
+              "arr_engine"
+            ],
+            "style": "subtle"
+          },
+          {
+            "id": "deck_lane",
+            "label": "Executive Narrative",
+            "nodeIds": [
+              "forma_links",
+              "board_deck"
+            ],
+            "style": "accent"
+          }
         ]
       },
+      "variant": "swimlane",
       "motion": {
         "transition": "fade",
         "steps": [
@@ -278,7 +380,7 @@
           }
         ]
       },
-      "combo": "swiss-keynote"
+      "combo": "editorial-serif"
     },
     {
       "id": "s05",
@@ -288,20 +390,33 @@
       "slots": {
         "eyebrow": "05 / POSITIONING",
         "heading": "Why Acme Cloud Wins",
+        "variant": "stat-led",
         "left": {
-          "title": "Positioning",
-          "body": "A driver-based SaaS model where assumptions, ARR, and the investor narrative are one connected system. No stale slides, no manual re-keying — the board sees the same numbers the operators see."
+          "title": "Operating Leverage",
+          "body": "Driver-based expansion keeps net new ARR compounding efficiently.",
+          "stats": [
+            {
+              "value": "{{links.nrr}}",
+              "label": "Net Retention"
+            }
+          ]
         },
         "right": {
-          "title": "Live Metrics",
+          "title": "Live Economics",
           "bullets": [
-            "Q4 2026 ending ARR of {{links.q4_arr}} anchors the exit run-rate.",
-            "Q4 operating income of {{links.q4_opinc}} proves operating leverage.",
-            "Gross margin of {{links.gm}} sustains the model at scale.",
-            "2027 Q2 ARR of {{links.q2_arr}} shows the forward trajectory."
+            "Gross margin {{links.gm}} at scale",
+            "Forward ARR {{links.q2_arr}}"
+          ],
+          "stats": [
+            {
+              "value": "{{links.q4_opinc}}",
+              "label": "Q4 Op Income"
+            }
           ]
         }
       },
+      "cardStyle": "hairline",
+      "variant": "stat-led",
       "motion": {
         "transition": "fade",
         "steps": [
@@ -320,7 +435,7 @@
           }
         ]
       },
-      "combo": "swiss-keynote"
+      "combo": "editorial-serif"
     },
     {
       "id": "s06",
@@ -329,7 +444,18 @@
       "archetype": "comparison",
       "slots": {
         "eyebrow": "06 / RUN-RATE",
-        "heading": "2027 Q2 ARR: {{links.q2_arr}} — the Run-Rate Case",
+        "heading": "2027 Q2 Horizon: {{links.q2_arr}}",
+        "variant": "spotlight-column",
+        "heroMetrics": [
+          {
+            "label": "Exit ARR",
+            "value": "{{links.q2_arr}}"
+          },
+          {
+            "label": "Gross Margin",
+            "value": "{{links.gm}}"
+          }
+        ],
         "columns": [
           "Metric",
           "2026 Q4 Exit",
@@ -353,6 +479,7 @@
         ],
         "highlightColumn": "2027 Q2 Run-Rate"
       },
+      "variant": "spotlight-column",
       "motion": {
         "transition": "fade",
         "steps": [
@@ -371,7 +498,7 @@
           }
         ]
       },
-      "combo": "swiss-keynote"
+      "combo": "editorial-serif"
     }
   ]
 }

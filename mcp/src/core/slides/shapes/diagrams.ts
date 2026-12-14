@@ -5,8 +5,8 @@ import type {
   CompiledElement,
   CompiledRectElement,
 } from "../archetypes.js";
-import { resolveAccessibleGraphicColor, resolveThemeBorderColor } from "../contrast.js";
-import type { DiagramType, ThemeTokens } from "../schema.js";
+import { contrastRatio, resolveAccessibleGraphicColor, resolveAccessibleTextColor, resolveThemeBorderColor } from "../contrast.js";
+import type { DiagramGroupSpec, DiagramType, ThemeTokens } from "../schema.js";
 import { resolveLucideIcon } from "./lucide.js";
 
 export interface DiagramBounds {
@@ -20,6 +20,7 @@ export interface DiagramNodeInput {
   id: string;
   label: string;
   sublabel?: string;
+  stepBadge?: string;
   icon?: string;
   layer?: number;
   quadrant?: "tl" | "tr" | "bl" | "br";
@@ -37,8 +38,10 @@ export interface DiagramCompileInput {
   slideId: string;
   prefix?: string;
   diagramType: DiagramType;
+  variant?: "flow" | "numbered-pillars" | "hub-and-spoke" | "layered-stack" | "swimlane" | "flywheel";
   nodes: DiagramNodeInput[];
   edges: DiagramEdgeInput[];
+  groups?: DiagramGroupSpec[];
   bounds: DiagramBounds;
   theme: ThemeTokens;
   shape?: ComboShapeLanguage;
@@ -78,6 +81,7 @@ function computeConnectionSites(
   from: PlacedNode,
   to: PlacedNode,
   preferHorizontal = false,
+  preferVertical = false,
 ): {
   fromSite: number;
   toSite: number;
@@ -126,7 +130,7 @@ function computeConnectionSites(
   let exEmu = toXEmu;
   let eyEmu = tcyEmu;
 
-  if ((preferHorizontal && Math.abs(dx) >= 0.05) || Math.abs(dx) >= Math.abs(dy)) {
+  if (!preferVertical && ((preferHorizontal && Math.abs(dx) >= 0.05) || Math.abs(dx) >= Math.abs(dy))) {
     if (dx >= 0) {
       fromSite = 3;
       toSite = 1;
@@ -448,6 +452,31 @@ function solveArchitecture(
   return { placed, horizontalDag: false };
 }
 
+function solveNumberedPillars(
+  nodes: DiagramNodeInput[],
+  bounds: DiagramBounds,
+  prefix: string,
+): PlacedNode[] {
+  const count = nodes.length;
+  const gapX = 0.28;
+  const pillarW = (bounds.w - gapX * (count - 1)) / count;
+  const pillarH = Math.min(bounds.h * 0.86, 4.35);
+  const startY = bounds.y + Math.max(0, (bounds.h - pillarH) / 2);
+
+  return nodes.map((input, idx) => ({
+    input: {
+      ...input,
+      stepBadge: input.stepBadge ?? String(idx + 1).padStart(2, "0"),
+    },
+    name: `${prefix}node_${idx + 1}`,
+    x: bounds.x + idx * (pillarW + gapX),
+    y: startY,
+    w: pillarW,
+    h: pillarH,
+    preset: "roundRect",
+  }));
+}
+
 function solveLayeredStack(
   nodes: DiagramNodeInput[],
   bounds: DiagramBounds,
@@ -606,9 +635,227 @@ function solveMatrix2x2(
   });
 }
 
+function solveSwimlane(
+  nodes: DiagramNodeInput[],
+  groups: DiagramGroupSpec[] | undefined,
+  bounds: DiagramBounds,
+  prefix: string,
+  theme: ThemeTokens,
+  shape?: ComboShapeLanguage,
+  targetGroup = "nodes",
+): { placed: PlacedNode[]; chrome: CompiledElement[] } {
+  const byId = new Map(nodes.map((n, idx) => [n.id, { node: n, idx }]));
+  const assigned = new Set<string>();
+  const lanes: Array<{ id: string; label: string; style?: string; members: Array<{ node: DiagramNodeInput; idx: number }> }> = [];
+
+  if (groups && groups.length > 0) {
+    for (const g of groups) {
+      const members: Array<{ node: DiagramNodeInput; idx: number }> = [];
+      for (const nid of g.nodeIds) {
+        const entry = byId.get(nid);
+        if (entry && !assigned.has(nid)) {
+          assigned.add(nid);
+          members.push(entry);
+        }
+      }
+      if (members.length > 0) {
+        lanes.push({ id: g.id, label: g.label, style: g.style, members });
+      }
+    }
+    const leftovers = nodes
+      .map((node, idx) => ({ node, idx }))
+      .filter((e) => !assigned.has(e.node.id));
+    if (leftovers.length > 0) {
+      lanes.push({ id: "other", label: "Other", members: leftovers });
+    }
+  } else {
+    const distinctLayers = [...new Set(nodes.map((n) => n.layer ?? 0))].sort((a, b) => a - b);
+    if (distinctLayers.length > 1) {
+      for (const l of distinctLayers) {
+        lanes.push({
+          id: `lane_${l}`,
+          label: `Lane ${l + 1}`,
+          members: nodes.map((node, idx) => ({ node, idx })).filter((e) => (e.node.layer ?? 0) === l),
+        });
+      }
+    } else {
+      const perLane = Math.max(1, Math.ceil(nodes.length / Math.min(3, Math.max(2, Math.ceil(nodes.length / 2)))));
+      for (let i = 0; i < nodes.length; i += perLane) {
+        lanes.push({
+          id: `lane_${lanes.length + 1}`,
+          label: `Track ${lanes.length + 1}`,
+          members: nodes.slice(i, i + perLane).map((node, offset) => ({ node, idx: i + offset })),
+        });
+      }
+    }
+  }
+
+  const laneCount = Math.max(1, lanes.length);
+  const gapY = 0.16;
+  const laneH = (bounds.h - gapY * (laneCount - 1)) / laneCount;
+  const headerW = Math.min(1.82, Math.max(1.22, bounds.w * 0.18));
+  const contentX = bounds.x + headerW + 0.16;
+  const contentW = Math.max(1.5, bounds.w - headerW - 0.3);
+  const border = nodeBorderColor(theme, shape);
+  const radius = shape?.cardRadiusIn ?? 0.083;
+
+  const placed: PlacedNode[] = [];
+  const chrome: CompiledElement[] = [];
+
+  lanes.forEach((lane, li) => {
+    const laneY = bounds.y + li * (laneH + gapY);
+    const isAccent = lane.style === "accent";
+    const isDark = lane.style === "dark";
+    const bandFill = isDark
+      ? "#1A1D24"
+      : isAccent
+        ? mixHex(theme.colors.surface, theme.colors.accent, 0.05)
+        : mixHex(theme.colors.background, theme.colors.surface, 0.55);
+    let hdrFill = isDark
+      ? "#111214"
+      : isAccent
+        ? resolveAccessibleGraphicColor(theme.colors.accent, theme.colors.background, 3.0)
+        : mixHex(theme.colors.surface, theme.colors.primary, 0.1);
+    if (isAccent) {
+      for (let step = 1; step <= 8 && contrastRatio("#FFFFFF", hdrFill) < 4.6; step += 1) {
+        hdrFill = mixHex(hdrFill, "#111214", 0.12);
+      }
+    }
+    const hdrText = resolveAccessibleTextColor(
+      isDark || isAccent ? "#FFFFFF" : theme.colors.textPrimary,
+      hdrFill,
+      { minRatio: 4.5 },
+    ).color;
+
+    chrome.push(
+      {
+        kind: "rect",
+        name: `${prefix}lane_${li + 1}_bg`,
+        targetGroup,
+        x: bounds.x,
+        y: laneY,
+        w: bounds.w,
+        h: laneH,
+        fill: bandFill,
+        stroke: isAccent ? theme.colors.accent : border,
+        strokeWidthPt: 0.75,
+        radiusIn: radius,
+      },
+      {
+        kind: "rect",
+        name: `${prefix}lane_${li + 1}_hdr`,
+        targetGroup,
+        x: bounds.x,
+        y: laneY,
+        w: headerW,
+        h: laneH,
+        fill: hdrFill,
+        stroke: isAccent ? theme.colors.accent : border,
+        strokeWidthPt: 0.75,
+        radiusIn: radius,
+      },
+      {
+        kind: "text",
+        name: `${prefix}lane_${li + 1}_lbl`,
+        targetGroup,
+        slotPath: `groups[${li}].label`,
+        x: bounds.x + 0.08,
+        y: laneY + 0.08,
+        w: Math.max(0.5, headerW - 0.16),
+        h: Math.max(0.35, laneH - 0.16),
+        fontFace: theme.fontFamily,
+        fontSizePt: 12.5,
+        minFontSizePt: 10,
+        color: hdrText,
+        bgColor: hdrFill,
+        bold: true,
+        align: "center",
+        valign: "middle",
+        runs: [{ text: lane.label, bold: true }],
+      },
+    );
+
+    const mCount = lane.members.length;
+    const gapX = 0.36;
+    const maxNodeW = (contentW - gapX * Math.max(0, mCount - 1)) / Math.max(1, mCount);
+    const nodeW = Math.min(3.6, Math.max(1.25, maxNodeW));
+    const totalRowW = mCount * nodeW + gapX * Math.max(0, mCount - 1);
+    const rowStartX = contentX + Math.max(0, (contentW - totalRowW) / 2);
+    const nodeH = Math.min(2.05, Math.max(0.75, laneH - 0.24));
+    const nodeY = laneY + (laneH - nodeH) / 2;
+
+    lane.members.forEach(({ node, idx }, mi) => {
+      placed.push({
+        input: node,
+        name: `${prefix}node_${idx + 1}`,
+        x: rowStartX + mi * (nodeW + gapX),
+        y: nodeY,
+        w: nodeW,
+        h: nodeH,
+        preset: "roundRect",
+      });
+    });
+  });
+
+  return { placed, chrome };
+}
+
+function solveFlywheel(
+  nodes: DiagramNodeInput[],
+  bounds: DiagramBounds,
+  prefix: string,
+  theme: ThemeTokens,
+  targetGroup = "nodes",
+): { placed: PlacedNode[]; chrome: CompiledElement[] } {
+  const count = nodes.length;
+  const nodeW = Math.min(2.55, Math.max(1.68, bounds.w * 0.22));
+  const nodeH = Math.min(1.32, Math.max(0.88, bounds.h * 0.24));
+  const cx = bounds.x + bounds.w / 2;
+  const cy = bounds.y + bounds.h / 2;
+  const rx = Math.max(0.85, bounds.w / 2 - nodeW / 2 - 0.16);
+  const ry = Math.max(0.72, bounds.h / 2 - nodeH / 2 - 0.12);
+
+  const placed: PlacedNode[] = nodes.map((input, idx) => {
+    const angle = -Math.PI / 2 + (2 * Math.PI * idx) / count;
+    return {
+      input,
+      name: `${prefix}node_${idx + 1}`,
+      x: cx + rx * Math.cos(angle) - nodeW / 2,
+      y: cy + ry * Math.sin(angle) - nodeH / 2,
+      w: nodeW,
+      h: nodeH,
+      preset: "roundRect",
+    };
+  });
+
+  const chrome: CompiledElement[] = [];
+  const clearW = Math.max(0, (rx - nodeW / 2) * 2 - 0.42);
+  const clearH = Math.max(0, (ry - nodeH / 2) * 2 - 0.36);
+  const hubD = Math.min(1.65, clearW, clearH);
+  if (hubD >= 0.72) {
+    const ringFill = mixHex(theme.colors.surface, theme.colors.accent, 0.1);
+    const ringStroke = resolveAccessibleGraphicColor(theme.colors.accent, theme.colors.background, 3.0);
+    chrome.push({
+      kind: "rect",
+      name: `${prefix}flywheel_core`,
+      targetGroup,
+      x: cx - hubD / 2,
+      y: cy - hubD / 2,
+      w: hubD,
+      h: hubD,
+      fill: ringFill,
+      stroke: ringStroke,
+      strokeWidthPt: 1.5,
+      shapePreset: "ellipse",
+    });
+  }
+
+  return { placed, chrome };
+}
+
 /**
  * Solves non-overlapping node geometry and emits native PowerPoint shapes +
- * glued `<p:cxnSp>` connectors for all 8 diagram types.
+ * glued `<p:cxnSp>` connectors for all 10 diagram types.
  */
 export function compileDiagramElements(input: DiagramCompileInput): CompiledElement[] {
   const prefix = input.prefix ?? `forma_${input.slideId}_`;
@@ -616,43 +863,158 @@ export function compileDiagramElements(input: DiagramCompileInput): CompiledElem
   const edgeGroup = input.targetGroup ? input.targetGroup : "edges";
 
   let placedNodes: PlacedNode[];
+  const chromeElements: CompiledElement[] = [];
   let horizontalDag = false;
-  switch (input.diagramType) {
+  const effectiveDiagramType: DiagramType =
+    input.variant === "hub-and-spoke"
+      ? "hub-spoke"
+      : input.variant === "layered-stack"
+        ? "layered-stack"
+        : input.variant === "swimlane"
+          ? "swimlane"
+          : input.variant === "flywheel"
+            ? "flywheel"
+            : input.diagramType;
+
+  const hasGroupZones =
+    effectiveDiagramType !== "swimlane" &&
+    Array.isArray(input.groups) &&
+    input.groups.length > 0;
+  const solveBounds: DiagramBounds = hasGroupZones
+    ? {
+        x: input.bounds.x + 0.14,
+        y: input.bounds.y + 0.38,
+        w: Math.max(2.0, input.bounds.w - 0.28),
+        h: Math.max(1.5, input.bounds.h - 0.52),
+      }
+    : input.bounds;
+
+  if (input.variant === "numbered-pillars") {
+    placedNodes = solveNumberedPillars(input.nodes, solveBounds, prefix);
+  } else switch (effectiveDiagramType) {
+    case "swimlane": {
+      const sl = solveSwimlane(
+        input.nodes,
+        input.groups,
+        input.bounds,
+        prefix,
+        input.theme,
+        input.shape,
+        targetGroup,
+      );
+      placedNodes = sl.placed;
+      chromeElements.push(...sl.chrome);
+      horizontalDag = true;
+      break;
+    }
+    case "flywheel": {
+      const fw = solveFlywheel(input.nodes, solveBounds, prefix, input.theme, targetGroup);
+      placedNodes = fw.placed;
+      chromeElements.push(...fw.chrome);
+      break;
+    }
     case "chevron-process":
-      placedNodes = solveFlowOrChevron(input.nodes, input.bounds, "roundRect", prefix);
+      placedNodes = solveFlowOrChevron(input.nodes, solveBounds, "roundRect", prefix);
       break;
     case "architecture": {
-      const arch = solveArchitecture(input.nodes, input.edges, input.bounds, prefix);
+      const arch = solveArchitecture(input.nodes, input.edges, solveBounds, prefix);
       placedNodes = arch.placed;
       horizontalDag = arch.horizontalDag;
       break;
     }
     case "layered-stack":
-      placedNodes = solveLayeredStack(input.nodes, input.bounds, prefix);
+      placedNodes = solveLayeredStack(input.nodes, solveBounds, prefix);
       break;
     case "funnel":
-      placedNodes = solveFunnel(input.nodes, input.bounds, prefix);
+      placedNodes = solveFunnel(input.nodes, solveBounds, prefix);
       break;
     case "cycle":
-      placedNodes = solveCycle(input.nodes, input.bounds, prefix);
+      placedNodes = solveCycle(input.nodes, solveBounds, prefix);
       break;
     case "hub-spoke":
-      placedNodes = solveHubSpoke(input.nodes, input.bounds, prefix);
+      placedNodes = solveHubSpoke(input.nodes, solveBounds, prefix);
       break;
     case "matrix2x2":
-      placedNodes = solveMatrix2x2(input.nodes, input.bounds, prefix);
+      placedNodes = solveMatrix2x2(input.nodes, solveBounds, prefix);
       break;
     case "flow":
     default:
-      placedNodes = solveFlowOrChevron(input.nodes, input.bounds, "roundRect", prefix);
+      placedNodes = solveFlowOrChevron(input.nodes, solveBounds, "roundRect", prefix);
       break;
   }
 
-  const elements: CompiledElement[] = [];
+  const elements: CompiledElement[] = [...chromeElements];
   const radius = input.shape?.cardRadiusIn ?? 0.083;
   const border = nodeBorderColor(input.theme, input.shape);
   const strokeW = input.shape?.borderWidthPt ?? 0.75;
   const nodeById = new Map<string, PlacedNode>();
+
+  // Optional container group zones behind member nodes (for non-swimlane diagrams)
+  if (hasGroupZones && input.groups) {
+    const placedById = new Map(placedNodes.map((p) => [p.input.id, p]));
+    input.groups.forEach((grp, gi) => {
+      const members = grp.nodeIds
+        .map((id) => placedById.get(id))
+        .filter((p): p is PlacedNode => Boolean(p));
+      if (members.length === 0) return;
+
+      const minX = Math.max(input.bounds.x, Math.min(...members.map((m) => m.x)) - 0.1);
+      const minY = Math.max(input.bounds.y, Math.min(...members.map((m) => m.y)) - 0.34);
+      const maxR = Math.min(input.bounds.x + input.bounds.w, Math.max(...members.map((m) => m.x + m.w)) + 0.1);
+      const maxB = Math.min(input.bounds.y + input.bounds.h, Math.max(...members.map((m) => m.y + m.h)) + 0.1);
+      const gw = Math.max(0.6, maxR - minX);
+      const gh = Math.max(0.5, maxB - minY);
+
+      const gFill =
+        grp.style === "dark"
+          ? "#181B22"
+          : grp.style === "accent"
+            ? mixHex(input.theme.colors.background, input.theme.colors.accent, 0.06)
+            : mixHex(input.theme.colors.background, input.theme.colors.surface, 0.5);
+      const gStroke =
+        grp.style === "accent"
+          ? resolveAccessibleGraphicColor(input.theme.colors.accent, input.theme.colors.background, 3.0)
+          : border;
+      const lblColor = resolveAccessibleTextColor(
+        grp.style === "dark" ? "#E2E8F0" : input.theme.colors.textMuted,
+        gFill,
+        { minRatio: 4.5 },
+      ).color;
+
+      elements.push(
+        {
+          kind: "rect",
+          name: `${prefix}group_${gi + 1}_bg`,
+          targetGroup,
+          x: minX,
+          y: minY,
+          w: gw,
+          h: gh,
+          fill: gFill,
+          stroke: gStroke,
+          strokeWidthPt: 0.75,
+          radiusIn: radius,
+        },
+        {
+          kind: "text",
+          name: `${prefix}group_${gi + 1}_lbl`,
+          targetGroup,
+          slotPath: `groups[${gi}].label`,
+          x: minX + 0.08,
+          y: minY + 0.04,
+          w: Math.max(0.45, gw - 0.16),
+          h: 0.26,
+          fontFace: input.theme.fontFamilyMono ?? input.theme.fontFamily,
+          fontSizePt: 10,
+          minFontSizePt: 9,
+          color: lblColor,
+          bgColor: gFill,
+          bold: true,
+          runs: [{ text: grp.label.toUpperCase(), bold: true }],
+        },
+      );
+    });
+  }
 
   // Optional subtle cross-axis chrome for matrix2x2
   if (input.diagramType === "matrix2x2") {
@@ -705,7 +1067,7 @@ export function compileDiagramElements(input: DiagramCompileInput): CompiledElem
     };
     elements.push(rectEl);
 
-    if (input.diagramType === "chevron-process") {
+    if (input.diagramType === "chevron-process" || input.variant === "numbered-pillars") {
       elements.push({
         kind: "rect",
         name: `${prefix}node_bar_${idx + 1}`,
@@ -721,9 +1083,40 @@ export function compileDiagramElements(input: DiagramCompileInput): CompiledElem
     }
 
     const compact = node.h < 1.15;
+    const hasBadge = Boolean(node.input.stepBadge && node.input.stepBadge.trim().length > 0);
     const hasIcon = Boolean(node.input.icon);
     const iconSize = compact ? 0.26 : 0.34;
     const textPadX = 0.09;
+
+    if (hasBadge && !compact) {
+      const badgeX = node.x + textPadX + 0.04;
+      const badgeW = hasIcon
+        ? Math.max(0.38, node.w - iconSize - textPadX - 0.24)
+        : Math.max(0.5, node.w - textPadX * 2 - 0.08);
+      elements.push({
+        kind: "text",
+        name: `${prefix}node_badge_${idx + 1}`,
+        targetGroup,
+        slotPath: `nodes[${idx}].stepBadge`,
+        x: badgeX,
+        y: node.y + 0.16,
+        w: badgeW,
+        h: 0.34,
+        fontFace: input.theme.fontFamilyMono ?? input.theme.fontFamily,
+        fontSizePt: 13,
+        minFontSizePt: 10,
+        color: resolveAccessibleGraphicColor(
+          isHighlight ? input.theme.colors.accent : input.theme.colors.primary,
+          fill,
+          4.5,
+        ),
+        bgColor: fill,
+        bold: true,
+        align: "left",
+        valign: "middle",
+        runs: [{ text: node.input.stepBadge!, bold: true }],
+      });
+    }
 
     if (hasIcon) {
       const ico = resolveLucideIcon(node.input.icon);
@@ -732,7 +1125,7 @@ export function compileDiagramElements(input: DiagramCompileInput): CompiledElem
         name: `${prefix}node_icon_${idx + 1}`,
         targetGroup,
         morphKey: node.input.morphKey ? `${node.input.morphKey}_icon` : undefined,
-        x: compact ? node.x + textPadX : node.x + node.w / 2 - iconSize / 2,
+        x: compact ? node.x + textPadX : hasBadge ? node.x + node.w - iconSize - 0.14 : node.x + node.w / 2 - iconSize / 2,
         y: compact ? node.y + (node.h - iconSize) / 2 : node.y + 0.18,
         w: iconSize,
         h: iconSize,
@@ -759,11 +1152,12 @@ export function compileDiagramElements(input: DiagramCompileInput): CompiledElem
         : []),
     ];
 
+    const topReserve = !compact && (hasIcon || hasBadge) ? 0.18 + Math.max(hasIcon ? iconSize : 0, hasBadge ? 0.34 : 0) + 0.1 : 0.08;
     const textX = compact && hasIcon ? node.x + textPadX + iconSize + 0.1 : node.x + textPadX;
     const textW =
       compact && hasIcon ? Math.max(0.6, node.w - textPadX * 2 - iconSize - 0.1) : node.w - textPadX * 2;
-    const textY = !compact && hasIcon ? node.y + 0.18 + iconSize + 0.1 : node.y + 0.08;
-    const textH = !compact && hasIcon ? Math.max(0.58, node.h - iconSize - 0.3) : Math.max(0.42, node.h - 0.16);
+    const textY = node.y + topReserve;
+    const textH = !compact && (hasIcon || hasBadge) ? Math.max(0.58, node.h - topReserve - 0.12) : Math.max(0.42, node.h - 0.16);
 
     elements.push({
       kind: "text",
@@ -790,11 +1184,11 @@ export function compileDiagramElements(input: DiagramCompileInput): CompiledElem
   // Auto-generate edges if omitted for directional diagram types
   let edges = input.edges;
   if (edges.length === 0 && input.nodes.length >= 2) {
-    if (input.diagramType === "hub-spoke") {
+    if (effectiveDiagramType === "hub-spoke") {
       edges = input.nodes.slice(1).map((n) => ({ from: input.nodes[0].id, to: n.id }));
-    } else if (input.diagramType !== "matrix2x2") {
+    } else if (effectiveDiagramType !== "matrix2x2") {
       edges = input.nodes.slice(0, -1).map((n, i) => ({ from: n.id, to: input.nodes[i + 1].id }));
-      if (input.diagramType === "cycle" && input.nodes.length > 2) {
+      if ((effectiveDiagramType === "cycle" || effectiveDiagramType === "flywheel") && input.nodes.length > 2) {
         edges.push({ from: input.nodes[input.nodes.length - 1].id, to: input.nodes[0].id });
       }
     }
@@ -805,7 +1199,10 @@ export function compileDiagramElements(input: DiagramCompileInput): CompiledElem
     const toNode = nodeById.get(edge.to);
     if (!fromNode || !toNode) return;
 
-    const sites = computeConnectionSites(fromNode, toNode, horizontalDag);
+    const sameBandY = Math.abs(fromNode.y - toNode.y) < Math.min(fromNode.h, toNode.h) * 0.45;
+    const edgePreferH = effectiveDiagramType === "swimlane" ? sameBandY : horizontalDag;
+    const edgePreferV = effectiveDiagramType === "swimlane" && !sameBandY;
+    const sites = computeConnectionSites(fromNode, toNode, edgePreferH, edgePreferV);
     const conn: CompiledConnectorElement = {
       kind: "connector",
       name: `${prefix}edge_${idx + 1}`,

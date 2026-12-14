@@ -1,6 +1,6 @@
 {
   "title": "Acme Cloud — Series B Financial Model",
-  "combo": "emerald-executive",
+  "combo": "swiss-editorial-sheet",
   "sheets": [
     {
       "name": "Assumptions",
@@ -10,11 +10,6 @@
         {
           "kind": "assumptions",
           "id": "Assumptions",
-          "headers": [
-            "Assumption",
-            "Value",
-            "Unit"
-          ],
           "extraColumns": [
             {
               "key": "formulaName",
@@ -64,7 +59,9 @@
             }
           ]
         }
-      ]
+      ],
+      "title": "ACME CLOUD — MODEL ASSUMPTIONS",
+      "subtitle": "Series B Operating Drivers"
     },
     {
       "name": "ARR_Model",
@@ -181,7 +178,7 @@
         }
       ],
       "title": "ACME CLOUD — ARR MODEL",
-      "subtitle": "Driver-based quarterly forecast, 2026 Q1 – 2027 Q2",
+      "subtitle": "Driver-based quarterly forecast, 2026 Q1 - 2027 Q2",
       "fitToWidth": 1,
       "fitToHeight": false,
       "freeze": "B4"
@@ -197,17 +194,20 @@
             {
               "label": "Q4 Ending ARR",
               "formula": "=@QuarterlyARR.ending_arr[\"2026 Q4\"]",
-              "format": "currency_m"
+              "format": "currency_m",
+              "delta": "FY26 Exit"
             },
             {
               "label": "Gross Margin",
               "formula": "=@Assumptions.GrossMargin",
-              "format": "percent"
+              "format": "percent",
+              "delta": "Unit Anchor"
             },
             {
               "label": "2027 Q2 ARR",
               "formula": "=@QuarterlyARR.ending_arr[\"2027 Q2\"]",
-              "format": "currency_m"
+              "format": "currency_m",
+              "delta": "Forward Run-Rate"
             }
           ]
         },
@@ -236,7 +236,8 @@
               "key": "delta",
               "label": "Delta",
               "type": "currency_m",
-              "formula": "=ROUND(@this.q2_2027-@this.q4_2026,2)"
+              "formula": "=ROUND(@this.q2_2027-@this.q4_2026,2)",
+              "dataBars": true
             },
             {
               "key": "growth_pct",
@@ -274,7 +275,8 @@
                 "denominator": "q4_2026"
               }
             }
-          }
+          },
+          "dataBars": true
         },
         {
           "kind": "chart",

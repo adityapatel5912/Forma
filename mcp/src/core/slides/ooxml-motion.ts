@@ -133,8 +133,8 @@ function buildTransitionXml(transition: SlideTransition): string {
     case "morph":
       return (
         '<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006">' +
-        '<mc:Choice xmlns:p159="http://schemas.microsoft.com/office/powerpoint/2015/09/main" Requires="p159">' +
-        '<p:transition spd="med"><p159:morph option="byObject"/></p:transition>' +
+        '<mc:Choice xmlns:p159="http://schemas.microsoft.com/office/powerpoint/2015/09/main" xmlns:p14="http://schemas.microsoft.com/office/powerpoint/2010/main" Requires="p159">' +
+        '<p:transition spd="med" p14:dur="900"><p159:morph option="byObject"/></p:transition>' +
         "</mc:Choice>" +
         '<mc:Fallback><p:transition spd="med"><p:fade/></p:transition></mc:Fallback>' +
         "</mc:AlternateContent>"
@@ -213,7 +213,7 @@ export function matchTargetShapes(
     if (target === "left" && s.name.startsWith(`forma_${slideId}_left`)) return true;
     if (target === "right" && s.name.startsWith(`forma_${slideId}_right`)) return true;
     if (target === "takeaways" && s.name.startsWith(`forma_${slideId}_takeaways`)) return true;
-    if (target === "blocks" && s.name.startsWith(`forma_${slideId}_bento_`)) return true;
+    if (target === "blocks" && (s.name.startsWith(`forma_${slideId}_bento_`) || s.name.startsWith(`forma_${slideId}_canvas_`))) return true;
     if (target === "nodes" && s.name.startsWith(`forma_${slideId}_node_`)) return true;
     if (target === "edges" && s.name.startsWith(`forma_${slideId}_edge_`)) return true;
     if (target === "all") return true;

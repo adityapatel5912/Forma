@@ -1,4 +1,7 @@
-import type { CompiledSvgElement } from "../archetypes.js";
+import type { CompiledElement, CompiledSvgElement, CompiledSvgLayer } from "../archetypes.js";
+import { resolveAccessibleGraphicColor } from "../contrast.js";
+import type { ThemeTokens, VectorLayerSpec } from "../schema.js";
+import { resolveLucideIcon } from "./lucide.js";
 
 const EMU_PER_IN = 914400;
 const PATH_SCALE = 1000; // 24 -> 24000 integer coordinate space inside <a:custGeom>
@@ -404,28 +407,391 @@ export function compileSvgPathToDrawingMlCommands(d: string): string {
   return cmds.join("");
 }
 
+const KAPPA = 0.5522847498;
+
 /**
- * Emits a native PowerPoint `<p:sp>` with `<a:custGeom>` for an SVG/Lucide icon element.
+ * Resolves a vector semantic color token (`"accent"`, `"primary"`, `"surface"`, `"muted"`,
+ * `"none"`, or hex) through `resolveAccessibleGraphicColor` (>= 3.0:1 against `surfaceBg`).
+ */
+export function resolveVectorColorToken(
+  raw: string | undefined,
+  theme: ThemeTokens,
+  surfaceBg: string,
+  fallback: string,
+): string {
+  if (!raw) return fallback;
+  const trimmed = raw.trim();
+  const lower = trimmed.toLowerCase();
+  if (lower === "none" || lower === "transparent") return "none";
+
+  let candidate: string;
+  switch (lower) {
+    case "accent":
+      candidate = theme.colors.accent;
+      break;
+    case "primary":
+      candidate = theme.colors.primary;
+      break;
+    case "surface":
+      candidate = theme.colors.surface;
+      break;
+    case "muted":
+      candidate = theme.colors.textMuted;
+      break;
+    default:
+      candidate = /^#?[0-9a-fA-F]{6}$/.test(trimmed)
+        ? trimmed.startsWith("#")
+          ? trimmed
+          : `#${trimmed}`
+        : fallback;
+      break;
+  }
+  return resolveAccessibleGraphicColor(candidate, surfaceBg, 3.0);
+}
+
+/**
+ * Converts a single vector primitive (`path`, `rect`, `circle`, `line`, `polygon`, `polyline`)
+ * into an SVG `d` string in the element's `viewBoxW × viewBoxH` space.
+ */
+export function vectorLayerToSvgPath(layer: CompiledSvgLayer): string {
+  switch (layer.kind) {
+    case "path":
+      return layer.d ?? "";
+    case "rect": {
+      const x = layer.x ?? 0;
+      const y = layer.y ?? 0;
+      const w = Math.max(0, layer.w ?? 0);
+      const h = Math.max(0, layer.h ?? 0);
+      if (w === 0 || h === 0) return "";
+      const r = layer.rx ? Math.min(Math.max(0, layer.rx), w / 2, h / 2) : 0;
+      if (r <= 0) {
+        return `M${x},${y} L${x + w},${y} L${x + w},${y + h} L${x},${y + h} Z`;
+      }
+      const k = KAPPA * r;
+      return (
+        `M${x + r},${y} ` +
+        `L${x + w - r},${y} ` +
+        `C${x + w - r + k},${y} ${x + w},${y + r - k} ${x + w},${y + r} ` +
+        `L${x + w},${y + h - r} ` +
+        `C${x + w},${y + h - r + k} ${x + w - r + k},${y + h} ${x + w - r},${y + h} ` +
+        `L${x + r},${y + h} ` +
+        `C${x + r - k},${y + h} ${x},${y + h - r + k} ${x},${y + h - r} ` +
+        `L${x},${y + r} ` +
+        `C${x},${y + r - k} ${x + r - k},${y} ${x + r},${y} Z`
+      );
+    }
+    case "circle": {
+      const cx = layer.cx ?? 0;
+      const cy = layer.cy ?? 0;
+      const r = Math.max(0, layer.r ?? 0);
+      if (r <= 0) return "";
+      const k = KAPPA * r;
+      return (
+        `M${cx + r},${cy} ` +
+        `C${cx + r},${cy + k} ${cx + k},${cy + r} ${cx},${cy + r} ` +
+        `C${cx - k},${cy + r} ${cx - r},${cy + k} ${cx - r},${cy} ` +
+        `C${cx - r},${cy - k} ${cx - k},${cy - r} ${cx},${cy - r} ` +
+        `C${cx + k},${cy - r} ${cx + r},${cy - k} ${cx + r},${cy} Z`
+      );
+    }
+    case "line": {
+      const x1 = layer.x1 ?? 0;
+      const y1 = layer.y1 ?? 0;
+      const x2 = layer.x2 ?? 0;
+      const y2 = layer.y2 ?? 0;
+      return `M${x1},${y1} L${x2},${y2}`;
+    }
+    case "polygon":
+    case "polyline": {
+      const nums = Array.isArray(layer.points)
+        ? layer.points
+        : (layer.points ?? "")
+            .trim()
+            .split(/[\s,]+/)
+            .map((s) => Number.parseFloat(s))
+            .filter((n) => Number.isFinite(n));
+      if (nums.length < 4) return "";
+      const parts: string[] = [`M${nums[0]},${nums[1]}`];
+      for (let i = 2; i + 1 < nums.length; i += 2) {
+        parts.push(`L${nums[i]},${nums[i + 1]}`);
+      }
+      if (layer.kind === "polygon") parts.push("Z");
+      return parts.join(" ");
+    }
+  }
+}
+
+export interface VectorBlockBuildInput {
+  slideId: string;
+  namePrefix: string;
+  targetGroup: string;
+  slotPath: string;
+  morphKey?: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  title?: string;
+  icon?: string;
+  svgPath?: string;
+  paths?: string[];
+  viewBox?: number;
+  viewBoxW?: number;
+  viewBoxH?: number;
+  layers?: VectorLayerSpec[];
+  theme: ThemeTokens;
+  bgColor: string;
+  fgColor: string;
+  defaultStrokeColor: string;
+}
+
+/**
+ * Shared compiler for `"vector"` / `"svg"` blocks in `canvas` and `bento`, preserving
+ * aspect ratio, resolving semantic colors (`>= 3.0:1`), and adding optional title chrome.
+ */
+export function buildVectorBlockElements(input: VectorBlockBuildInput): CompiledElement[] {
+  const out: CompiledElement[] = [];
+  const padX = 0.16;
+  const hasTitle = Boolean(input.title && input.title.trim().length > 0);
+  const titleReserve = hasTitle ? 0.42 : 0.12;
+
+  if (hasTitle) {
+    out.push({
+      kind: "text",
+      name: `${input.namePrefix}_lbl`,
+      targetGroup: input.targetGroup,
+      slotPath: `${input.slotPath}.title`,
+      x: input.x + padX,
+      y: input.y + 0.12,
+      w: Math.max(0.4, input.w - padX * 2),
+      h: 0.3,
+      fontFace: input.theme.fontFamily,
+      fontSizePt: 13,
+      minFontSizePt: 10.5,
+      color: input.fgColor,
+      bgColor: input.bgColor,
+      bold: true,
+      runs: [{ text: input.title!, bold: true }],
+    });
+  }
+
+  const availW = Math.max(0.35, input.w - padX * 2);
+  const availH = Math.max(0.35, input.h - titleReserve - 0.12);
+  const boxTopY = input.y + titleReserve;
+
+  const hasCustomContent =
+    (input.layers && input.layers.length > 0) ||
+    (input.paths && input.paths.length > 0) ||
+    Boolean(input.svgPath);
+
+  if (hasCustomContent) {
+    const vbW = Math.max(1, input.viewBoxW ?? input.viewBox ?? 24);
+    const vbH = Math.max(1, input.viewBoxH ?? input.viewBox ?? 24);
+    const scale = Math.min(availW / vbW, availH / vbH);
+    const drawW = Math.max(0.25, vbW * scale);
+    const drawH = Math.max(0.25, vbH * scale);
+    const drawX = input.x + padX + (availW - drawW) / 2;
+    const drawY = boxTopY + (availH - drawH) / 2;
+
+    const resolvedLayers: CompiledSvgLayer[] | undefined = input.layers?.map((layer) => ({
+      ...layer,
+      fill:
+        layer.kind === "line" || layer.kind === "polyline"
+          ? "none"
+          : layer.fill !== undefined
+            ? resolveVectorColorToken(layer.fill, input.theme, input.bgColor, input.defaultStrokeColor)
+            : "none",
+      stroke:
+        layer.stroke !== undefined
+          ? resolveVectorColorToken(layer.stroke, input.theme, input.bgColor, input.defaultStrokeColor)
+          : layer.fill && layer.fill !== "none" && layer.kind !== "line" && layer.kind !== "polyline"
+            ? "none"
+            : input.defaultStrokeColor,
+    }));
+
+    const paths = [
+      ...(input.paths ?? []),
+      ...(input.svgPath ? [input.svgPath] : []),
+    ];
+
+    out.push({
+      kind: "svg",
+      name: `${input.namePrefix}_svg`,
+      targetGroup: input.targetGroup,
+      morphKey: input.morphKey ? `${input.morphKey}_svg` : undefined,
+      x: drawX,
+      y: drawY,
+      w: drawW,
+      h: drawH,
+      viewBox: Math.max(vbW, vbH),
+      viewBoxW: vbW,
+      viewBoxH: vbH,
+      paths,
+      ...(resolvedLayers ? { layers: resolvedLayers } : {}),
+      color: input.defaultStrokeColor,
+    });
+    return out;
+  }
+
+  const ico = resolveLucideIcon(input.icon ?? input.title ?? "sparkles");
+  const sz = Math.max(0.32, Math.min(1.2, availW, availH));
+  out.push({
+    kind: "svg",
+    name: `${input.namePrefix}_ico`,
+    targetGroup: input.targetGroup,
+    morphKey: input.morphKey ? `${input.morphKey}_icon` : undefined,
+    x: input.x + padX + (availW - sz) / 2,
+    y: boxTopY + (availH - sz) / 2,
+    w: sz,
+    h: sz,
+    viewBox: 24,
+    paths: ico.paths,
+    color: input.defaultStrokeColor,
+    iconName: ico.name,
+  });
+  return out;
+}
+
+function buildLayerSpXml(
+  d: string,
+  pathW: number,
+  pathH: number,
+  spid: number,
+  name: string,
+  xEmu: number,
+  yEmu: number,
+  wEmu: number,
+  hEmu: number,
+  fill: string | undefined,
+  fillOpacity: number | undefined,
+  stroke: string | undefined,
+  strokeWidthPt: number,
+  strokeDash: "solid" | "dashed" | "dotted" | undefined,
+): string {
+  const cmds = compileSvgPathToDrawingMlCommands(d);
+  const fillXml =
+    fill && fill !== "none" && fill !== "transparent"
+      ? (() => {
+          const alphaXml =
+            fillOpacity !== undefined && fillOpacity < 1
+              ? `<a:alpha val="${Math.round(Math.max(0, Math.min(1, fillOpacity)) * 100000)}"/>`
+              : "";
+          return `<a:solidFill><a:srgbClr val="${stripHash(fill)}">${alphaXml}</a:srgbClr></a:solidFill>`;
+        })()
+      : "<a:noFill/>";
+
+  let lnXml = "";
+  if (stroke && stroke !== "none" && stroke !== "transparent") {
+    const lnW = Math.max(1270, Math.round(strokeWidthPt * 12700));
+    const dashXml =
+      strokeDash === "dashed"
+        ? '<a:prstDash val="dash"/>'
+        : strokeDash === "dotted"
+          ? '<a:prstDash val="dot"/>'
+          : strokeDash === "solid"
+            ? '<a:prstDash val="solid"/>'
+            : "";
+    lnXml = `<a:ln w="${lnW}" cap="rnd"><a:solidFill><a:srgbClr val="${stripHash(stroke)}"/></a:solidFill>${dashXml}<a:round/></a:ln>`;
+  } else {
+    lnXml = "<a:ln><a:noFill/></a:ln>";
+  }
+
+  return (
+    `<p:sp>` +
+    `<p:nvSpPr><p:cNvPr id="${spid}" name="${escapeXmlAttr(name)}"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr>` +
+    `<p:spPr>` +
+    `<a:xfrm><a:off x="${xEmu}" y="${yEmu}"/><a:ext cx="${wEmu}" cy="${hEmu}"/></a:xfrm>` +
+    `<a:custGeom><a:avLst/><a:gdLst/><a:ahLst/><a:cxnLst/>` +
+    `<a:rect l="0" t="0" r="${pathW}" b="${pathH}"/>` +
+    `<a:pathLst><a:path w="${pathW}" h="${pathH}">${cmds}</a:path></a:pathLst>` +
+    `</a:custGeom>` +
+    `${fillXml}` +
+    `${lnXml}` +
+    `</p:spPr>` +
+    `</p:sp>`
+  );
+}
+
+/**
+ * Emits a native PowerPoint `<p:sp>` (or grouped `<p:grpSp>` for multi-layer vectors)
+ * with `<a:custGeom>` for an SVG/Lucide icon or multi-layer vector element.
  */
 export function buildCustomGeomShapeXml(
   el: CompiledSvgElement,
   spid: number,
   displayName?: string,
 ): string {
-  const vb = Math.max(1, el.viewBox || 24);
-  const pathDim = vb * PATH_SCALE;
+  const vbW = Math.max(1, el.viewBoxW ?? el.viewBox ?? 24);
+  const vbH = Math.max(1, el.viewBoxH ?? el.viewBox ?? 24);
+  const pathW = Math.round(vbW * PATH_SCALE);
+  const pathH = Math.round(vbH * PATH_SCALE);
   const xEmu = inToEmu(el.x);
   const yEmu = inToEmu(el.y);
   const wEmu = Math.max(1, inToEmu(el.w));
   const hEmu = Math.max(1, inToEmu(el.h));
+  const rootName = displayName ?? el.name;
+
+  if (el.layers && el.layers.length > 0) {
+    if (el.layers.length === 1) {
+      const l = el.layers[0];
+      const d = vectorLayerToSvgPath(l);
+      return buildLayerSpXml(
+        d,
+        pathW,
+        pathH,
+        spid,
+        rootName,
+        xEmu,
+        yEmu,
+        wEmu,
+        hEmu,
+        l.fill,
+        l.fillOpacity,
+        l.stroke ?? (l.fill && l.fill !== "none" ? undefined : el.color),
+        l.strokeWidthPt ?? el.strokeWidthPt ?? 1.75,
+        l.strokeDash,
+      );
+    }
+
+    const childSpXml = el.layers
+      .map((l, idx) => {
+        const d = vectorLayerToSvgPath(l);
+        return buildLayerSpXml(
+          d,
+          pathW,
+          pathH,
+          spid + idx + 1,
+          `${el.name}_layer_${idx + 1}`,
+          xEmu,
+          yEmu,
+          wEmu,
+          hEmu,
+          l.fill,
+          l.fillOpacity,
+          l.stroke ?? (l.fill && l.fill !== "none" ? undefined : el.color),
+          l.strokeWidthPt ?? el.strokeWidthPt ?? 1.75,
+          l.strokeDash,
+        );
+      })
+      .join("");
+
+    return (
+      `<p:grpSp>` +
+      `<p:nvGrpSpPr><p:cNvPr id="${spid}" name="${escapeXmlAttr(rootName)}"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>` +
+      `<p:grpSpPr><a:xfrm><a:off x="${xEmu}" y="${yEmu}"/><a:ext cx="${wEmu}" cy="${hEmu}"/><a:chOff x="${xEmu}" y="${yEmu}"/><a:chExt cx="${wEmu}" cy="${hEmu}"/></a:xfrm></p:grpSpPr>` +
+      `${childSpXml}` +
+      `</p:grpSp>`
+    );
+  }
+
   const lnW = Math.round((el.strokeWidthPt ?? 1.75) * 12700);
   const colorHex = stripHash(el.color);
-  const nameAttr = escapeXmlAttr(displayName ?? el.name);
+  const nameAttr = escapeXmlAttr(rootName);
 
   const pathListXml = el.paths
     .map((p) => {
       const cmds = compileSvgPathToDrawingMlCommands(p);
-      return `<a:path w="${pathDim}" h="${pathDim}">${cmds}</a:path>`;
+      return `<a:path w="${pathW}" h="${pathH}">${cmds}</a:path>`;
     })
     .join("");
 
@@ -435,7 +801,7 @@ export function buildCustomGeomShapeXml(
     `<p:spPr>` +
     `<a:xfrm><a:off x="${xEmu}" y="${yEmu}"/><a:ext cx="${wEmu}" cy="${hEmu}"/></a:xfrm>` +
     `<a:custGeom><a:avLst/><a:gdLst/><a:ahLst/><a:cxnLst/>` +
-    `<a:rect l="0" t="0" r="${pathDim}" b="${pathDim}"/>` +
+    `<a:rect l="0" t="0" r="${pathW}" b="${pathH}"/>` +
     `<a:pathLst>${pathListXml}</a:pathLst>` +
     `</a:custGeom>` +
     `<a:noFill/>` +

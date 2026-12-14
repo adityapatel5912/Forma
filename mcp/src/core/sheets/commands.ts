@@ -46,6 +46,13 @@ export interface RangeSetValuesCommand {
   values: CellValue[][];
 }
 
+export interface RangeMergeCommand {
+  op: "range.merge";
+  sheet: string;
+  /** A1 range, e.g. `A1:E1`. */
+  range: string;
+}
+
 export interface RangeStyleCommand {
   op: "home.bold" | "home.fillColor" | "home.numberFormat";
   sheet: string;
@@ -150,6 +157,7 @@ export interface ConditionalFormatCommand {
 export type SheetCommand =
   | SheetAddCommand
   | RangeSetValuesCommand
+  | RangeMergeCommand
   | CellSetCommand
   | RangeStyleCommand
   | TableInsertCommand

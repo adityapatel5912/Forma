@@ -33,6 +33,8 @@ export const SheetComboIdSchema = z.enum([
   "obsidian-ledger",
   "boardroom-financial",
   "ops-warroom",
+  "swiss-editorial-sheet",
+  "ib-navy-model",
 ]);
 export type SheetComboId = z.infer<typeof SheetComboIdSchema>;
 
@@ -48,11 +50,13 @@ export const KpiItemSchema = z.object({
   value: CellValueSchema.optional(),
   format: ColumnTypeSchema.optional(),
   delta: z.string().optional(),
+  spanCols: z.number().int().min(1).max(4).optional(),
 });
 export type KpiItem = z.infer<typeof KpiItemSchema>;
 
 export const KpiBannerBlockSchema = z.object({
   kind: z.literal("kpi-banner"),
+  spanCols: z.number().int().min(1).max(4).optional(),
   items: z.array(KpiItemSchema).min(1).max(6),
 });
 
@@ -67,6 +71,8 @@ export const AssumptionRowSchema = z.object({
   /** Values for the block's `extraColumns`, keyed by extra column key. */
   extra: z.record(z.string(), CellValueSchema).optional(),
   lockedByHuman: z.boolean().optional(),
+  showZerosAsDash: z.boolean().optional(),
+  dataBars: z.boolean().optional(),
 });
 export type AssumptionRow = z.infer<typeof AssumptionRowSchema>;
 
@@ -99,6 +105,8 @@ export const TableColumnSchema = z.object({
   isRowKey: z.boolean().optional(),
   /** Explicit Excel column width (characters). */
   width: z.number().positive().optional(),
+  /** Auto-attach conditional data bars to this numeric column. */
+  dataBars: z.boolean().optional(),
 });
 export type TableColumn = z.infer<typeof TableColumnSchema>;
 
@@ -152,6 +160,8 @@ export const TableBlockSchema = z.object({
     })
     .optional(),
   lockedByHuman: z.boolean().optional(),
+  showZerosAsDash: z.boolean().optional(),
+  dataBars: z.boolean().optional(),
 });
 export type TableBlock = z.infer<typeof TableBlockSchema>;
 
@@ -241,6 +251,7 @@ export const NativeSheetSchema = z.object({
   cellOverrides: z.record(z.string(), CellValueSchema).optional(),
   /** Explicit column format or Excel formatCode per A1 cell override (e.g. `{ H2: "currency_m" }`). */
   cellFormats: z.record(z.string(), z.string()).optional(),
+  showZerosAsDash: z.boolean().optional(),
 });
 
 export const PassthroughSheetSchema = z.object({
@@ -263,6 +274,7 @@ export const WorkbookSpecSchema = z.object({
   title: z.string().min(1),
   combo: SheetComboIdSchema.default("emerald-executive"),
   fontFamily: z.string().min(1).optional(),
+  showZerosAsDash: z.boolean().optional(),
   sheets: z.array(SheetSpecSchema).min(1),
 });
 export type WorkbookSpec = z.infer<typeof WorkbookSpecSchema>;

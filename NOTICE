@@ -50,6 +50,14 @@ binaries and the patch.
   Copyright (c) 2017 IBM Corp. (https://github.com/IBM/plex)
   License: SIL Open Font License, Version 1.1
 
+- IBM Plex Serif (`assets/fonts/IBMPlexSerif-{Regular,Bold}.ttf`)
+  Copyright (c) 2017 IBM Corp. (https://github.com/IBM/plex)
+  License: SIL Open Font License, Version 1.1
+
+- IBM Plex Sans (`assets/fonts/IBMPlexSans-{Regular,Bold}.ttf`)
+  Copyright (c) 2017 IBM Corp. (https://github.com/IBM/plex)
+  License: SIL Open Font License, Version 1.1
+
   `assets/fonts/Inter-*.ttf` is opt-in: `core/shared/fonts.ts` defaults to
   `fontFallbackMode: "legacy-arimo"` so the frozen v0.2 regression artifacts keep
   measuring with Arimo. Set `FORMA_FONT_MODE=bundled-inter` to measure with the

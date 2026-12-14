@@ -35,6 +35,8 @@ const COMBO_ALIASES: Record<string, SheetComboId> = {
   boardroom: "boardroom-financial",
   ops: "ops-warroom",
   warroom: "ops-warroom",
+  "swiss-editorial": "swiss-editorial-sheet",
+  "ib-navy": "ib-navy-model",
 };
 
 const COLUMN_TYPE_ALIASES: Record<string, ColumnType> = {
@@ -138,6 +140,7 @@ function normalizeBlock(
     }
     return {
       kind: "kpi-banner",
+      ...(typeof b.spanCols === "number" ? { spanCols: b.spanCols } : {}),
       items: Array.isArray(rawItems)
         ? rawItems.map((it) => {
             const r = isRecord(it) ? it : {};
@@ -157,6 +160,7 @@ function normalizeBlock(
             if (r.format !== undefined) item.format = normalizeColumnType(r.format);
             if (typeof r.delta === "string") item.delta = r.delta;
             else if (typeof r.change === "string") item.delta = r.change;
+            if (typeof r.spanCols === "number") item.spanCols = r.spanCols;
             return item as Block extends { kind: "kpi-banner" } ? never : never;
           })
         : [],
@@ -262,6 +266,7 @@ function normalizeBlock(
             ...(typeof c.formula === "string" ? { formula: c.formula } : {}),
             ...(typeof c.isRowKey === "boolean" ? { isRowKey: c.isRowKey } : {}),
             ...(typeof c.width === "number" && c.width > 0 ? { width: c.width } : {}),
+            ...(typeof c.dataBars === "boolean" ? { dataBars: c.dataBars } : {}),
           };
         })
       : [];
@@ -307,6 +312,8 @@ function normalizeBlock(
       rows,
       ...(summaryRow ? { summaryRow } : {}),
       ...(typeof b.lockedByHuman === "boolean" ? { lockedByHuman: b.lockedByHuman } : {}),
+      ...(typeof b.showZerosAsDash === "boolean" ? { showZerosAsDash: b.showZerosAsDash } : {}),
+      ...(typeof b.dataBars === "boolean" ? { dataBars: b.dataBars } : {}),
     };
   }
 
@@ -452,6 +459,7 @@ export function normalizeSheetInput(
     ...(typeof raw.printArea === "string" ? { printArea: normalizeRangeRef(raw.printArea) } : {}),
     ...(cellOverrides ? { cellOverrides } : {}),
     ...(Object.keys(cellFormats).length > 0 ? { cellFormats } : {}),
+    ...(typeof raw.showZerosAsDash === "boolean" ? { showZerosAsDash: raw.showZerosAsDash } : {}),
   };
 }
 
@@ -480,6 +488,7 @@ export function normalizeWorkbookInput(raw: unknown): { spec: WorkbookSpec; fixe
     title,
     combo,
     ...(fontFamily ? { fontFamily } : {}),
+    ...(typeof raw.showZerosAsDash === "boolean" ? { showZerosAsDash: raw.showZerosAsDash } : {}),
     sheets,
   });
   return { spec, fixes };

@@ -40,6 +40,11 @@ export interface AddSlideInput {
   archetype?: Archetype | string;
   layout?: string;
   slots?: Record<string, unknown>;
+  subheadline?: string;
+  sourceFootnote?: string;
+  cardStyle?: "cards" | "hairline" | "borderless";
+  surfaceMode?: "light" | "dark";
+  variant?: string;
   motion?: SlideMotion;
   morphFrom?: string;
   dryRun?: boolean;
@@ -64,6 +69,7 @@ export interface CreateDeckSpec {
   combo?: string;
   /** `"editorial"` enables v0.3.2 typography scale, eyebrows, and footers (default). */
   styleVersion?: "classic" | "editorial";
+  autoDarkPacing?: boolean;
   themeOverrides?: Partial<ThemeTokens>;
   slides: AddSlideInput[];
 }
@@ -176,6 +182,11 @@ export function createHostSdk(
       lockedByHuman: false,
       archetype: norm.archetype,
       slots: slotCheck.data,
+      ...(norm.subheadline !== undefined ? { subheadline: norm.subheadline } : {}),
+      ...(norm.sourceFootnote !== undefined ? { sourceFootnote: norm.sourceFootnote } : {}),
+      ...(norm.cardStyle !== undefined ? { cardStyle: norm.cardStyle } : {}),
+      ...(norm.surfaceMode !== undefined ? { surfaceMode: norm.surfaceMode } : {}),
+      ...(norm.variant !== undefined ? { variant: norm.variant } : {}),
       ...(norm.morphFrom ? { morphFrom: norm.morphFrom } : {}),
       ...(activeCombo ? { combo: activeCombo.id } : {}),
       ...(motion ? { motion } : {}),
@@ -212,6 +223,11 @@ export function createHostSdk(
       deck.version = "2.0";
       deck.styleVersion = spec.styleVersion ?? "editorial";
       deck.combo = combo.id;
+      if (spec.autoDarkPacing !== undefined) {
+        deck.autoDarkPacing = spec.autoDarkPacing;
+      } else {
+        delete deck.autoDarkPacing;
+      }
       if (spec.title) {
         deck.meta.title = spec.title;
       }
@@ -378,6 +394,11 @@ export function createHostSdk(
       }
       if (patch.motion) mergedRaw.motion = patch.motion;
       if (patch.morphFrom) mergedRaw.morphFrom = patch.morphFrom;
+      if (patch.subheadline !== undefined) mergedRaw.subheadline = patch.subheadline;
+      if (patch.sourceFootnote !== undefined) mergedRaw.sourceFootnote = patch.sourceFootnote;
+      if (patch.cardStyle !== undefined) mergedRaw.cardStyle = patch.cardStyle;
+      if (patch.surfaceMode !== undefined) mergedRaw.surfaceMode = patch.surfaceMode;
+      if (patch.variant !== undefined) mergedRaw.variant = patch.variant;
 
       const norm = normalizeSlideInput(mergedRaw);
       const slotCheck = validateArchetypeSlots(norm.archetype, norm.slots);
@@ -387,6 +408,11 @@ export function createHostSdk(
       const prevArchetype = target.archetype;
       target.archetype = norm.archetype;
       target.slots = slotCheck.data;
+      if (norm.subheadline !== undefined) target.subheadline = norm.subheadline;
+      if (norm.sourceFootnote !== undefined) target.sourceFootnote = norm.sourceFootnote;
+      if (norm.cardStyle !== undefined) target.cardStyle = norm.cardStyle;
+      if (norm.surfaceMode !== undefined) target.surfaceMode = norm.surfaceMode;
+      if (norm.variant !== undefined) target.variant = norm.variant;
       if (norm.motion) {
         target.motion = SlideMotionSchema.parse(norm.motion);
       } else if (norm.archetype !== prevArchetype && target.motion) {

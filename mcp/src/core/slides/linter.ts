@@ -86,7 +86,9 @@ function measureTextHeightIn(
     el.fontFace === "Arimo" ||
     el.fontFace === "Inter" ||
     el.fontFace === "Inter Tight" ||
-    el.fontFace === "IBM Plex Mono"
+    el.fontFace === "IBM Plex Mono" ||
+    el.fontFace === "IBM Plex Serif" ||
+    el.fontFace === "IBM Plex Sans"
       ? el.fontFace
       : "Carlito";
   const padH = el.marginIn ? el.marginIn[1] + el.marginIn[3] : CELL_PAD_H_IN;
@@ -182,7 +184,7 @@ function countMatchingElements(compiled: CompiledSlide, target: string): number 
     if (target === "left" && el.name.startsWith(`forma_${slideId}_left`)) return true;
     if (target === "right" && el.name.startsWith(`forma_${slideId}_right`)) return true;
     if (target === "takeaways" && el.name.startsWith(`forma_${slideId}_takeaways`)) return true;
-    if (target === "blocks" && el.name.startsWith(`forma_${slideId}_bento_`)) return true;
+    if (target === "blocks" && (el.name.startsWith(`forma_${slideId}_bento_`) || el.name.startsWith(`forma_${slideId}_canvas_`))) return true;
     if (target === "nodes" && (el.name.startsWith(`forma_${slideId}_node_`) || el.targetGroup === "nodes")) return true;
     if (target === "edges" && (el.name.startsWith(`forma_${slideId}_edge_`) || el.targetGroup === "edges")) return true;
     return false;
@@ -213,11 +215,39 @@ export function lintSlide(
     totalSlides: deck.slides.length,
     deckTitle: deck.meta.title,
     styleVersion: deck.styleVersion,
+    autoDarkPacing: deck.autoDarkPacing,
     contrastLog: contrastAdjustments,
     autoHealContrast: options?.autoHealContrast === true,
   });
   const errors: LintError[] = [];
   const warnings: LintWarning[] = [];
+
+  // 0. Reject overlapping 12-col canvas blocks before element checks
+  if (slide.archetype === "canvas") {
+    const blocks = (slide.slots as { blocks?: Array<{ id?: string; col: number; row: number; colSpan: number; rowSpan: number }> }).blocks ?? [];
+    for (let i = 0; i < blocks.length; i++) {
+      const a = blocks[i];
+      if (a.col < 1 || a.col + a.colSpan - 1 > 12 || a.row < 1 || a.row + a.rowSpan - 1 > 6) {
+        errors.push({
+          slideId: slide.id,
+          slot: `blocks[${i}]`,
+          reason: `Canvas block "${a.id ?? `#${i + 1}`}" out of 12x6 grid bounds (col=${a.col}+${a.colSpan}, row=${a.row}+${a.rowSpan})`,
+        });
+      }
+      for (let j = i + 1; j < blocks.length; j++) {
+        const b = blocks[j];
+        const overlapX = a.col <= b.col + b.colSpan - 1 && b.col <= a.col + a.colSpan - 1;
+        const overlapY = a.row <= b.row + b.rowSpan - 1 && b.row <= a.row + a.rowSpan - 1;
+        if (overlapX && overlapY) {
+          errors.push({
+            slideId: slide.id,
+            slot: `blocks[${i}]`,
+            reason: `Canvas block "${a.id ?? `#${i + 1}`}" overlaps "${b.id ?? `#${j + 1}`}" on 12x6 grid`,
+          });
+        }
+      }
+    }
+  }
 
   for (const el of compiled.elements) {
     if (el.kind !== "text") continue;

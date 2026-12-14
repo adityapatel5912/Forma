@@ -20,7 +20,7 @@ export interface PlacedKpiBlock {
   blockIndex: number;
   rect: SheetRect;
   box: SheetRect;
-  items: Array<{ col: number; labelRow: number; valueRow: number; deltaRow?: number }>;
+  items: Array<{ col: number; colEnd: number; labelRow: number; valueRow: number; deltaRow?: number }>;
 }
 
 export interface PlacedAssumptionsBlock {
@@ -84,6 +84,7 @@ export interface SheetLayout {
   bannerSubtitle?: string;
   bannerTitleRow?: number;
   bannerSubtitleRow?: number;
+  bannerSpanCols?: number;
   blocks: PlacedBlock[];
   freezeCell: string;
   printArea: string;
@@ -145,6 +146,16 @@ export function resolveSheetLayout(
   const placed: PlacedBlock[] = [];
   const tableBoxes = new Map<string, SheetRect>();
 
+  // Pre-scan table & assumptions widths so banners and KPI grids balance across the sheet's true width.
+  let maxTableCol = 0;
+  for (const block of sheet.blocks) {
+    if (block.kind === "assumptions") {
+      maxTableCol = Math.max(maxTableCol, 3 + (block.extraColumns?.length ?? 0));
+    } else if (block.kind === "table") {
+      maxTableCol = Math.max(maxTableCol, block.columns.length);
+    }
+  }
+
   let cursorRow = 1;
   let bannerTitleRow: number | undefined;
   let bannerSubtitleRow: number | undefined;
@@ -157,7 +168,7 @@ export function resolveSheetLayout(
       bannerSubtitleRow = cursorRow;
       cursorRow += 1;
     }
-    occupied.push({ r1: 1, c1: 1, r2: cursorRow - 1, c2: 4 });
+    occupied.push({ r1: 1, c1: 1, r2: cursorRow - 1, c2: Math.max(2, maxTableCol) });
     cursorRow += 1; // visual spacer row between title banner and first block
   }
   let maxContentCol = 1;
@@ -176,7 +187,48 @@ export function resolveSheetLayout(
       const r1 = cursorRow;
       const r2 = r1 + 3;
       const c1 = 1;
-      const c2 = Math.max(1, block.items.length);
+      const n = block.items.length;
+      const hasExplicitSpan =
+        typeof block.spanCols === "number" || block.items.some((it) => typeof it.spanCols === "number");
+
+      const itemSpans: Array<{ col: number; colEnd: number }> = [];
+      if (hasExplicitSpan) {
+        let cur = 1;
+        for (const it of block.items) {
+          const span = Math.max(1, it.spanCols ?? block.spanCols ?? 1);
+          itemSpans.push({ col: cur, colEnd: cur + span - 1 });
+          cur += span;
+        }
+      } else if (maxTableCol > n && n > 0) {
+        if (maxTableCol >= n * 2 + (n - 1)) {
+          // 2-col tiles separated by 1-col gutters when wide enough
+          for (let i = 0; i < n; i += 1) {
+            const col = 1 + i * 3;
+            itemSpans.push({ col, colEnd: col + 1 });
+          }
+        } else if (maxTableCol >= n * 2) {
+          for (let i = 0; i < n; i += 1) {
+            const col = 1 + i * 2;
+            itemSpans.push({ col, colEnd: col + 1 });
+          }
+        } else {
+          // Distribute exact table width across tiles (e.g. 5 cols across 3 KPIs -> [2, 2, 1])
+          const base = Math.floor(maxTableCol / n);
+          const rem = maxTableCol % n;
+          let cur = 1;
+          for (let i = 0; i < n; i += 1) {
+            const span = base + (i < rem ? 1 : 0);
+            itemSpans.push({ col: cur, colEnd: cur + span - 1 });
+            cur += span;
+          }
+        }
+      } else {
+        for (let i = 0; i < n; i += 1) {
+          itemSpans.push({ col: i + 1, colEnd: i + 1 });
+        }
+      }
+
+      const c2 = Math.max(1, ...itemSpans.map((s) => s.colEnd));
       const rect: SheetRect = { r1, c1, r2, c2 };
       occupied.push(rect);
       maxContentCol = Math.max(maxContentCol, c2);
@@ -187,7 +239,8 @@ export function resolveSheetLayout(
         rect,
         box: rect,
         items: block.items.map((_, i) => ({
-          col: i + 1,
+          col: itemSpans[i].col,
+          colEnd: itemSpans[i].colEnd,
           labelRow: r1,
           valueRow: r1 + 1,
           deltaRow: hasDelta ? r1 + 2 : undefined,
@@ -363,9 +416,11 @@ export function resolveSheetLayout(
   const printArea = sheet.printArea ?? `A1:${colIndexToLetter(maxCol)}${maxRow}`;
   const isDashboard = hasKpiOrChart && !hasAssumptions;
 
+  const bannerSpanCols = bannerTitle ? Math.max(2, maxContentCol) : undefined;
+
   return {
     sheetName: sheet.name,
-    ...(bannerTitle ? { bannerTitle, bannerTitleRow } : {}),
+    ...(bannerTitle ? { bannerTitle, bannerTitleRow, bannerSpanCols } : {}),
     ...(bannerSubtitle ? { bannerSubtitle, bannerSubtitleRow } : {}),
     blocks: placed,
     freezeCell,

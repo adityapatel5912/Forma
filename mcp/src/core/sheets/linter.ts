@@ -400,7 +400,12 @@ export function computeSheetColumnWidths(
                 ? (row.formulaName ?? "")
                 : (row.extra?.[extraCol.key] ?? "");
             const evalExtra = evaluatedCells[`${sheet.name}!${cell}`] ?? raw;
-            bump(letter, measureChars(formatCellForWidth(evalExtra, undefined), false));
+            const formattedExtra = formatCellForWidth(evalExtra, undefined);
+            const charWidth =
+              extraCol.key === "formulaName"
+                ? Math.max(measureChars(formattedExtra, false) * 1.22, formattedExtra.length * 1.15)
+                : measureChars(formattedExtra, false);
+            bump(letter, charWidth);
           });
         });
       } else if (placed.kind === "table" && rawBlock.kind === "table") {
@@ -429,13 +434,17 @@ export function computeSheetColumnWidths(
         placed.items.forEach((itemPos, idx) => {
           const item = rawBlock.items[idx];
           const colLetter = colIndexToLetter(itemPos.col);
-          // KPI cards render values at 16pt bold inside bordered tiles; reserve comfortable tile width.
-          bump(colLetter, Math.max(15, measureChars(item.label, true) * 1.1));
+          const spanCols = Math.max(1, itemPos.colEnd - itemPos.col + 1);
           const evalVal =
             evaluatedCells[`${sheet.name}!${colLetter}${itemPos.valueRow}`] ?? item.value ?? null;
           const formatted = formatCellForWidth(evalVal, item.format);
-          bump(colLetter, measureChars(formatted, true) * 1.45);
-          if (item.delta) bump(colLetter, measureChars(item.delta, false) * 1.1);
+          const perColLabel = Math.max(15 / spanCols, (measureChars(item.label, true) * 1.1) / spanCols);
+          const perColVal = (measureChars(formatted, true) * 1.45) / spanCols;
+          const perColDelta = item.delta ? (measureChars(item.delta, false) * 1.1) / spanCols : 0;
+          for (let c = itemPos.col; c <= itemPos.colEnd; c += 1) {
+            const letter = colIndexToLetter(c);
+            bump(letter, Math.max(perColLabel, perColVal, perColDelta));
+          }
         });
       }
     }
@@ -975,12 +984,24 @@ export async function auditXlsxBuffer(
       (String(sheet.getRow(1).getCell(1).value ?? "") === "Assumption" &&
         String(sheet.getRow(1).getCell(2).value ?? "") === "Value");
 
+    // Track horizontal merged cell spans so merged banners and KPI tiles measure across their full span
+    const mergedHorizontalSpans = new Map<string, number>();
+    for (const mergeRange of (sheet.model?.merges ?? []) as string[]) {
+      const [fromStr, toStr] = mergeRange.split(":");
+      const s = parseCellRef(fromStr);
+      const e = parseCellRef(toStr ?? fromStr);
+      if (s && e && e.col >= s.col) {
+        mergedHorizontalSpans.set(`${s.row}:${s.col}`, e.col - s.col + 1);
+      }
+    }
+
     sheet.eachRow((row, rowNumber) => {
       const firstCellVal = String(row.getCell(1).value ?? "");
       const isTotalRow =
         !isAssumptionsSheet && rowNumber > 1 && TOTAL_LABEL_PATTERN.test(firstCellVal);
 
       row.eachCell((cell, colNumber) => {
+        if (cell.isMerged && cell.master !== cell) return;
         const val = cell.value;
         let display = "";
 
@@ -1040,13 +1061,14 @@ export async function auditXlsxBuffer(
               : "";
         }
 
+        const spanCols = mergedHorizontalSpans.get(`${rowNumber}:${colNumber}`) ?? 1;
         const isOverflowBanner =
           colNumber === 1 &&
           rowNumber <= 2 &&
           typeof val === "string" &&
-          (row.getCell(2).value === null || row.getCell(2).value === undefined);
+          (spanCols > 1 || row.getCell(2).value === null || row.getCell(2).value === undefined);
         if (!isOverflowBanner) {
-          const chars = regular.getAdvanceWidth(display, 11) / zeroAdv;
+          const chars = regular.getAdvanceWidth(display, 11) / zeroAdv / spanCols;
           const prev = colMaxChars.get(colNumber) ?? 0;
           if (chars > prev) colMaxChars.set(colNumber, chars);
         }

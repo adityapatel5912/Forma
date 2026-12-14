@@ -190,7 +190,7 @@ return report;
  * flags that were previously undocumented, and both golden examples.
  */
 export const SUITE_CONTRACT = `
-// FORMA SUITE v0.3.5 - ONE execute() builds Sheets + Links + Slides. Sync erasable TS only.
+// FORMA SUITE v0.3.5 (v0.4 Craft) - ONE execute() builds Sheets + Links + Slides. Sync erasable TS only.
 // MANDATORY ORDER: project.setOutputs -> sheets.createWorkbook -> links.publish* -> createDeck -> links.sync()
 declare const forma: {
   project: { setOutputs(o:{workbook?:string;deck?:string}):any; getOutputs():any; get():any };
@@ -202,25 +202,29 @@ declare const forma: {
 //   @<AssumptionsId>.<key> | @this.<colKey> | @<TableId>.<colKey>["<rowKey>"]
 //   @<TableId>.<colKey>[summary] | @<TableId>.<colKey>[*] | @<TableId>.<colKey>[header:*]
 //   @<TableId>.(c1,c2)[*] | @<TableId>.(c1,c2)[header:*] | @<BlockId>[all]
-// SHEETS:
-//   sheet flags: title, subtitle, hideGridlines, freeze ("B3"), fitToWidth, fitToHeight (false/0), printArea, lockedRanges, cellOverrides, cellFormats
-//   assumptions: id, headers (3-col default; auto-adds Formula Name when formulaName is set), extraColumns, columnWidths, rows[].{key,label,value,unit?,format?,formulaName?,extra?}
-//   kpi-banner: { kind: "kpi-banner", items: [{ label, formula, delta?, format? }] } (MUST use formula, never value, for @-refs)
-//   table cols: isRowKey, width ; summaryRow.ops: "SUM" | "AVERAGE" | "NONE" | { op:"RATIO", numerator, denominator, fallback? } (never bare "MARGIN")
+// SHEETS (combos: emerald-executive|wall-street-model|swiss-clean|obsidian-ledger|boardroom-financial|ops-warroom|swiss-editorial-sheet|ib-navy-model):
+//   sheet flags: title, subtitle, hideGridlines, freeze ("B3"), fitToWidth, fitToHeight (false/0), printArea, lockedRanges, cellOverrides, cellFormats, showZerosAsDash
+//   assumptions: id, headers, extraColumns, columnWidths, rows[].{key,label,value,unit?,format?,formulaName?,extra?}
+//   kpi-banner: { kind: "kpi-banner", spanCols?, items: [{ label, formula, delta?, format?, spanCols? }] } (MUST use formula, never value, for @-refs)
+//   table cols: isRowKey, width, dataBars ; summaryRow.ops: "SUM"|"AVERAGE"|"NONE"|{ op:"RATIO", numerator, denominator, fallback? } (never bare "MARGIN")
 //   chart: type, title, source (preferred over table; never pass both), categoriesRef, seriesRefs, anchor ("G2"|{col,row,widthCols,heightRows})
-// SLIDES (10 archetypes + required slots; optional \`eyebrow\` on any slide):
-//   title:{title,subtitle?,footer?} | agenda:{heading,items:[{title,description?}]}
-//   two-column:{heading,left:{title?,bullets?|body?},right:{...}} | quote:{quote,attribution,role?}
-//   metric-cards:{heading,cards:[{label,value,delta?}]} (min 2) | timeline:{heading,milestones:[{date,title,description?}]}
-//   comparison:{heading,columns,rows:[{label,values}],highlightColumn?} | chart-takeaway:{heading,chart:{type,title?,dataLink?,labels?,series?},takeaways:[...]}
-//   diagram:{heading,diagramType:"flow"|"architecture"|"cycle"|"funnel"|"hub-spoke"|"matrix2x2"|"chevron-process"|"layered-stack",nodes:[{id,label,sublabel?,icon?}],edges:[{from,to}]}
-//   bento:{heading,blocks:[{colSpan:3|4|6|8|12,rowSpan?:1|2,kind:"metric"|"bullets"|"chart"|"callout"|"quote"|"diagram",label?,value?,delta?,title?,body?,items?,icon?,chart?:{type,title?,dataLink?,labels?,series?}}]}
-//   createDeck({ title, combo, styleVersion?:"editorial"|"classic", themeOverrides:{ fontFamily?, fontFamilyDisplay?, fontFamilyMono?, colors:{...,accentText?}, typeScalePt:{display,heading,kpi,body} }, slides })
+// SLIDES (11 archetypes; optional eyebrow, subheadline, sourceFootnote, cardStyle:"cards"|"hairline"|"borderless", surfaceMode:"light"|"dark", variant):
+//   title:{title,subtitle?,footer?,variant?:"centered"|"split-hero"|"editorial-ledger"|"dark-statement",heroStats?,heroVisual?}
+//   agenda:{heading,items:[{title,description?}]} | quote:{quote,attribution,role?}
+//   two-column:{heading,variant?:"split-cards"|"before-after"|"stat-led"|"hairline-editorial",left:{title?,stats?,bullets?|body?},right:{...}}
+//   metric-cards:{heading,variant?:"grid"|"hairline-strip"|"hero-plus-two"|"tiered-dark",cards:[{label,value,delta?}]}
+//   comparison:{heading,variant?:"table"|"split-kpi-table"|"spotlight-column",heroMetrics?,columns,rows:[{label,values}],highlightColumn?}
+//   timeline:{heading,milestones:[{date,title,description?}]}
+//   chart-takeaway:{heading,variant?:"left-chart"|"right-chart"|"top-wide-chart"|"headline-kpi-split",chart:{type,title?,spotlightSeries?,dataLink?,labels?,series?},takeaways:[...]}
+//   diagram:{heading,variant?:"flow"|"numbered-pillars"|"hub-and-spoke"|"layered-stack"|"swimlane"|"flywheel",diagramType,flowSpec?,groups?,nodes:[{id,label,sublabel?,stepBadge?,icon?,morphKey?}],edges:[{from,to}]}
+//   bento:{heading,blocks:[{colSpan:3|4|6|8|12,rowSpan?:1|2,kind:"metric"|"bullets"|"chart"|"callout"|"quote"|"diagram"|"vector"|"svg"|"sparkline"|"progress-bar"|"stat-row"|"divider"|"pill",...}]}
+//   canvas:{eyebrow?,heading?,blocks:[{col:1..12,row:1..6,colSpan:1..12,rowSpan:1..6,kind:"headline"|"metric"|"bullets"|"callout"|"chart"|"diagram"|"vector"|"table"|"sparkline"|"progress-bar"|"divider"|"pill"|"stat-row",style?:"card"|"hairline"|"dark"|"accent"|"plain",layers?,viewBoxW?,viewBoxH?,flowSpec?,morphKey?,...}]}
+//   createDeck({ title, combo ("editorial-serif"|...), styleVersion?:"editorial"|"classic", autoDarkPacing?, themeOverrides:{ fontFamily?, fontFamilyDisplay?, fontFamilyMono?, colors:{...,accentText?}, typeScalePt:{display,heading,kpi,body} }, slides })
 //   execute({ formaScript, outputs?:{workbook,deck}, dryRun?:boolean })
 // TURN 1:
 forma.project.setOutputs({ workbook: "exports/v1.xlsx", deck: "exports/v1.pptx" });
 forma.sheets.createWorkbook({
-  title: "Acme Model", combo: "emerald-executive",
+  title: "Acme Model", combo: "swiss-editorial-sheet",
   sheets: [
     { name: "Assumptions", blocks: [{ kind: "assumptions", id: "Assumptions", rows: [
       { key: "Growth", label: "QoQ Growth", value: 0.25, unit: "%", format: "percent", formulaName: "Assump_Growth" }]}]},
@@ -236,11 +240,11 @@ forma.sheets.createWorkbook({
 });
 forma.links.publishScalar("q4_arr", { sheet: "ARR_Model", cell: "@QuarterlyARR.ending[\"2026 Q2\"]", formatType: "currency_m" });
 forma.links.publishSeries("arr_by_quarter", { sheet: "ARR_Model", range: "@QuarterlyARR.(q,ending)[header:*]" });
-forma.createDeck({ title: "Acme", combo: "swiss-keynote", slides: [
-  { id: "s01", archetype: "title", slots: { eyebrow: "01 / COVER", title: "Acme", subtitle: "{{links.q4_arr}}" } },
-  { id: "s02", archetype: "bento", slots: { eyebrow: "02 / METRICS", heading: "ARR", blocks: [
-    { colSpan: 4, kind: "metric", label: "Q2 ARR", value: "{{links.q4_arr}}" },
-    { colSpan: 8, kind: "chart", title: "Trajectory", chart: { type: "bar", dataLink: "arr_by_quarter" } }
+forma.createDeck({ title: "Acme", combo: "editorial-serif", slides: [
+  { id: "s01", archetype: "title", variant: "split-hero", slots: { eyebrow: "01 / COVER", title: "Acme", subtitle: "{{links.q4_arr}}", heroStats: [{ label: "Q2 ARR", value: "{{links.q4_arr}}", accent: true }] } },
+  { id: "s02", archetype: "canvas", cardStyle: "hairline", slots: { eyebrow: "02 / METRICS", heading: "ARR", blocks: [
+    { col: 1, row: 1, colSpan: 4, rowSpan: 6, kind: "metric", style: "dark", label: "Q2 ARR", value: "{{links.q4_arr}}", morphKey: "arr" },
+    { col: 5, row: 1, colSpan: 8, rowSpan: 6, kind: "chart", style: "hairline", title: "Trajectory", chart: { type: "bar", dataLink: "arr_by_quarter" } }
   ] } }
 ]});
 return forma.links.sync();

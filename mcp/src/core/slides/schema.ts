@@ -10,7 +10,15 @@ export const FontFamilySchema = z.enum([
   "Inter",
   "Inter Tight",
   "IBM Plex Mono",
+  "IBM Plex Serif",
+  "IBM Plex Sans",
 ]);
+
+export const CardStyleSchema = z.enum(["cards", "hairline", "borderless"]);
+export type CardStyle = z.infer<typeof CardStyleSchema>;
+
+export const SurfaceModeSchema = z.enum(["light", "dark"]);
+export type SurfaceMode = z.infer<typeof SurfaceModeSchema>;
 
 export const TypeScaleSchema = z.object({
   display: z.number().min(20).max(140).default(36),
@@ -124,11 +132,33 @@ export type SlideMotion = z.infer<typeof SlideMotionSchema>;
 
 // --- 8 Strict Slide Archetype Slot Schemas ---
 
+export const HeroStatSchema = z.object({
+  label: z.string().min(1),
+  value: z.string().min(1),
+  delta: z.string().optional(),
+  accent: z.boolean().optional(),
+});
+
+export const HeroVisualSchema = z.object({
+  kind: z.enum(["grid", "bars", "rings", "image"]),
+  imagePath: z.string().optional(),
+});
+
+export const TitleVariantSchema = z.enum([
+  "centered",
+  "split-hero",
+  "editorial-ledger",
+  "dark-statement",
+]);
+
 export const TitleSlotsSchema = z.object({
   eyebrow: z.string().optional(),
   title: z.string().min(1),
   subtitle: z.string().optional(),
   footer: z.string().optional(),
+  variant: TitleVariantSchema.optional(),
+  heroStats: z.array(HeroStatSchema).min(1).max(4).optional(),
+  heroVisual: HeroVisualSchema.optional(),
 });
 
 export const AgendaItemSchema = z.object({
@@ -143,18 +173,35 @@ export const AgendaSlotsSchema = z.object({
   items: z.array(AgendaItemSchema).min(2).max(6),
 });
 
+export const ColumnStatSchema = z.object({
+  value: z.string().min(1),
+  label: z.string().min(1),
+});
+
 export const ColumnBlockSchema = z.object({
   title: z.string().optional(),
   body: z.string().optional(),
   bullets: z.array(z.string().min(1)).optional(),
+  stats: z.array(ColumnStatSchema).min(1).max(3).optional(),
 }).refine(
-  (val) => Boolean(val.body && val.body.trim().length > 0) || Boolean(val.bullets && val.bullets.length > 0),
-  { message: "Column must provide either body text or at least one bullet" },
+  (val) =>
+    Boolean(val.body && val.body.trim().length > 0) ||
+    Boolean(val.bullets && val.bullets.length > 0) ||
+    Boolean(val.stats && val.stats.length > 0),
+  { message: "Column must provide body text, bullets, or stats" },
 );
+
+export const TwoColumnVariantSchema = z.enum([
+  "split-cards",
+  "before-after",
+  "stat-led",
+  "hairline-editorial",
+]);
 
 export const TwoColumnSlotsSchema = z.object({
   eyebrow: z.string().optional(),
   heading: z.string().min(1),
+  variant: TwoColumnVariantSchema.optional(),
   left: ColumnBlockSchema,
   right: ColumnBlockSchema,
 });
@@ -165,9 +212,17 @@ export const MetricCardSchema = z.object({
   delta: z.string().optional(),
 });
 
+export const MetricCardsVariantSchema = z.enum([
+  "grid",
+  "hairline-strip",
+  "hero-plus-two",
+  "tiered-dark",
+]);
+
 export const MetricCardsSlotsSchema = z.object({
   eyebrow: z.string().optional(),
   heading: z.string().min(1),
+  variant: MetricCardsVariantSchema.optional(),
   cards: z.array(MetricCardSchema).min(2).max(4),
 });
 
@@ -176,9 +231,17 @@ export const ComparisonRowSchema = z.object({
   values: z.array(z.string()).min(2),
 });
 
+export const ComparisonVariantSchema = z.enum([
+  "table",
+  "split-kpi-table",
+  "spotlight-column",
+]);
+
 export const ComparisonSlotsSchema = z.object({
   eyebrow: z.string().optional(),
   heading: z.string().min(1),
+  variant: ComparisonVariantSchema.optional(),
+  heroMetrics: z.array(z.object({ label: z.string().min(1), value: z.string().min(1) })).min(1).max(4).optional(),
   columns: z.array(z.string().min(1)).min(2).max(5),
   rows: z.array(ComparisonRowSchema).min(1).max(8),
   highlightColumn: z.union([z.string().min(1), z.number().int().min(0)]).optional(),
@@ -201,15 +264,24 @@ export const ChartSeriesSchema = z.object({
   values: z.array(z.number()).min(1),
 });
 
+export const ChartTakeawayVariantSchema = z.enum([
+  "left-chart",
+  "right-chart",
+  "top-wide-chart",
+  "headline-kpi-split",
+]);
+
 export const ChartTakeawaySlotsSchema = z.object({
   eyebrow: z.string().optional(),
   heading: z.string().min(1),
+  variant: ChartTakeawayVariantSchema.optional(),
   chart: z
     .object({
       type: z.enum(["bar", "line"]).default("bar"),
       title: z.string().optional(),
       labels: z.array(z.string().min(1)).min(2).optional(),
       series: z.array(ChartSeriesSchema).min(1).max(4).optional(),
+      spotlightSeries: z.union([z.string().min(1), z.number().int().min(0)]).optional(),
       /** Binds this chart to a `forma.links` series key; resolved at compile time. */
       dataLink: z.string().min(1).optional(),
       /** Excel number format for the value axis, injected from the link. */
@@ -244,14 +316,42 @@ export const DiagramTypeSchema = z.enum([
   "matrix2x2",
   "chevron-process",
   "layered-stack",
+  "swimlane",
+  "flywheel",
 ]);
 
 export type DiagramType = z.infer<typeof DiagramTypeSchema>;
+
+export const VectorLayerSchema = z.object({
+  kind: z.enum(["path", "rect", "circle", "line", "polygon", "polyline"]).default("path"),
+  d: z.string().optional(),
+  x: z.number().optional(),
+  y: z.number().optional(),
+  w: z.number().optional(),
+  h: z.number().optional(),
+  rx: z.number().min(0).optional(),
+  cx: z.number().optional(),
+  cy: z.number().optional(),
+  r: z.number().positive().optional(),
+  x1: z.number().optional(),
+  y1: z.number().optional(),
+  x2: z.number().optional(),
+  y2: z.number().optional(),
+  points: z.union([z.string(), z.array(z.number())]).optional(),
+  fill: z.string().optional(),
+  fillOpacity: z.number().min(0).max(1).optional(),
+  stroke: z.string().optional(),
+  strokeWidthPt: z.number().min(0.25).max(12).optional(),
+  strokeDash: z.enum(["solid", "dashed", "dotted"]).optional(),
+});
+
+export type VectorLayerSpec = z.infer<typeof VectorLayerSchema>;
 
 export const DiagramNodeSchema = z.object({
   id: z.string().min(1),
   label: z.string().min(1),
   sublabel: z.string().optional(),
+  stepBadge: z.string().optional(),
   icon: z.string().optional(),
   layer: z.number().int().min(0).max(5).optional(),
   quadrant: z.enum(["tl", "tr", "bl", "br"]).optional(),
@@ -265,14 +365,44 @@ export const DiagramEdgeSchema = z.object({
   label: z.string().optional(),
 });
 
-export const DiagramSlotsSchema = z.object({
-  eyebrow: z.string().optional(),
-  heading: z.string().min(1),
-  diagramType: DiagramTypeSchema.default("flow"),
-  nodes: z.array(DiagramNodeSchema).min(2).max(12),
-  edges: z.array(DiagramEdgeSchema).default([]),
-  caption: z.string().optional(),
+export const DiagramGroupSchema = z.object({
+  id: z.string().min(1),
+  label: z.string().min(1),
+  nodeIds: z.array(z.string().min(1)).min(1),
+  style: z.enum(["subtle", "accent", "dark", "dashed"]).optional(),
 });
+
+export type DiagramGroupSpec = z.infer<typeof DiagramGroupSchema>;
+
+export const DiagramVariantSchema = z.enum([
+  "flow",
+  "numbered-pillars",
+  "hub-and-spoke",
+  "layered-stack",
+  "swimlane",
+  "flywheel",
+]);
+
+export const DiagramSlotsSchema = z
+  .object({
+    eyebrow: z.string().optional(),
+    heading: z.string().min(1),
+    variant: DiagramVariantSchema.optional(),
+    diagramType: DiagramTypeSchema.default("flow"),
+    flowSpec: z.string().min(1).optional(),
+    nodes: z.array(DiagramNodeSchema).min(2).max(12).optional(),
+    edges: z.array(DiagramEdgeSchema).default([]),
+    groups: z.array(DiagramGroupSchema).max(6).optional(),
+    caption: z.string().optional(),
+  })
+  .superRefine((d, ctx) => {
+    if ((!d.nodes || d.nodes.length < 2) && !d.flowSpec) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "Diagram requires either `nodes` (min 2) or `flowSpec` shorthand.",
+      });
+    }
+  });
 
 export const BentoBlockKindSchema = z.enum([
   "metric",
@@ -282,6 +412,13 @@ export const BentoBlockKindSchema = z.enum([
   "callout",
   "quote",
   "svg",
+  "vector",
+  "sparkline",
+  "progress-bar",
+  "stat-row",
+  "divider",
+  "pill",
+  "image",
 ]);
 
 export const BentoBlockSchema = z.object({
@@ -295,19 +432,33 @@ export const BentoBlockSchema = z.object({
   delta: z.string().optional(),
   body: z.string().optional(),
   items: z.array(z.string()).optional(),
+  values: z.array(z.number()).optional(),
+  progress: z.number().optional(),
+  max: z.number().positive().optional(),
+  stats: z.array(HeroStatSchema).optional(),
+  imagePath: z.string().optional(),
   icon: z.string().optional(),
   svgPath: z.string().optional(),
+  paths: z.array(z.string()).optional(),
+  viewBox: z.number().positive().optional(),
+  viewBoxW: z.number().positive().optional(),
+  viewBoxH: z.number().positive().optional(),
+  layers: z.array(VectorLayerSchema).max(32).optional(),
   attribution: z.string().optional(),
   morphKey: z.string().optional(),
   diagramType: DiagramTypeSchema.optional(),
+  diagramVariant: DiagramVariantSchema.optional(),
+  flowSpec: z.string().min(1).optional(),
   nodes: z.array(DiagramNodeSchema).optional(),
   edges: z.array(DiagramEdgeSchema).optional(),
+  groups: z.array(DiagramGroupSchema).max(6).optional(),
   chart: z
     .object({
       type: z.enum(["bar", "line"]).default("bar"),
       title: z.string().optional(),
       labels: z.array(z.string().min(1)).min(2).optional(),
       series: z.array(ChartSeriesSchema).min(1).max(4).optional(),
+      spotlightSeries: z.union([z.string().min(1), z.number().int().min(0)]).optional(),
       /** Binds this chart to a `forma.links` series key; resolved at compile time. */
       dataLink: z.string().min(1).optional(),
       /** Excel number format for the value axis, injected from the link. */
@@ -333,6 +484,129 @@ export const BentoSlotsSchema = z.object({
   blocks: z.array(BentoBlockSchema).min(1).max(8),
 });
 
+export const CanvasBlockKindSchema = z.enum([
+  "headline",
+  "metric",
+  "bullets",
+  "callout",
+  "chart",
+  "diagram",
+  "table",
+  "sparkline",
+  "progress-bar",
+  "divider",
+  "pill",
+  "stat-row",
+  "vector",
+  "svg",
+]);
+
+export const CanvasBlockStyleSchema = z.enum([
+  "card",
+  "hairline",
+  "dark",
+  "accent",
+  "plain",
+]);
+
+export const CanvasBlockSchema = z
+  .object({
+    id: z.string().optional(),
+    col: z.number().int().min(1).max(12),
+    row: z.number().int().min(1).max(6),
+    colSpan: z.number().int().min(1).max(12),
+    rowSpan: z.number().int().min(1).max(6),
+    kind: CanvasBlockKindSchema,
+    style: CanvasBlockStyleSchema.optional(),
+    morphKey: z.string().optional(),
+    title: z.string().optional(),
+    label: z.string().optional(),
+    value: z.string().optional(),
+    delta: z.string().optional(),
+    body: z.string().optional(),
+    items: z.array(z.string()).optional(),
+    values: z.array(z.number()).optional(),
+    progress: z.number().optional(),
+    max: z.number().positive().optional(),
+    stats: z.array(HeroStatSchema).optional(),
+    icon: z.string().optional(),
+    svgPath: z.string().optional(),
+    paths: z.array(z.string()).optional(),
+    viewBox: z.number().positive().optional(),
+    viewBoxW: z.number().positive().optional(),
+    viewBoxH: z.number().positive().optional(),
+    layers: z.array(VectorLayerSchema).max(32).optional(),
+    align: z.enum(["left", "center", "right"]).optional(),
+    fontSizePt: z.number().min(9).max(96).optional(),
+    diagramType: DiagramTypeSchema.optional(),
+    diagramVariant: DiagramVariantSchema.optional(),
+    flowSpec: z.string().min(1).optional(),
+    nodes: z.array(DiagramNodeSchema).optional(),
+    edges: z.array(DiagramEdgeSchema).optional(),
+    groups: z.array(DiagramGroupSchema).max(6).optional(),
+    columns: z.array(z.string().min(1)).optional(),
+    rows: z.array(ComparisonRowSchema).optional(),
+    highlightColumn: z.union([z.string().min(1), z.number().int().min(0)]).optional(),
+    chart: z
+      .object({
+        type: z.enum(["bar", "line"]).default("bar"),
+        title: z.string().optional(),
+        labels: z.array(z.string().min(1)).min(2).optional(),
+        series: z.array(ChartSeriesSchema).min(1).max(4).optional(),
+        spotlightSeries: z.union([z.string().min(1), z.number().int().min(0)]).optional(),
+        dataLink: z.string().min(1).optional(),
+        numberFormat: z.string().optional(),
+        sourceSheet: z.string().min(1).optional(),
+        sourceRange: z.string().min(1).optional(),
+      })
+      .superRefine((c, ctx) => {
+        if (!c.dataLink && (!c.labels || c.labels.length < 2 || !c.series || c.series.length < 1)) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            message: "Canvas chart requires either `dataLink` or both `labels` (min 2) and `series` (min 1).",
+          });
+        }
+      })
+      .optional(),
+  })
+  .superRefine((b, ctx) => {
+    if (b.col + b.colSpan - 1 > 12) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: `Canvas block "${b.id ?? b.kind}" exceeds 12 columns (col=${b.col}, colSpan=${b.colSpan}).`,
+      });
+    }
+    if (b.row + b.rowSpan - 1 > 6) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: `Canvas block "${b.id ?? b.kind}" exceeds 6 rows (row=${b.row}, rowSpan=${b.rowSpan}).`,
+      });
+    }
+  });
+
+export const CanvasSlotsSchema = z
+  .object({
+    eyebrow: z.string().optional(),
+    heading: z.string().optional(),
+    blocks: z.array(CanvasBlockSchema).min(1).max(16),
+  })
+  .superRefine((s, ctx) => {
+    for (let i = 0; i < s.blocks.length; i++) {
+      const a = s.blocks[i];
+      for (let j = i + 1; j < s.blocks.length; j++) {
+        const b = s.blocks[j];
+        const overlapX = a.col <= b.col + b.colSpan - 1 && b.col <= a.col + a.colSpan - 1;
+        const overlapY = a.row <= b.row + b.rowSpan - 1 && b.row <= a.row + a.rowSpan - 1;
+        if (overlapX && overlapY) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            message: `Canvas blocks "${a.id ?? `#${i + 1}`}" (col ${a.col}..${a.col + a.colSpan - 1}, row ${a.row}..${a.row + a.rowSpan - 1}) and "${b.id ?? `#${j + 1}`}" (col ${b.col}..${b.col + b.colSpan - 1}, row ${b.row}..${b.row + b.rowSpan - 1}) overlap.`,
+          });
+        }
+      }
+    }
+  });
+
 export const ArchetypeSchema = z.enum([
   "title",
   "agenda",
@@ -344,6 +618,7 @@ export const ArchetypeSchema = z.enum([
   "quote",
   "bento",
   "diagram",
+  "canvas",
 ]);
 
 export type Archetype = z.infer<typeof ArchetypeSchema>;
@@ -359,6 +634,7 @@ export const ArchetypeSlotsMap = {
   "quote": QuoteSlotsSchema,
   "bento": BentoSlotsSchema,
   "diagram": DiagramSlotsSchema,
+  "canvas": CanvasSlotsSchema,
 } as const;
 
 export const TextOverrideSchema = z.object({
@@ -394,6 +670,11 @@ export const NativeSlideSchema = z.object({
   lockedByHuman: z.boolean().default(false),
   archetype: ArchetypeSchema,
   slots: z.record(z.unknown()),
+  subheadline: z.string().optional(),
+  sourceFootnote: z.string().optional(),
+  cardStyle: CardStyleSchema.optional(),
+  surfaceMode: SurfaceModeSchema.optional(),
+  variant: z.string().optional(),
   motion: SlideMotionSchema.optional(),
   morphFrom: z.string().optional(),
   combo: z.string().optional(),
@@ -405,10 +686,24 @@ export const NativeSlideSchema = z.object({
 
 export type NativeSlide = z.infer<typeof NativeSlideSchema>;
 
-export const SlideSchema = z.discriminatedUnion("mode", [
-  PassthroughSlideSchema,
-  NativeSlideSchema,
-]);
+export const SlideSchema = z
+  .discriminatedUnion("mode", [
+    PassthroughSlideSchema,
+    NativeSlideSchema,
+  ])
+  .superRefine((slide, ctx) => {
+    if (slide.mode === "native" && slide.archetype === "canvas") {
+      const parsed = CanvasSlotsSchema.safeParse(slide.slots);
+      if (!parsed.success) {
+        for (const issue of parsed.error.issues) {
+          ctx.addIssue({
+            ...issue,
+            path: ["slots", ...issue.path],
+          });
+        }
+      }
+    }
+  });
 
 export type Slide = z.infer<typeof SlideSchema>;
 
@@ -422,6 +717,7 @@ export const DeckDocumentSchema = z.object({
   version: z.union([z.literal("1.0"), z.literal("2.0")]).default("1.0"),
   styleVersion: StyleVersionSchema,
   combo: z.string().optional(),
+  autoDarkPacing: z.boolean().optional(),
   themeOverrides: ThemeOverridesSchema.optional(),
   meta: DeckMetaSchema.default({}),
   theme: ThemeTokensSchema.default({}),
@@ -675,6 +971,20 @@ export const ARCHETYPE_DESCRIPTIONS: Record<Archetype, ArchetypeDescriptor> = {
       edges: [
         { from: "n1", to: "n2" },
         { from: "n2", to: "n3" },
+      ],
+    },
+  },
+  "canvas": {
+    archetype: "canvas",
+    description: "Declarative 12-column x 6-row grid composition with non-overlapping blocks.",
+    slotContract: "{ eyebrow?: string; heading?: string; blocks: Array<{ col: 1..12; row: 1..6; colSpan: 1..12; rowSpan: 1..6; kind: string; style?: string; morphKey?: string }> }",
+    constraints: ["blocks: 1 to 16 entries", "non-overlapping grid cells within 12 cols x 6 rows"],
+    validTargets: ["heading", "blocks", "chrome"],
+    exampleSlots: {
+      heading: "Bespoke Summary",
+      blocks: [
+        { col: 1, row: 1, colSpan: 4, rowSpan: 3, kind: "metric", style: "dark", label: "ARR", value: "$11.7M" },
+        { col: 5, row: 1, colSpan: 8, rowSpan: 6, kind: "chart", style: "hairline", chart: { type: "bar", labels: ["Q1", "Q2"], series: [{ name: "ARR", values: [4.8, 6.0] }] } },
       ],
     },
   },

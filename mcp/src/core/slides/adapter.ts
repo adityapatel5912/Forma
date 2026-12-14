@@ -23,7 +23,11 @@ import {
   resolveAccessibleTextColor,
 } from "./contrast.js";
 import { lintDeck, type LintResult } from "./linter.js";
-import { resolveMorphNameMap, resolveSlideMotionDefaults } from "./motion/index.js";
+import {
+  hasAdjacentMorphPair,
+  resolveMorphNameMap,
+  resolveSlideMotionDefaults,
+} from "./motion/index.js";
 import { applySlideMotion, encodeNonAsciiXml, validateSlideXml } from "./ooxml-motion.js";
 import type { DeckDocument, NativeSlide } from "./schema.js";
 import { spliceDeck } from "./splicer.js";
@@ -38,7 +42,7 @@ interface PptxInstance {
   defineLayout(opts: { name: string; width: number; height: number }): void;
   title: string;
   addSlide(): PptxSlide;
-  ShapeType: { rect: string; roundRect: string };
+  ShapeType: { rect: string; roundRect: string; line?: string };
   ChartType: { bar: string; line: string };
   write(opts: { outputType: "uint8array" }): Promise<Uint8Array>;
 }
@@ -48,6 +52,7 @@ interface PptxSlide {
   addShape(shapeName: string, opts: Record<string, unknown>): void;
   addTable(rows: unknown[][], opts: Record<string, unknown>): void;
   addChart(chartType: string, data: unknown[], opts: Record<string, unknown>): void;
+  addImage(opts: Record<string, unknown>): void;
   addNotes(notes: string): void;
 }
 
@@ -85,6 +90,17 @@ function renderCompiledElement(
 ): void {
   if (el.kind === "rect") {
     const shapesMap = pptx.ShapeType as Record<string, string>;
+    if (el.shapePreset === "line" && shapesMap.line) {
+      slide.addShape(shapesMap.line, {
+        objectName: el.name,
+        x: el.x,
+        y: el.y,
+        w: el.w,
+        h: el.h,
+        line: { color: stripHash(el.stroke ?? el.fill), pt: el.strokeWidthPt ?? 0.75 },
+      });
+      return;
+    }
     const shapeType =
       el.shapePreset && shapesMap[el.shapePreset]
         ? shapesMap[el.shapePreset]
@@ -108,6 +124,21 @@ function renderCompiledElement(
 
   if (el.kind === "svg" || el.kind === "connector") {
     // Injected directly as native <a:custGeom> vectors and glued <p:cxnSp> connectors in applySlideMotion()
+    return;
+  }
+
+  if (el.kind === "image") {
+    const resolved = path.resolve(el.imagePath);
+    if (fs.existsSync(resolved)) {
+      slide.addImage({
+        objectName: el.name,
+        path: resolved,
+        x: el.x,
+        y: el.y,
+        w: el.w,
+        h: el.h,
+      });
+    }
     return;
   }
 
@@ -297,6 +328,8 @@ interface ChartProvenanceEntry {
   sourceSheet?: string;
   sourceRange?: string;
   editorialChart?: boolean;
+  spotlightSeries?: string | number;
+  accentColor?: string;
   bgColor: string;
   borderColor: string;
   textColor: string;
@@ -365,32 +398,77 @@ function polishEditorialPptxChartXml(chartXml: string, meta: ChartProvenanceEntr
     return m.replace("</c:legend>", `${axisTxPr}</c:legend>`);
   });
 
-  // Enable <c:dLbls showVal="1"/> on the primary/last series when seriesCount <= 3 and plot has room
-  const enableLabels = meta.seriesCount <= 3 && meta.labelCount <= 12;
-  if (enableLabels) {
+  // Spotlight series storytelling: mute non-focus series & highlight focus series with data labels
+  const serMatches = [...out.matchAll(/<c:ser>[\s\S]*?<\/c:ser>/g)];
+  let targetSerIdx = serMatches.length - 1;
+  if (meta.spotlightSeries !== undefined && serMatches.length > 0) {
+    if (typeof meta.spotlightSeries === "number") {
+      targetSerIdx = Math.max(0, Math.min(serMatches.length - 1, meta.spotlightSeries));
+    } else {
+      const needle = meta.spotlightSeries.trim().toLowerCase();
+      const matched = serMatches.findIndex((m) => m[0].toLowerCase().includes(needle));
+      if (matched >= 0) targetSerIdx = matched;
+    }
+    const muteHex = isDarkHex(meta.bgColor) ? "475569" : "CBD5E1";
+    const accentHex = stripHash(meta.accentColor ?? "#E84D37");
     const detectedPlot =
       /<c:(lineChart|areaChart|scatterChart|pieChart|barChart)\b/.exec(out)?.[1] ?? "barChart";
-    const primaryDLbls = buildChartDataLabelsXml({
+    const spotDLbls = buildChartDataLabelsXml({
       numberFormat: "General",
       fontFamily: meta.fontFace || "Inter",
       textHex,
       pos: resolveDefaultDLblPos(detectedPlot),
       showVal: true,
     });
-    const serMatches = [...out.matchAll(/<c:ser>[\s\S]*?<\/c:ser>/g)];
-    if (serMatches.length > 0) {
-      const last = serMatches[serMatches.length - 1];
-      let lastSer = last[0];
-      if (/<c:dLbls>[\s\S]*?<\/c:dLbls>/.test(lastSer)) {
-        lastSer = lastSer.replace(/<c:dLbls>[\s\S]*?<\/c:dLbls>/, primaryDLbls);
+    const noDLbls =
+      '<c:dLbls><c:showLegendKey val="0"/><c:showVal val="0"/><c:showCatName val="0"/><c:showSerName val="0"/><c:showPercent val="0"/><c:showBubbleSize val="0"/></c:dLbls>';
+    let rebuilt = "";
+    let cursor = 0;
+    serMatches.forEach((m, si) => {
+      const start = m.index ?? 0;
+      rebuilt += out.slice(cursor, start);
+      let serXml = m[0];
+      const clr = si === targetSerIdx ? accentHex : muteHex;
+      serXml = serXml.replace(/(<c:spPr>[\s\S]*?<a:srgbClr val=")[^"]*(")/g, `$1${clr}$2`);
+      const labelsTag = si === targetSerIdx ? spotDLbls : noDLbls;
+      if (/<c:dLbls>[\s\S]*?<\/c:dLbls>/.test(serXml)) {
+        serXml = serXml.replace(/<c:dLbls>[\s\S]*?<\/c:dLbls>/, labelsTag);
       } else {
-        lastSer = lastSer.replace("<c:cat>", `${primaryDLbls}<c:cat>`);
+        serXml = serXml.replace("<c:cat>", `${labelsTag}<c:cat>`);
       }
-      out = out.slice(0, last.index!) + lastSer + out.slice(last.index! + last[0].length);
-    }
-    // Turn chart-level showVal on only if only 1 series; otherwise avoid clutter across bars
-    if (serMatches.length <= 1) {
-      out = out.replace(/<c:showVal val="0"\/>/, '<c:showVal val="1"/>');
+      rebuilt += serXml;
+      cursor = start + m[0].length;
+    });
+    rebuilt += out.slice(cursor);
+    out = rebuilt;
+  } else {
+    // Enable <c:dLbls showVal="1"/> on the primary/last series when seriesCount <= 3 and plot has room
+    const enableLabels = meta.seriesCount <= 3 && meta.labelCount <= 12;
+    if (enableLabels) {
+      const detectedPlot =
+        /<c:(lineChart|areaChart|scatterChart|pieChart|barChart)\b/.exec(out)?.[1] ?? "barChart";
+      const primaryDLbls = buildChartDataLabelsXml({
+        numberFormat: "General",
+        fontFamily: meta.fontFace || "Inter",
+        textHex,
+        pos: resolveDefaultDLblPos(detectedPlot),
+        showVal: true,
+      });
+      if (serMatches.length > 0) {
+        const last = serMatches[serMatches.length - 1];
+        let lastSer = last[0];
+        if (/<c:dLbls>[\s\S]*?<\/c:dLbls>/.test(lastSer)) {
+          lastSer = lastSer.replace(/<c:dLbls>[\s\S]*?<\/c:dLbls>/, primaryDLbls);
+        } else {
+          lastSer = lastSer.replace("<c:cat>", `${primaryDLbls}<c:cat>`);
+        }
+        const lastIdx = last.index ?? 0;
+        out = out.slice(0, lastIdx) + lastSer + out.slice(lastIdx + last[0].length);
+      }
+      // Turn chart-level showVal on only if only 1 series; otherwise avoid clutter across bars
+      if (serMatches.length <= 1) {
+        out = out.replace(/<c:showVal val="0"\/>/, '<c:showVal val="1"/>');
+      }
     }
   }
 
@@ -401,6 +479,7 @@ function polishEditorialPptxChartXml(chartXml: string, meta: ChartProvenanceEntr
   } else {
     out = out.replace("</c:chartSpace>", `${chartCardSpPr}</c:chartSpace>`);
   }
+
   return out;
 }
 
@@ -447,8 +526,8 @@ async function applyLinkedChartProvenance(
   for (let i = 0; i < chartKeys.length && i < entries.length; i += 1) {
     const meta = entries[i];
     if (!meta || (!meta.sourceSheet && !meta.dataLink && !meta.sourceRange)) continue;
-
     const chartKey = chartKeys[i];
+
     if (meta.sourceSheet) {
       const tabName = sanitizeExcelSheetTabName(meta.sourceSheet);
       if (tabName !== "Sheet1") {
@@ -594,7 +673,8 @@ function wrapTtfAsEot(
   void utf16Z;
 
   const fixedHeader = Buffer.alloc(82);
-  const headerSize = fixedHeader.length + famBuf.length + styleBuf.length + verBuf.length + fullBuf.length + rootEmpty.length + eudc.length;
+  const headerSize =
+    fixedHeader.length + famBuf.length + styleBuf.length + verBuf.length + fullBuf.length + rootEmpty.length + eudc.length;
   const eotSize = headerSize + ttfBytes.length;
 
   fixedHeader.writeUInt32LE(eotSize, 0);
@@ -646,29 +726,33 @@ function embedDeckFontsInPptx(
   const monoFamily =
     typeof fontConfig === "string" ? undefined : fontConfig.fontFamilyMono;
 
-  // Always update theme1.xml major/minor latin typefaces to match the deck font triad
+  // Always update theme1.xml major/minor latin typefaces (and replace legacy Calibri/Arial script fallbacks)
   if (files["ppt/theme/theme1.xml"]) {
     const themeXml = decoder.decode(files["ppt/theme/theme1.xml"]);
     const escMajor = escapeXmlAttr(displayFamily);
     const escMinor = escapeXmlAttr(bodyFamily);
     const updatedTheme = themeXml
-      .replace(
-        /(<a:majorFont>[\s\S]*?<a:latin\b[^>]*\btypeface=")[^"]*(")/,
-        `$1${escMajor}$2`,
+      .replace(/<a:majorFont>[\s\S]*?<\/a:majorFont>/, (block) =>
+        block
+          .replace(/(<a:latin\b[^>]*\btypeface=")[^"]*(")/, `$1${escMajor}$2`)
+          .replace(/\btypeface="(?:Calibri|Arial)"/g, `typeface="${escMajor}"`),
       )
-      .replace(
-        /(<a:minorFont>[\s\S]*?<a:latin\b[^>]*\btypeface=")[^"]*(")/,
-        `$1${escMinor}$2`,
+      .replace(/<a:minorFont>[\s\S]*?<\/a:minorFont>/, (block) =>
+        block
+          .replace(/(<a:latin\b[^>]*\btypeface=")[^"]*(")/, `$1${escMinor}$2`)
+          .replace(/\btypeface="(?:Calibri|Arial)"/g, `typeface="${escMinor}"`),
       );
     files["ppt/theme/theme1.xml"] = encoder.encode(updatedTheme);
   }
 
-  const familyFileMap: Record<string, { regular: string; bold?: string }> = {
-    Inter: { regular: "Inter-Regular.ttf", bold: "Inter-Bold.ttf" },
-    "Inter Tight": { regular: "InterTight-Regular.ttf", bold: "InterTight-Bold.ttf" },
-    "IBM Plex Mono": { regular: "IBMPlexMono-Regular.ttf", bold: "IBMPlexMono-Bold.ttf" },
-    Carlito: { regular: "Carlito-Regular.ttf", bold: "Carlito-Bold.ttf" },
-    Arimo: { regular: "Arimo-Regular.ttf", bold: "Arimo-Bold.ttf" },
+  const familyFileMap: Record<string, { regular: string; bold?: string; pitchFamily?: number }> = {
+    Inter: { regular: "Inter-Regular.ttf", bold: "Inter-Bold.ttf", pitchFamily: 34 },
+    "Inter Tight": { regular: "InterTight-Regular.ttf", bold: "InterTight-Bold.ttf", pitchFamily: 34 },
+    "IBM Plex Mono": { regular: "IBMPlexMono-Regular.ttf", bold: "IBMPlexMono-Bold.ttf", pitchFamily: 49 },
+    "IBM Plex Serif": { regular: "IBMPlexSerif-Regular.ttf", bold: "IBMPlexSerif-Bold.ttf", pitchFamily: 18 },
+    "IBM Plex Sans": { regular: "IBMPlexSans-Regular.ttf", bold: "IBMPlexSans-Bold.ttf", pitchFamily: 34 },
+    Carlito: { regular: "Carlito-Regular.ttf", bold: "Carlito-Bold.ttf", pitchFamily: 34 },
+    Arimo: { regular: "Arimo-Regular.ttf", bold: "Arimo-Bold.ttf", pitchFamily: 34 },
   };
 
   const requestedFamilies: string[] = [];
@@ -731,8 +815,9 @@ function embedDeckFontsInPptx(
     }
 
     if (presXml && !presXml.includes(`typeface="${escapeXmlAttr(fontFamily)}"`)) {
+      const pitch = candidates.pitchFamily ?? 34;
       const entryXml =
-        `<p:embeddedFont><p:font typeface="${escapeXmlAttr(fontFamily)}" charset="-122" pitchFamily="34"/>` +
+        `<p:embeddedFont><p:font typeface="${escapeXmlAttr(fontFamily)}" charset="-122" pitchFamily="${pitch}"/>` +
         `<p:regular r:id="${regRid}"/>` +
         (boldRid ? `<p:bold r:id="${boldRid}"/>` : "") +
         `</p:embeddedFont>`;
@@ -750,6 +835,7 @@ function embedDeckFontsInPptx(
         );
       }
     }
+
     embeddedFamilies.push(fontFamily);
   }
 
@@ -783,7 +869,10 @@ function embedDeckFontsInPptx(
       .replace(
         /(<TitlesOfParts>\s*<vt:vector size=")(\d+)(" baseType="lpstr">\s*)(?:<vt:lpstr>Arial<\/vt:lpstr>\s*<vt:lpstr>Calibri<\/vt:lpstr>)/,
         (_, prefix, sizeStr, mid) => {
-          const nextSize = Math.max(embeddedFamilies.length, Number.parseInt(sizeStr, 10) - 2 + embeddedFamilies.length);
+          const nextSize = Math.max(
+            embeddedFamilies.length,
+            Number.parseInt(sizeStr, 10) - 2 + embeddedFamilies.length,
+          );
           return `${prefix}${nextSize}${mid}${fontEntriesXml}`;
         },
       );
@@ -865,6 +954,33 @@ function createPptxInstance(title: string): PptxInstance {
   return pptx;
 }
 
+function normalizeMediaPrefixedParts(files: Record<string, Uint8Array>): void {
+  const decoder = new TextDecoder("utf-8");
+  const encoder = new TextEncoder();
+  const mediaRename = new Map<string, string>();
+  for (const key of Object.keys(files)) {
+    if (!key.startsWith("ppt/media/")) continue;
+    const base = key.slice("ppt/media/".length);
+    if (!base || base.startsWith("forma_")) continue;
+    mediaRename.set(base, `forma_${base}`);
+  }
+  if (mediaRename.size === 0) return;
+
+  for (const [oldBase, newBase] of mediaRename.entries()) {
+    files[`ppt/media/${newBase}`] = files[`ppt/media/${oldBase}`];
+    delete files[`ppt/media/${oldBase}`];
+  }
+  for (const key of Object.keys(files)) {
+    if (key.startsWith("ppt/slides/_rels/") && key.endsWith(".rels")) {
+      let rels = decoder.decode(files[key]);
+      for (const [oldBase, newBase] of mediaRename.entries()) {
+        rels = rels.replaceAll(`media/${oldBase}"`, `media/${newBase}"`);
+      }
+      files[key] = encoder.encode(rels);
+    }
+  }
+}
+
 function postProcessSlideXml(
   rawXml: string,
   slide: NativeSlide,
@@ -873,7 +989,12 @@ function postProcessSlideXml(
 ): { xml: string; matchedSteps: number; matchedShapes: number } {
   const morphNameMap = resolveMorphNameMap(slide, compiled.elements, deck);
   const motionDefaults = resolveSlideMotionDefaults(slide, deck);
-  const updated = applySlideMotion(rawXml, slide.id, slide.motion, {
+  const effectiveMotion =
+    hasAdjacentMorphPair(slide, deck) &&
+    (!slide.motion || slide.motion.transition === "none" || slide.motion.transition === "fade")
+      ? { transition: "morph" as const, steps: slide.motion?.steps ?? [] }
+      : slide.motion;
+  const updated = applySlideMotion(rawXml, slide.id, effectiveMotion, {
     compiledElements: compiled.elements,
     morphNameMap,
     decel: motionDefaults.decel,
@@ -902,6 +1023,38 @@ function postProcessSlideXml(
           return `${m}<a:spcBef><a:spcPts val="${spcVal}"/></a:spcBef>`;
         },
       );
+    });
+  }
+
+  // Inject subtle DrawingML <a:gradFill> and <a:effectLst><a:outerShdw/></a:effectLst> where requested
+  const depthRects = compiled.elements.filter(
+    (e): e is Extract<CompiledElement, { kind: "rect" }> =>
+      e.kind === "rect" && (Boolean(e.gradient) || Boolean(e.shadow)),
+  );
+  for (const el of depthRects) {
+    const escName = el.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const spPattern = new RegExp(`(<p:sp>[\\s\\S]*?name="${escName}"[\\s\\S]*?<\\/p:sp>)`);
+    xmlOut = xmlOut.replace(spPattern, (spXml) => {
+      let updatedSp = spXml;
+      if (el.gradient) {
+        const ang = Math.round(((el.gradient.angleDeg ?? 135) % 360) * 60000);
+        const gradXml =
+          `<a:gradFill flip="none" rotWithShape="1"><a:gsLst>` +
+          `<a:gs pos="0"><a:srgbClr val="${stripHash(el.gradient.start)}"/></a:gs>` +
+          `<a:gs pos="100000"><a:srgbClr val="${stripHash(el.gradient.end)}"/></a:gs>` +
+          `</a:gsLst><a:lin ang="${ang}" scaled="1"/></a:gradFill>`;
+        updatedSp = updatedSp.replace(/<a:solidFill>[\s\S]*?<\/a:solidFill>/, gradXml);
+      }
+      if (el.shadow && !updatedSp.includes("<a:effectLst>")) {
+        const alpha = el.shadow === "card" ? "18000" : "9000";
+        const blur = el.shadow === "card" ? "101600" : "63500";
+        const dist = el.shadow === "card" ? "38100" : "25400";
+        const shdwXml =
+          `<a:effectLst><a:outerShdw blurRad="${blur}" dist="${dist}" dir="5400000" algn="ctr" rotWithShape="0">` +
+          `<a:srgbClr val="000000"><a:alpha val="${alpha}"/></a:srgbClr></a:outerShdw></a:effectLst>`;
+        updatedSp = updatedSp.replace("</p:spPr>", `${shdwXml}</p:spPr>`);
+      }
+      return updatedSp;
     });
   }
 
@@ -972,6 +1125,8 @@ export class PureTsPptxAdapter implements DeckEngineAdapter {
             sourceSheet: el.sourceSheet,
             sourceRange: el.sourceRange,
             editorialChart: el.editorialChart,
+            spotlightSeries: el.spotlightSeries,
+            accentColor: deck.theme.colors.accent,
             bgColor: el.bgColor,
             borderColor: el.borderColor ?? "#E5E1D8",
             textColor: el.textColor,
@@ -982,6 +1137,7 @@ export class PureTsPptxAdapter implements DeckEngineAdapter {
           }));
         await applyLinkedChartProvenance(files, slideCharts);
         embedDeckFontsInPptx(files, deck.theme, options?.fontsDir);
+        normalizeMediaPrefixedParts(files);
         allChartParts.push(...normalizeChartPartNames(files));
         nativeSlidePptxMap.set(slide.id, zipSync(files, { level: 6 }));
         validatedSlides++;
@@ -1049,6 +1205,8 @@ export class PureTsPptxAdapter implements DeckEngineAdapter {
           sourceSheet: el.sourceSheet,
           sourceRange: el.sourceRange,
           editorialChart: el.editorialChart,
+          spotlightSeries: el.spotlightSeries,
+          accentColor: deck.theme.colors.accent,
           bgColor: el.bgColor,
           borderColor: el.borderColor ?? "#E5E1D8",
           textColor: el.textColor,
@@ -1060,6 +1218,7 @@ export class PureTsPptxAdapter implements DeckEngineAdapter {
     });
     await applyLinkedChartProvenance(files, nativeChartEntries);
     embedDeckFontsInPptx(files, deck.theme, options?.fontsDir);
+    normalizeMediaPrefixedParts(files);
     const chartPartNames = normalizeChartPartNames(files);
 
     const buffer = zipSync(files, { level: 6 });
