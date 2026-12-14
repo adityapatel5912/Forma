@@ -239,6 +239,29 @@ Build `mcp/` first (`cd mcp && pnpm install && pnpm build`), then register `mcp/
   <img src="assets/showcase/browser-studio.png" alt="Forma Hub Browser Studio showing 3-pane workspace, Morph filmstrip badge, and Editorial AI Director" width="100%" />
 </p>
 
+<table>
+  <tr>
+    <td width="50%">
+      <img src="assets/showcase/ui-slides-s01.png" alt="Forma Slides Studio — Split Hero Cover with IBM Plex Serif & Live Links" width="100%" />
+      <br/><sub><b>Slides Studio:</b> Split-Hero cover, local <code>IBM Plex Serif</code>, &amp; Filmstrip CRUD</sub>
+    </td>
+    <td width="50%">
+      <img src="assets/showcase/ui-slides-s02.png" alt="Forma Slides Studio — 12-Column Canvas, Multi-Layer Vector Schematic & Spotlight Chart" width="100%" />
+      <br/><sub><b>12×6 Canvas &amp; Vectors:</b> Multi-layer SVG schematic + spotlight chart</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%">
+      <img src="assets/showcase/ui-slides-s04-byok.png" alt="Forma Slides Studio — Swimlane Diagram & Browser-Memory BYOK Key Vault" width="100%" />
+      <br/><sub><b>BYOK Key Vault:</b> Browser-only API keys (<code>Gemini</code>, <code>OpenAI</code>, <code>Anthropic</code>, <code>Ollama</code>) + <code>$0</code> Local Mode</sub>
+    </td>
+    <td width="50%">
+      <img src="assets/showcase/ui-sheets-executive.png" alt="Forma Sheets Studio — Executive Summary with Merged Banners, KPI Tiles, DataBars & Link Pips" width="100%" />
+      <br/><sub><b>Sheets Studio:</b> Merged banners &amp; KPIs, live MIT DAG eval, <code>dataBars</code>, &amp; <code>🔗</code> link pips</sub>
+    </td>
+  </tr>
+</table>
+
 - **Unified 44px Suite Switcher Rail (`apps/browser/`):** Switch cleanly between **Forma Slides** (`#E84D37` Coral), **Forma Sheets** (`#16A34A` Emerald), and the **Links Dependency Drawer** (`Sheet Cell → Link Key → Slide Target`, stale-lock alerts, and 1-click **Sync All** / **Unlock & Sync**), backed by [`spec/forma-tokens.json`](spec/forma-tokens.json) and [`spec/forma-suite-tokens.json`](spec/forma-suite-tokens.json).
 - **Zero-Paywall Google Slides-Grade Stage (`apps/browser/src/App.tsx`, `SlideCanvas.tsx`):** Renders local `/assets/fonts/*` (`IBM Plex Serif`, `IBM Plex Sans`, `IBM Plex Mono`, `Inter`), multi-layer `layers[]` vectors & `rot90` connectors, Filmstrip CRUD (`+ New` / `⧉ Duplicate` / `× Delete`), full Combo Gallery, and an HTML overlay inline editor that edits `rawTemplate` (preserving `{{links.*}}` tokens with live preview and explicit **Unlink**).
 - **Zero-Paywall Google Sheets-Grade Grid (`apps/browser/src/components/SheetsStudio.tsx`, `mcp/src/core/sheets/{eval,mutate}.ts`):** Pure-TS MIT DAG formula evaluator (`#CYCLE!` detection, `NPV`/`IRR`, cached fallback), transactional row/column/tab mutations with A1 shifting & `lockedRanges` enforcement, merged cell spans with Anchor Redirection, conditional `dataBars`, monospace `IBM Plex Mono` formula names, clickable `🔗` slide link pips, Quick Aggregation Bar (`SUM` / `AVG` / `COUNT`), and `.xlsx` import/export.
