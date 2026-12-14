@@ -5,7 +5,7 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/adityapatel5912/Forma.git",
+    "url": "git+https://github.com/adityapatel5912/Forma.git",
     "directory": "mcp"
   },
   "keywords": [
@@ -21,8 +21,8 @@
   ],
   "type": "module",
   "bin": {
-    "forma": "./dist/cli/index.js",
-    "forma-mcp": "./dist/mcp/server.js"
+    "forma": "dist/cli/index.js",
+    "forma-mcp": "dist/mcp/server.js"
   },
   "files": [
     "dist/**",
