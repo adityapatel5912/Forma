@@ -45,6 +45,44 @@ Forma separates **semantic intent** (written once in ~15 lines of TypeScript) fr
 
 ---
 
+## System Architecture (Forma v0.4)
+
+```mermaid
+flowchart LR
+  Agent["AI Agent / CLI / Studio"] -->|"describe('suite') + execute(formaScript)"| MCP["MCP Gateway & Pre-Flight Guard<br/>(mcp/src/mcp/)"]
+  MCP -->|"32 MB WASM · sync SDK"| QJS["QuickJS Sandbox<br/>(mcp/src/sandbox/)"]
+  QJS -->|"IR: project / book / deck"| Core["Pure-TS Suite Core (mcp/src/core/)"]
+  subgraph Core
+    Shared["core/shared/<br/>project.ts · links.ts (SHA-256) · fonts.ts"]
+    Sheets["core/sheets/<br/>@ semantic-refs · layout · compiler · linter · ooxml-charts"]
+    Slides["core/slides/<br/>normalizer · archetypes (12x6 canvas) · shapes/{svg,diagrams,bento} · ooxml-motion"]
+  end
+  Sheets -->|"ExcelJS + GridCraft CLI"| XLSX["v1.xlsx<br/>(ECMA-376 + merged KPIs + charts)"]
+  Slides -->|"PureTsPptxAdapter + XML Splicer"| PPTX["v1.pptx<br/>(custGeom + cxnSp + .fntdata + Morph)"]
+  Shared <-->|"6 links -> 23 consumers"| Sheets
+  Shared <-->|"live scalars & series"| Slides
+```
+
+### Architectural Layers & Guarantees
+
+1. **Zero-Archaeology MCP & Synchronous Sandbox (`mcp/src/mcp/`, `mcp/src/sandbox/`):**
+   - `describe("suite" | "slides" | "sheets" | "links" | "project")` returns a compact token-budgeted contract (`SUITE_CONTRACT = 685` est. tokens `<= 1,100`) alongside [`mcp/src/mcp/preflight.ts`](mcp/src/mcp/preflight.ts) double-wrap detection.
+   - [`mcp/src/sandbox/executor.ts`](mcp/src/sandbox/executor.ts) runs user `formaScript` inside a 32 MB `quickjs-emscripten` WASM isolate where every `@forma/sdk` mutation is strictly synchronous; file I/O, formula evaluation, layout solving, font subsetting/embedding, linting, and `.xlsx`/`.pptx` packaging occur on the Node host.
+   - All `mcp/src/core/**` modules are **pure erasable TypeScript** (verified against Node `module.stripTypeScriptTypes()`) with zero React, Vite, or DOM imports.
+2. **Cross-App Reactive Bus (`mcp/src/core/shared/links.ts`, `project.ts`, `fonts.ts`):**
+   - `forma.links.publishScalar()` / `publishSeries()` hashes verified workbook values (SHA-256) into `project.forma.json` and resolves `{{links.*}}` placeholders and `dataLink` chart series caches (`<c:v>` / `<c:numCache>`) across slides before linting.
+   - Host-side `lockedByHuman` / `lockedRanges` guards block any mutation to locked slides or workbook ranges (`0 B` byte diff) and surface `staleLockedConsumers` alerts when upstream workbook links change.
+   - [`mcp/src/core/shared/fonts.ts`](mcp/src/core/shared/fonts.ts) pre-warms SIL OFL 1.1 static TTFs (`Inter`, `Inter Tight`, `IBM Plex Serif`, `IBM Plex Sans`, `IBM Plex Mono`, `Carlito`, `Arimo`) via `opentype.js` for deterministic text wrapping and `.fntdata` embedding.
+3. **Forma Sheets v0.4 Compiler & OOXML Chart Engine (`mcp/src/core/sheets/`):**
+   - **Semantic `@` Engine (`semantic-refs.ts`):** Lowers `@Assumptions.Key`, `@this.col`, `@Table.col["row"]`, and `@Table.(c1,c2)[header:*]` into exact Excel A1/R1C1 formulas; enforces explicit `{ op: "RATIO" }` summaries (no bare `MARGIN` ops).
+   - **Layout & Craft (`layout.ts`, `compiler.ts`, `linter.ts`, `adapter.ts`):** Emits native `range.merge` (`A1:<EndCol>1` full-width banners + balanced multi-col KPI grids), unifies `xl/styles.xml` on `Inter` + `IBM Plex Mono` (`0` Calibri leakage) with a `×1.22` monospace column-width buffer, applies conditional `dataBars` and zero-dash accounting formats, and injects schema-validated `<c:chartSpace>` charts (`ooxml-charts.ts`) with strict `<worksheet>` child ordering (`sheetData -> mergeCells -> printOptions -> pageMargins -> pageSetup -> drawing`).
+4. **Forma Slides v0.4 Compiler, 12×6 `canvas`, Native Vectors & Glued Diagrams (`mcp/src/core/slides/`):**
+   - **Editorial Archetypes & Variants (`schema.ts`, `archetypes.ts`, `combos/`):** `editorial-serif` (`IBM Plex Serif` display + `IBM Plex Sans` body + `IBM Plex Mono` eyebrows/footers), `split-hero`, `editorial-ledger`, `hero-plus-two`, `stat-led`, `spotlight-column`, `hairline` rules, `autoDarkPacing`, and the declarative **12×6 `canvas` grid** with deterministic overlap rejection (`linter.ts`).
+   - **Phase 6 Multi-Layer Vector Engine (`shapes/svg.ts`, `ooxml-motion.ts`):** Compiles non-square `viewBoxW × viewBoxH` schematics across `path`, `rect`, `circle`, `line`, `polygon`, `polyline`, and `"text"` layers into grouped `<p:grpSp>` + `<a:custGeom>` shapes injected ahead of `_txt_N` labels for clean z-ordering, WCAG-checked (`>= 3.0:1` graphics, `>= 4.5:1` text), with zero raster PNGs.
+   - **Glued Diagrams & Keynote Morph (`shapes/diagrams.ts`, `ooxml-motion.ts`):** Expands `parseFlowSpec` shorthand (`A [sliders] -> B => *C* [link]`) and `groups` zones into `10` diagram solvers (incl. `swimlane` with `0.72"` arrow gaps + `rot="5400000"` `V → H → V` cross-lane elbows and `flywheel`), normalizes unique sequential `p:cNvPr/@id >= 2`, enforces strict `<p:sld>` child order, and wires `!!forma_*` `p159:morph` transitions while excluding static chrome.
+
+---
+
 ## Verified 3-Way Benchmarks: Forma vs Manus 2.0 vs Gemini
 
 ### 1st Official Benchmark (Slides v0.2 — 10-Slide Series Seed Deck)
@@ -289,7 +327,15 @@ Forma/
 │   ├── slides-src/                     # Rebranded DeckCraft Rust workspace
 │   ├── sheets/                         # Cloud-built forma-sheets.exe + forma-sheets-cli.exe drop-in target
 │   └── sheets-patch/                   # Surgical CI icon & string rebrand scripts for GridCraft
-└── mcp/                                # TypeScript Brain (core/shared, core/slides, core/sheets, sandbox, MCP, CLI, studio)
+└── mcp/                                # TypeScript Brain & Runtime
+    ├── src/core/shared/                # project.forma.json, forma.links SHA-256 bus, font metrics, engine resolution
+    ├── src/core/sheets/                # @ semantic-refs, layout, compiler, linter, ooxml-charts, exceljs/GridCraft adapter
+    ├── src/core/slides/                # normalizer, archetypes (12x6 canvas), shapes/{svg,diagrams,bento,lucide}, ooxml-motion, adapter
+    ├── src/sandbox/                    # 32 MB quickjs-emscripten synchronous isolate
+    ├── src/mcp/                        # Zero-archaeology describe()/execute() MCP server & pre-flight guard
+    ├── src/daemon/                     # Unified warm HTTP/WS Studio daemon & AI Director
+    ├── src/cli/                        # forma init / build / restyle / sync / diff / bench / serve
+    └── src/__tests__/                  # 21 Vitest suites (80 tests) incl. phase11-v04-craft.test.ts
 ```
 
 ---
@@ -300,5 +346,5 @@ Forma is released under the [MIT License](LICENSE). See [NOTICE](NOTICE) for ful
 - **ArtCraft DeckCraft / [`storytold/craft-libs`](https://github.com/storytold/craft-libs)** (`engine/slides-src/`, MIT OR Apache-2.0)
 - **ArtCraft GridCraft / [`storytold/gridcraft`](https://github.com/storytold/gridcraft)** (Forma Sheets engine oracle & desktop shell built in CI, MIT OR Apache-2.0)
 - **Lucide Icons** (ISC License, [`mcp/src/core/slides/shapes/lucide.ts`](mcp/src/core/slides/shapes/lucide.ts))
-- **Inter** (SIL OFL 1.1), **Carlito** (SIL OFL 1.1), and **Arimo** (Apache-2.0) fonts
+- **Inter**, **Inter Tight**, **IBM Plex Serif**, **IBM Plex Sans**, **IBM Plex Mono**, **Carlito** (SIL OFL 1.1), and **Arimo** (Apache-2.0) fonts
 - **QuickJS / `quickjs-emscripten`**, `opentype.js`, `PptxGenJS`, `exceljs` (MIT), `fflate`, `fast-xml-parser`, `officeparser`, and `@modelcontextprotocol/sdk`
