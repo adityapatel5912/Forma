@@ -9,9 +9,10 @@ on:
         required: false
         default: "storytold/gridcraft"
       gridcraft_ref:
-        description: "PINNED GridCraft tag or commit SHA (e.g. v0.20.3). Do not use a moving branch for releases."
+        description: "PINNED GridCraft tag or commit SHA (e.g. v0.20.0). Do not use a moving branch for releases."
         type: string
-        required: true
+        required: false
+        default: "v0.20.0"
       build_cli:
         description: "Also build forma-sheets-cli.exe (the formula oracle; slower)"
         type: boolean
@@ -51,14 +52,20 @@ jobs:
           }
 
       - name: Checkout Forma
-        uses: actions/checkout@v4
+        shell: pwsh
+        run: |
+          git clone --depth 1 --branch main "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" .
 
       - name: Checkout GridCraft (pinned)
-        uses: actions/checkout@v4
-        with:
-          repository: ${{ inputs.gridcraft_repo }}
-          ref: ${{ inputs.gridcraft_ref }}
-          path: gridcraft-src
+        shell: pwsh
+        run: |
+          $repoUrl = "https://github.com/${{ inputs.gridcraft_repo }}.git"
+          $ref = "${{ inputs.gridcraft_ref }}"
+          git clone --depth 1 --branch $ref $repoUrl gridcraft-src 2>$null
+          if ($LASTEXITCODE -ne 0) {
+            git clone $repoUrl gridcraft-src
+            git -C gridcraft-src checkout $ref
+          }
 
       - name: Install Rust stable
         uses: dtolnay/rust-toolchain@stable

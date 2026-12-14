@@ -1,8 +1,13 @@
 #!/usr/bin/env node
+import { randomUUID } from "node:crypto";
 import fs from "node:fs";
+import http from "node:http";
+import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { z } from "zod";
 import { PureTsPptxAdapter } from "../core/slides/adapter.js";
 import { warmUpFormaRuntime } from "../daemon/index.js";
@@ -66,12 +71,82 @@ function readFastModeDomain(argv: string[]): Domain | undefined {
   return undefined;
 }
 
-const fastDomain = readFastModeDomain(process.argv.slice(2));
+function readPackageVersion(): string {
+  try {
+    const here = path.dirname(fileURLToPath(import.meta.url));
+    const pkgPath = path.resolve(here, "../../package.json");
+    const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf-8")) as { version?: string };
+    return pkg.version ?? "0.5.0";
+  } catch {
+    return "0.5.0";
+  }
+}
+
+const PACKAGE_VERSION = readPackageVersion();
+
+function parsePortFlag(argv: string[]): number {
+  const idx = argv.indexOf("--port");
+  if (idx >= 0 && argv[idx + 1]) {
+    const parsed = Number(argv[idx + 1]);
+    if (Number.isInteger(parsed) && parsed > 0 && parsed < 65536) return parsed;
+  }
+  return 3333;
+}
+
+const argv = process.argv.slice(2);
+if (argv.includes("--version") || argv.includes("-v")) {
+  process.stdout.write(`forma-mcp ${PACKAGE_VERSION}\n`);
+  process.exit(0);
+}
+if (argv.includes("--help") || argv.includes("-h")) {
+  process.stdout.write(
+    [
+      `forma-mcp v${PACKAGE_VERSION} — Forma Suite MCP Server (Slides + Sheets + Links)`,
+      "",
+      "Usage:",
+      "  forma-mcp [options]",
+      "",
+      "Options:",
+      "  --domain <domain>   Fast mode: suite | slides | sheets | links | project",
+      "  --http              Run Streamable HTTP MCP transport instead of stdio",
+      "  --port <port>       Port for --http mode (default: 3333)",
+      "  -v, --version       Print version and exit",
+      "  -h, --help          Print this help and exit",
+      "",
+    ].join("\n"),
+  );
+  process.exit(0);
+}
+
+const defaultSessionDir = path.join(os.tmpdir(), "forma-sessions", randomUUID().slice(0, 8));
+
+function resolveExecuteDir(projectDir?: string): string {
+  if (projectDir && projectDir.trim().length > 0) {
+    return path.resolve(projectDir);
+  }
+  const cwd = process.cwd();
+  const hasWorkspace =
+    fs.existsSync(path.join(cwd, "project.forma.json")) ||
+    fs.existsSync(path.join(cwd, "deck.forma.json")) ||
+    fs.existsSync(path.join(cwd, "book.forma.json"));
+  if (hasWorkspace) {
+    try {
+      fs.accessSync(cwd, fs.constants.W_OK);
+      return path.resolve(cwd);
+    } catch {
+      // Fall through to isolated temp workspace if cwd is read-only.
+    }
+  }
+  fs.mkdirSync(defaultSessionDir, { recursive: true });
+  return defaultSessionDir;
+}
+
+const fastDomain = readFastModeDomain(argv);
 
 const server = new McpServer(
   {
     name: "forma",
-    version: "0.3.1",
+    version: PACKAGE_VERSION,
   },
   {
     instructions: fastDomain
@@ -188,7 +263,7 @@ server.tool(
     }
 
     await warmUpFormaRuntime();
-    const dir = path.resolve(projectDir ?? process.cwd());
+    const dir = resolveExecuteDir(projectDir);
 
     // A deck inside a Forma project resolves {{links.*}} / dataLink at compile time.
     const manifest = loadProjectManifest(dir);
@@ -497,6 +572,56 @@ async function main(): Promise<void> {
     process.env.FORMA_FONT_MODE = "bundled-inter";
   }
   await warmUpFormaRuntime();
+
+  if (argv.includes("--http")) {
+    const port = parsePortFlag(argv);
+    const transport = new StreamableHTTPServerTransport({
+      sessionIdGenerator: undefined,
+    });
+    await server.connect(transport);
+    const httpServer = http.createServer(async (req, res) => {
+      res.setHeader("Access-Control-Allow-Origin", "*");
+      res.setHeader("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS");
+      res.setHeader("Access-Control-Allow-Headers", "Content-Type, mcp-session-id");
+      if (req.method === "OPTIONS") {
+        res.writeHead(204);
+        res.end();
+        return;
+      }
+      if (req.url === "/health") {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ ok: true, name: "forma-mcp", version: PACKAGE_VERSION }));
+        return;
+      }
+      if (req.url?.startsWith("/mcp")) {
+        let body: unknown = undefined;
+        if (req.method === "POST") {
+          const chunks: Buffer[] = [];
+          for await (const chunk of req) {
+            chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+          }
+          const raw = Buffer.concat(chunks).toString("utf-8");
+          if (raw.trim().length > 0) {
+            try {
+              body = JSON.parse(raw);
+            } catch {
+              res.writeHead(400, { "Content-Type": "application/json" });
+              res.end(JSON.stringify({ error: "Invalid JSON body" }));
+              return;
+            }
+          }
+        }
+        await transport.handleRequest(req, res, body);
+        return;
+      }
+      res.writeHead(404, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ error: "Not found. Connect MCP client to /mcp" }));
+    });
+    await new Promise<void>((resolve) => httpServer.listen(port, "127.0.0.1", resolve));
+    console.error(`Forma MCP Streamable HTTP server listening at http://127.0.0.1:${port}/mcp`);
+    return;
+  }
+
   const transport = new StdioServerTransport();
   await server.connect(transport);
 }

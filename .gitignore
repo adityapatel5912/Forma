@@ -40,3 +40,10 @@ Thumbs.db
 backups/
 .forma-bench-cache/
 .playwright-mcp/
+
+# Prepared npm package staging & tarballs
+mcp/assets/
+mcp/LICENSE
+mcp/NOTICE
+mcp/README.md
+*.tgz

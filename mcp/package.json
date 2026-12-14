@@ -1,14 +1,42 @@
 {
   "name": "forma-mcp",
-  "version": "0.1.0",
-  "private": true,
+  "version": "0.5.0",
+  "description": "AI-agent-native Office suite MCP server & CLI (Forma Slides + Forma Sheets + Forma Links + Browser Studio)",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/adityapatel5912/Forma.git",
+    "directory": "mcp"
+  },
+  "keywords": [
+    "mcp",
+    "pptx",
+    "xlsx",
+    "powerpoint",
+    "excel",
+    "slides",
+    "sheets",
+    "ooxml",
+    "ai-agent"
+  ],
   "type": "module",
   "bin": {
     "forma": "./dist/cli/index.js",
     "forma-mcp": "./dist/mcp/server.js"
   },
+  "files": [
+    "dist/**",
+    "!dist/__tests__/**",
+    "!dist/**/*.map",
+    "assets/fonts/*.ttf",
+    "LICENSE",
+    "NOTICE",
+    "README.md"
+  ],
   "scripts": {
     "build": "tsc -p tsconfig.json && vite build --config src/studio/vite.config.ts",
+    "prepack": "node scripts/prepare-package.mjs",
+    "prepublishOnly": "pnpm build && node scripts/prepare-package.mjs && pnpm vitest run --no-file-parallelism",
     "test": "vitest run",
     "forma": "node ./dist/cli/index.js",
     "cli": "tsx src/cli/index.ts",

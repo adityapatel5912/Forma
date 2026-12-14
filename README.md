@@ -6,13 +6,14 @@
 
 <p align="center">
   <strong>AI-agent-native office files that humans can still edit.</strong><br/>
-  <strong>Forma v0.5 Suite (Run 1)</strong> unites <strong>Forma Slides</strong>, <strong>Forma Sheets</strong>, and a <strong>Zero-Paywall Google Slides & Sheets-grade Browser Studio</strong> around <code>forma.links</code> and semantic <code>@</code> references — a zero-archaeology TypeScript + QuickJS compiler suite with editorial typography (<code>IBM Plex Serif</code> + <code>IBM Plex Sans</code> + <code>IBM Plex Mono</code>), a 12-column declarative <code>canvas</code> grid, multi-layer native <code>&lt;a:custGeom&gt;</code> vectors, <code>flowSpec</code> diagrams, merged Sheets KPI grids, live MIT DAG formula evaluation, browser-memory BYOK AI keys, and host-enforced locks.
+  <strong>Forma v0.5 Suite (Run 3)</strong> unites <strong>Forma Slides</strong>, <strong>Forma Sheets</strong>, a <strong>Zero-Paywall Browser Studio</strong>, and the <strong>Global <code>forma-mcp</code> Package</strong> around <code>forma.links</code> and semantic <code>@</code> references — a zero-archaeology TypeScript + QuickJS compiler suite with editorial typography (<code>IBM Plex Serif</code> + <code>IBM Plex Sans</code> + <code>IBM Plex Mono</code>), a 12-column declarative <code>canvas</code> grid, multi-layer native <code>&lt;a:custGeom&gt;</code> vectors, <code>flowSpec</code> diagrams, merged Sheets KPI grids, live MIT DAG formula evaluation, browser-memory BYOK AI keys, and host-enforced locks.
 </p>
 
 <p align="center">
+  <a href="https://github.com/adityapatel5912/Forma/actions/workflows/ci.yml"><img alt="Forma Suite CI" src="https://github.com/adityapatel5912/Forma/actions/workflows/ci.yml/badge.svg" /></a>
   <a href="https://github.com/adityapatel5912/Forma/actions/workflows/build-slides-engine.yml"><img alt="Build Forma Slides Engine" src="https://github.com/adityapatel5912/Forma/actions/workflows/build-slides-engine.yml/badge.svg" /></a>
   <a href="https://github.com/adityapatel5912/Forma/actions/workflows/build-sheets-engine.yml"><img alt="Build Forma Sheets Engine" src="https://github.com/adityapatel5912/Forma/actions/workflows/build-sheets-engine.yml/badge.svg" /></a>
-  <img alt="Version v0.5 Run 1" src="https://img.shields.io/badge/release-v0.5%20Run%201-16A34A" />
+  <img alt="Version v0.5 Run 3" src="https://img.shields.io/badge/release-v0.5%20Run%203-16A34A" />
   <img alt="Vitest 84/84 passing" src="https://img.shields.io/badge/vitest-84%2F84%20passing-16A34A" />
   <img alt="Node 22.18+" src="https://img.shields.io/badge/node-22.18%2B-339933" />
   <a href="LICENSE"><img alt="License MIT" src="https://img.shields.io/badge/license-MIT-111214" /></a>
@@ -24,16 +25,78 @@
 
 ---
 
+## Quick Start (Global MCP — Zero Rust / Zero Chrome Required)
+
+Run Forma directly with **Node.js 22.18+** — no Rust toolchain, Cargo, LibreOffice, or headless Chrome required:
+
+```bash
+# Run directly via npx (no install needed)
+npx -y forma-mcp --help
+
+# Or install globally
+npm install -g forma-mcp
+forma-mcp --version
+```
+
+### Add to Your MCP Client
+
+- **Claude Desktop** (`claude_desktop_config.json`):
+```json
+{
+  "mcpServers": {
+    "forma": {
+      "command": "npx",
+      "args": ["-y", "forma-mcp"]
+    }
+  }
+}
+```
+
+- **Cursor** (`.cursor/mcp.json`):
+```json
+{
+  "mcpServers": {
+    "forma": {
+      "command": "npx",
+      "args": ["-y", "forma-mcp"]
+    }
+  }
+}
+```
+
+- **Generic MCP Clients** (or Streamable HTTP for browser clients via `forma-mcp --http --port 3333`):
+```json
+{
+  "mcpServers": {
+    "forma": {
+      "command": "forma-mcp",
+      "args": ["--domain", "suite"]
+    }
+  }
+}
+```
+
+### Try Your First Prompt
+
+> *"Using Forma, build a 3-tab SaaS ARR financial model (`v1.xlsx`) with live formulas and a linked 5-slide Series B investor deck (`v1.pptx`) using `editorial-serif` and `swiss-editorial-sheet`."*
+
+Your agent calls `describe("suite")` once, then compiles both `v1.xlsx` and `v1.pptx` in a single `execute()` turn in **under 1 second** with live `forma.links` bindings and zero manual layout coordinates.
+
+---
+
 ## Forma Suite Status
 
 Forma is an **AI-agent-native Office suite** sharing one Git-friendly blueprint model, deterministic geometry solvers, and host-enforced human locks:
 
 | Module | Status | Scope & Capabilities |
 | :--- | :--- | :--- |
+| **Global MCP Package (`forma-mcp`)** | **v0.5 Run 3 (Live / Ready)** | Zero-toolchain `npx -y forma-mcp` npm package (`2.9 MB`), stdio + `--http` Streamable HTTP transport, `--version`/`--help`, bundled `IBM Plex` + `Inter` fonts, & isolated session workspaces when `projectDir` is omitted |
+| **Browser Studio (Slides + Sheets)** | **v0.5 Run 1 (Live)** | Zero-paywall Google Slides & Sheets-grade web studio (`forma serve`), pure-TS MIT DAG formula evaluator, `{{links.*}}` `rawTemplate` editor, & browser-memory BYOK AI keys (`Gemini`, `OpenAI`, `Anthropic`, `Ollama`, `$0` Local Mode) |
+| **Desktop App Bridge (`engine/`)** | **Next (Run 2)** | Native Skia (`forma-slides.exe`) & GridCraft (`forma-sheets.exe`) desktop window bridge with SSE read-only mirror lock |
 | **Forma Slides** | **v0.4 (Live)** | Deterministic `.pptx` compiler, **11 archetypes** incl. bespoke **12×6 `canvas`** grid & **multi-variant layouts** (`split-hero`, `editorial-ledger`, `before-after`, `hero-plus-two`, `spotlight-column`), **multi-layer native `<p:grpSp>`/`<a:custGeom>` AI vector primitives** (`path`, `rect`, `circle`, `line`, `polygon`, `polyline`, non-square `viewBoxW`/`viewBoxH`, `fillOpacity`, `strokeDash`), **10 glued `<p:cxnSp>` diagrams** (`swimlane`, `flywheel`, `groups`, `flowSpec` shorthand, `73,152` EMU clearance), `editorial-serif` (`IBM Plex Serif` + `IBM Plex Sans` + `IBM Plex Mono`), `hairline` card mode, `autoDarkPacing`, `spotlightSeries` charts, `!!forma_` auto-Morph, & `lockedByHuman` OOXML splicer |
 | **Forma Sheets** | **v0.4 (Live)** | Deterministic `.xlsx` compiler, `@` semantic ref engine, explicit `{ op: "RATIO" }` summaries, **native `range.merge`** (`A1:<EndCol>1` banners + balanced multi-col KPI tiles), **`xl/styles.xml` unified `Inter` + `IBM Plex Mono`** (`0` Calibri leakage), conditional **`dataBars`**, zero-dash accounting formats, schema-validated ECMA-376 Excel OOXML chart writer ([ooxml-charts.ts](mcp/src/core/sheets/ooxml-charts.ts)), **8 combos** (incl. `swiss-editorial-sheet`, `ib-navy-model`), & `lockedRanges` |
 | **Forma Links** | **v1.0+ (Live)** | Shared `project.forma.json` reactive bus + persisted `lastLayoutMap`, declarative `setOutputs()` (`v1`/`v2`), locked-slide binding freeze + stale alerts, & `0`-byte-diff verified diffs |
-| **Forma Docs** | **Planned (v0.5)** | Pagination-linted `.docx` / `.pdf` briefs synchronized to the same project sources and design tokens |
+| **Forma Docs** | **Planned (v0.6)** | Pagination-linted `.docx` / `.pdf` briefs synchronized to the same project sources and design tokens |
 
 ---
 

@@ -4,9 +4,16 @@ Rolling log of completed milestones and active blockers. Update this file at the
 
 ## Current phase
 
-**Forma v0.5 (Run 1) — Zero-Paywall Google Slides & Sheets Browser Studio + BYOK Key Vault (COMPLETE)** — Implemented the full browser studio (`apps/browser/` + `mcp/src/studio/`), MIT pure-TS Sheets DAG formula evaluator (`mcp/src/core/sheets/eval.ts`), transactional workbook mutator (`mcp/src/core/sheets/mutate.ts`), browser-memory BYOK AI key vault (`Gemini`, `OpenAI`, `Anthropic`, `OpenRouter`, `Ollama`, `Custom OpenAI` + `$0` Local Fallback), `X-Forma-Session` CSRF guard, and live Playwright UI verification (`4` captured UI screenshots). `84` Vitest tests (`22` files), `17/17` v0.2 regression hashes, and `bench-07-suite-model-sync` (`855.75 ms`, `0` errors) verified. Next: Run 2 (ArtCraft Desktop `.exe` Bridge) & Run 3 (`npx forma-mcp` + StreamableHTTP).
+**Forma v0.5 (Run 3) — Global `forma-mcp` Package & Public Repo Readiness (COMPLETE)** — Packaged publish-ready `forma-mcp@0.5.0` (`2.9 MB` tarball, `177` files, bundled `IBM Plex` + `Inter` fonts, zero Rust/Chrome toolchain required), added `--version` / `--help` / `--http` (`StreamableHTTPServerTransport`) and isolated session workspace fallback in `mcp/src/mcp/server.ts`, verified clean-room `.tgz` install + MCP stdio JSON-RPC `initialize` / `tools/list` handshake, fixed `actions/checkout@v4` + `pnpm` CI workflows (`build-sheets-engine.yml`, `ci.yml`), and added Quick Start docs to `README.md`. Next: **Run 2 (ArtCraft Desktop `.exe` Bridge)**.
 
 ## Completed
+
+### v0.5 Run 3 — Global `forma-mcp` Package, CI Fixes & Public Repo Readiness
+
+- [x] **Publish-Ready `forma-mcp@0.5.0` (`mcp/package.json`, `mcp/scripts/prepare-package.mjs`):** Removed `"private": true`, wired `"bin": { "forma": "./dist/cli/index.js", "forma-mcp": "./dist/mcp/server.js" }`, added strict `"files"` whitelist (`dist/**`, `!dist/__tests__/**`, `!dist/**/*.map`, `assets/fonts/*.ttf`, `LICENSE`, `NOTICE`, `README.md`), and `prepack` / `prepublishOnly` hooks (`2.9 MB` packed, `7.9 MB` unpacked).
+- [x] **MCP Stdio Hygiene, CLI Flags & Streamable HTTP (`mcp/src/mcp/server.ts`):** Added `--version` (`forma-mcp 0.5.0`), `--help`, `--http --port <N>` (`StreamableHTTPServerTransport`), auto-provisioned isolated temp workspaces when `projectDir` is omitted, and verified zero `console.log` to `stdout`.
+- [x] **CI Workflow Fixes (`.github/workflows/build-sheets-engine.yml`, `ci.yml`):** Replaced failing `actions/checkout@v4` shallow SHA fetches with `git clone --depth 1 --branch ...`, added `gridcraft_ref` default (`v0.20.0`), pinned `pnpm/action-setup@v4` (`version: "10"`), and set `--testTimeout=60000` for serial Windows CI Vitest runs.
+- [x] **Clean-Room Tarball Verification & README Quick Start (`README.md`):** Verified isolated temp-dir `npm install forma-mcp-0.5.0.tgz` + `forma-mcp --version`/`--help` + stdio JSON-RPC `initialize` & `tools/list` (`MCP_HANDSHAKE_OK`); added **Quick Start (Global MCP)** for Claude Desktop, Cursor, and generic MCP clients.
 
 ### v0.5 Run 1 — Zero-Paywall Browser Studio, DAG Eval & BYOK AI Key Vault
 

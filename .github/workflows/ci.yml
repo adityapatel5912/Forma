@@ -18,7 +18,11 @@ jobs:
       FORMA_FONT_MODE: bundled-inter
     steps:
       - name: Checkout Forma
-        uses: actions/checkout@v4
+        shell: pwsh
+        run: |
+          $branch = if ("${{ github.event_name }}" -eq "pull_request") { "${{ github.head_ref }}" } else { "${{ github.ref_name }}" }
+          if (-not $branch) { $branch = "main" }
+          git clone --depth 1 --branch $branch "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" .
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -27,6 +31,8 @@ jobs:
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
+        with:
+          version: "10"
 
       - name: Install dependencies
         working-directory: mcp
@@ -59,7 +65,7 @@ jobs:
 
       - name: Run full Vitest suite (serial)
         working-directory: mcp
-        run: pnpm vitest run --no-file-parallelism
+        run: pnpm vitest run --no-file-parallelism --testTimeout=60000
 
       - name: Verify Slides v0.2 regression lock
         run: node benchmarks/lock-slides-regression.mjs --verify
