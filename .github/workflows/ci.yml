@@ -22,7 +22,7 @@ jobs:
         run: |
           $branch = if ("${{ github.event_name }}" -eq "pull_request") { "${{ github.head_ref }}" } else { "${{ github.ref_name }}" }
           if (-not $branch) { $branch = "main" }
-          git clone --depth 1 --branch $branch "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" .
+          git clone -c core.autocrlf=false --depth 1 --branch $branch "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" .
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
