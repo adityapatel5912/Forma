@@ -563,12 +563,25 @@ export function normalizeSlideInput(raw: Record<string, unknown>): {
   };
 }
 
+function nextContinuationId(slide: NativeSlide, deck: DeckDocument): string | undefined {
+  const base = slide.autoHealedFrom ?? slide.id;
+  const suffixes = ["b", "c", "d", "e", "f", "g", "h"];
+  for (const suffix of suffixes) {
+    const candidate = `${base}${suffix}`;
+    if (!deck.slides.some((s) => s.id === candidate)) {
+      return candidate;
+    }
+  }
+  return undefined;
+}
+
 function splitOverflowingSlide(
   slide: NativeSlide,
   deck: DeckDocument,
+  keepRatio = 0.5,
 ): { continuation?: NativeSlide; reason?: string } {
-  const contId = `${slide.id}b`;
-  if (deck.slides.some((s) => s.id === contId)) return {};
+  const contId = nextContinuationId(slide, deck);
+  if (!contId) return {};
 
   if (slide.archetype === "two-column") {
     const slots = slide.slots as {
@@ -580,8 +593,8 @@ function splitOverflowingSlide(
     const rightBullets = slots.right.bullets ?? (slots.right.body ? splitSentences(slots.right.body) : []);
     if (leftBullets.length <= 2 && rightBullets.length <= 2) return {};
 
-    const keepLeft = Math.max(1, Math.ceil(leftBullets.length / 2));
-    const keepRight = Math.max(1, Math.ceil(rightBullets.length / 2));
+    const keepLeft = Math.max(1, Math.min(leftBullets.length, Math.ceil(leftBullets.length * keepRatio)));
+    const keepRight = Math.max(1, Math.min(rightBullets.length, Math.ceil(rightBullets.length * keepRatio)));
     const overflowLeft = leftBullets.slice(keepLeft);
     const overflowRight = rightBullets.slice(keepRight);
     if (overflowLeft.length === 0 && overflowRight.length === 0) return {};
@@ -604,10 +617,10 @@ function splitOverflowingSlide(
       lockedByHuman: false,
       archetype: "two-column",
       combo: slide.combo,
-      autoHealedFrom: slide.id,
+      autoHealedFrom: slide.autoHealedFrom ?? slide.id,
       layoutHints: slide.layoutHints ? { ...slide.layoutHints } : undefined,
       slots: {
-        heading: `${slots.heading} (cont.)`,
+        heading: `${slots.heading.replace(/ \(cont\.\)$/, "")} (cont.)`,
         left: {
           ...(slots.left.title ? { title: slots.left.title } : {}),
           ...(overflowLeft.length > 0
@@ -824,17 +837,27 @@ export function autoHealDeck(
       }
     }
 
-    // Stage 4: split >35% overflow onto continuation slide sXXb
-    const split = splitOverflowingSlide(slide, deck);
+    // Stage 4: split >35% overflow onto continuation slide sXXb (re-balancing ratio if needed for wider fonts like Inter)
+    const originalSlots = structuredClone(slide.slots);
+    let split = splitOverflowingSlide(slide, deck, 0.5);
     if (split.continuation) {
-      deck.slides.splice(idx, 0, split.continuation);
-      healCount++;
-      warnings.push({
-        slideId: slide.id,
-        slot: "auto-heal",
-        message: split.reason ?? `Stage 4 Auto-Heal: split overflow onto ${split.continuation.id}`,
-      });
       res = lintNow(slide, slideIndex);
+      for (const ratio of [0.38, 0.28, 0.2]) {
+        if (!hasOverflow()) break;
+        slide.slots = structuredClone(originalSlots);
+        split = splitOverflowingSlide(slide, deck, ratio);
+        if (!split.continuation) break;
+        res = lintNow(slide, slideIndex);
+      }
+      if (split.continuation) {
+        deck.slides.splice(idx, 0, split.continuation);
+        healCount++;
+        warnings.push({
+          slideId: slide.id,
+          slot: "auto-heal",
+          message: split.reason ?? `Stage 4 Auto-Heal: split overflow onto ${split.continuation.id}`,
+        });
+      }
     }
     finalErrors.push(...res.errors);
     warnings.push(...res.warnings);

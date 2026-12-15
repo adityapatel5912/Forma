@@ -38,18 +38,16 @@ jobs:
           git clone --depth 1 --branch main "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" .
 
       - name: Checkout craft-fonts
-        uses: actions/checkout@v4
-        with:
-          repository: storytold/craft-fonts
-          ref: 37827adc41fd165f9a9234ac40f94dbad353aa69
-          path: craft-fonts
+        shell: pwsh
+        run: |
+          git clone https://github.com/storytold/craft-fonts.git craft-fonts
+          git -C craft-fonts checkout 37827adc41fd165f9a9234ac40f94dbad353aa69
 
       - name: Checkout craft-i18n
-        uses: actions/checkout@v4
-        with:
-          repository: storytold/craft-i18n
-          ref: bfed1eb8df6f6fa9afe6e1c6b4683e110fd9560d
-          path: craft-i18n
+        shell: pwsh
+        run: |
+          git clone https://github.com/storytold/craft-i18n.git craft-i18n
+          git -C craft-i18n checkout bfed1eb8df6f6fa9afe6e1c6b4683e110fd9560d
 
       - name: Install Rust stable
         uses: dtolnay/rust-toolchain@stable

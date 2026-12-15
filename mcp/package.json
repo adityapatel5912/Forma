@@ -1,6 +1,6 @@
 {
   "name": "forma-mcp",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "AI-agent-native Office suite MCP server & CLI (Forma Slides + Forma Sheets + Forma Links + Browser Studio)",
   "license": "MIT",
   "repository": {
@@ -10,10 +10,14 @@
   },
   "keywords": [
     "mcp",
+    "model-context-protocol",
+    "office-suite",
     "pptx",
     "xlsx",
     "powerpoint",
     "excel",
+    "presentation",
+    "spreadsheet",
     "slides",
     "sheets",
     "ooxml",

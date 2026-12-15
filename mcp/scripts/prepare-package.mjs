@@ -18,7 +18,7 @@ if (fs.existsSync(srcFontsDir)) {
   }
 }
 
-for (const doc of ["LICENSE", "NOTICE", "README.md"]) {
+for (const doc of ["LICENSE", "NOTICE"]) {
   const src = path.join(repoRoot, doc);
   const dest = path.join(mcpDir, doc);
   if (fs.existsSync(src)) {
