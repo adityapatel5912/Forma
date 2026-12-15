@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="https://raw.githubusercontent.com/adityapatel5912/Forma/main/assets/logo.png" width="84" alt="Forma logo" />
+  <img src="https://raw.githubusercontent.com/adityapatel5912/Forma/main/assets/logo.jpg" width="96" alt="Forma logo" />
 </p>
 
 # `forma-mcp` — Forma Office Suite MCP Server (Slides + Sheets + Links)

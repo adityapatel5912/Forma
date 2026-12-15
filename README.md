@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/logo.png" width="84" alt="Forma logo" />
+  <img src="assets/logo.jpg" width="96" alt="Forma logo" />
 </p>
 
 <h1 align="center">Forma</h1>
@@ -18,7 +18,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/banner.png" alt="Forma banner" width="100%" />
+  <img src="assets/banner.jpg" alt="Forma banner" width="100%" />
 </p>
 
 ---
