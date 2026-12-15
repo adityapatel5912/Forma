@@ -10,13 +10,11 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/adityapatel5912/Forma/actions/workflows/ci.yml"><img alt="Forma Suite CI" src="https://github.com/adityapatel5912/Forma/actions/workflows/ci.yml/badge.svg" /></a>
-  <a href="https://github.com/adityapatel5912/Forma/actions/workflows/build-slides-engine.yml"><img alt="Build Forma Slides Engine" src="https://github.com/adityapatel5912/Forma/actions/workflows/build-slides-engine.yml/badge.svg" /></a>
-  <a href="https://github.com/adityapatel5912/Forma/actions/workflows/build-sheets-engine.yml"><img alt="Build Forma Sheets Engine" src="https://github.com/adityapatel5912/Forma/actions/workflows/build-sheets-engine.yml/badge.svg" /></a>
-  <img alt="Version v0.5 Run 3" src="https://img.shields.io/badge/release-v0.5%20Run%203-16A34A" />
-  <img alt="Vitest 84/84 passing" src="https://img.shields.io/badge/vitest-84%2F84%20passing-16A34A" />
-  <img alt="Node 22.18+" src="https://img.shields.io/badge/node-22.18%2B-339933" />
-  <a href="LICENSE"><img alt="License MIT" src="https://img.shields.io/badge/license-MIT-111214" /></a>
+  <a href="https://www.npmjs.com/package/forma-mcp"><img alt="npm version" src="https://img.shields.io/npm/v/forma-mcp?style=flat-square&color=cb3837" /></a>
+  <a href="https://www.npmjs.com/package/forma-mcp"><img alt="npm downloads" src="https://img.shields.io/npm/dm/forma-mcp?style=flat-square&color=blue" /></a>
+  <a href="https://github.com/adityapatel5912/Forma/blob/main/LICENSE"><img alt="License" src="https://img.shields.io/github/license/adityapatel5912/Forma?style=flat-square&color=green" /></a>
+  <img alt="Node.js >=22.18" src="https://img.shields.io/badge/node-%3E%3D22.18-339933?style=flat-square&logo=node.js&logoColor=white" />
+  <img alt="MCP Code Mode" src="https://img.shields.io/badge/MCP-Code%20Mode-6e56cf?style=flat-square" />
 </p>
 
 <p align="center">
