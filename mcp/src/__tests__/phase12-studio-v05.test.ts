@@ -129,6 +129,14 @@ describe("Phase 12 (v0.5 Run 1): Zero-Paywall Browser Studio, DAG Eval & BYOK", 
     const port = (server.address() as AddressInfo).port;
     const base = `http://127.0.0.1:${port}`;
 
+    const htmlRes = await fetch(base);
+    expect(htmlRes.status).toBe(200);
+    const html = await htmlRes.text();
+    const sessMatch = /window\.__FORMA_SESSION__\s*=\s*"([^"]+)"/.exec(html);
+    expect(sessMatch).not.toBeNull();
+    const sessionToken = sessMatch![1];
+    const authHeaders = { "Content-Type": "application/json", "X-Forma-Session": sessionToken };
+
     // 1. Offline bundled TTF font
     const fontRes = await fetch(`${base}/assets/fonts/IBMPlexSerif-Regular.ttf`);
     expect(fontRes.status).toBe(200);
@@ -146,7 +154,7 @@ describe("Phase 12 (v0.5 Run 1): Zero-Paywall Browser Studio, DAG Eval & BYOK", 
     // 3. CSRF Origin check blocks untrusted browser Origin
     const csrfRes = await fetch(`${base}/api/slides`, {
       method: "POST",
-      headers: { "Content-Type": "application/json", Origin: "https://evil.example" },
+      headers: { ...authHeaders, Origin: "https://evil.example" },
       body: JSON.stringify({ archetype: "two-column" }),
     });
     expect(csrfRes.status).toBe(403);
@@ -156,7 +164,7 @@ describe("Phase 12 (v0.5 Run 1): Zero-Paywall Browser Studio, DAG Eval & BYOK", 
     const deckJson = (await deckRes.json()) as { revision: string; deck: { slides: Array<{ id: string; slots?: Record<string, unknown> }> } };
     const patchRes = await fetch(`${base}/api/slides/s01`, {
       method: "PATCH",
-      headers: { "Content-Type": "application/json" },
+      headers: authHeaders,
       body: JSON.stringify({
         expectedRevision: deckJson.revision,
         origin: "human",
@@ -172,7 +180,7 @@ describe("Phase 12 (v0.5 Run 1): Zero-Paywall Browser Studio, DAG Eval & BYOK", 
     // 5. Stale revision returns 409 REVISION_CONFLICT
     const staleRes = await fetch(`${base}/api/slides/s01`, {
       method: "PATCH",
-      headers: { "Content-Type": "application/json" },
+      headers: authHeaders,
       body: JSON.stringify({
         expectedRevision: "stale_rev_000",
         origin: "human",

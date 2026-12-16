@@ -76,11 +76,16 @@ export interface CliRunnerResult {
 }
 
 /** Injectable process runner so the CLI contract can be tested without the binary. */
-export type CliRunner = (binary: string, args: string[]) => Promise<CliRunnerResult>;
+export type CliRunner = (
+  binary: string,
+  args: string[],
+  opts?: { timeoutMs?: number },
+) => Promise<CliRunnerResult>;
 
-const defaultRunner: CliRunner = async (binary, args) => {
+const defaultRunner: CliRunner = async (binary, args, opts) => {
   const { stdout, stderr } = await execFileAsync(binary, args, {
     maxBuffer: 32 * 1024 * 1024,
+    timeout: opts?.timeoutMs ?? 30_000,
   });
   return { stdout, stderr };
 };
@@ -143,13 +148,13 @@ export class GridCraftCliSheetAdapter implements SheetEngineAdapter {
       const args = ["run", "--script", scriptPath, "--out", target];
       if (options?.print) args.push("--print", options.print);
 
-      const run = await this.runner(this.binaryPath, args);
+      const run = await this.runner(this.binaryPath, args, { timeoutMs: options?.timeoutMs });
       if (run.stderr.trim().length > 0) {
         warnings.push(run.stderr.trim().slice(0, 500));
       }
 
       // Fast verification read: evaluated values + zero-error proof.
-      const check = await this.runner(this.binaryPath, ["check", "--json", target]);
+      const check = await this.runner(this.binaryPath, ["check", "--json", target], { timeoutMs: options?.timeoutMs });
       const report: CheckReport = parseCheckJson(check.stdout);
       errors.push(...report.errors);
 

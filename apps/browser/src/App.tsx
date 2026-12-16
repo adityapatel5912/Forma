@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { buildStudioHeaders, loadAiKeyConfig, type AiKeyConfig } from "./lib/aiKeys.js";
+import { loadAiKeyConfig, studioFetch, type AiKeyConfig } from "./lib/aiKeys.js";
 import { AiDirector } from "./components/AiDirector.js";
 import { BrandMark } from "./components/BrandMark.js";
 import { ComboGallery } from "./components/ComboGallery.js";
@@ -105,15 +105,24 @@ export function App() {
   }, [syncState]);
 
   useEffect(() => {
-    void fetch("/api/deck")
-      .then((r) => r.json())
-      .then((d: StudioState) => syncState(d));
     void fetch("/api/suite")
-      .then((r) => r.json())
-      .then((data: SuiteStatePayload & { sheetsState?: SheetsStatePayload }) => {
-        setSuiteState(data);
-        if (data.sheetsState) setSheetsState(data.sheetsState);
-      });
+      .then((r) => (r.ok ? r.json() : null))
+      .then(
+        (
+          data:
+            | (SuiteStatePayload & {
+                deckState?: StudioState;
+                sheetsState?: SheetsStatePayload;
+              })
+            | null,
+        ) => {
+          if (!data) return;
+          setSuiteState(data);
+          if (data.sheetsState) setSheetsState(data.sheetsState);
+          if (data.deckState) syncState(data.deckState);
+        },
+      );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
@@ -178,39 +187,59 @@ export function App() {
     setSlotsDraft(s.mode === "native" && s.slots ? JSON.stringify(s.slots, null, 2) : "");
   };
 
+  const readErrorMessage = (data: unknown, fallback: string): string => {
+    if (data && typeof data === "object" && "error" in data) {
+      const err = (data as { error?: unknown }).error;
+      if (typeof err === "string") return err;
+      if (err && typeof err === "object" && "message" in err && typeof (err as { message?: unknown }).message === "string") {
+        return (err as { message: string }).message;
+      }
+    }
+    return fallback;
+  };
+
   const handlePreviewCombo = async (comboId: string | null) => {
     if (!comboId) {
       setPreviewState(null);
       return;
     }
-    const res = await fetch("/api/combo", {
+    const res = await studioFetch("/api/combo", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ comboId, preview: true }),
     });
-    const data = (await res.json()) as { combo: string; compiledSlides: Record<string, CompiledSlide> };
+    const data = (await res.json().catch(() => ({}))) as { combo: string; compiledSlides: Record<string, CompiledSlide> };
+    if (!res.ok) {
+      setStatusToast(readErrorMessage(data, `Preview failed (${res.status})`));
+      return;
+    }
     setPreviewState({ comboId: data.combo, compiledSlides: data.compiledSlides });
   };
 
   const handleApplyCombo = async (comboId: string) => {
     setPreviewState(null);
-    const res = await fetch("/api/combo", {
+    const res = await studioFetch("/api/combo", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ comboId, preview: false }),
     });
-    const data = (await res.json()) as StudioState;
+    const data = (await res.json().catch(() => ({}))) as StudioState;
+    if (!res.ok) {
+      setStatusToast(readErrorMessage(data, `Failed to apply ${comboId}`));
+      return;
+    }
     syncState(data);
     setStatusToast(`Applied ${comboId}`);
   };
 
   const handleToggleLock = async (s: SlideModel) => {
-    const res = await fetch(`/api/slide/${encodeURIComponent(s.id)}`, {
+    const res = await studioFetch(`/api/slide/${encodeURIComponent(s.id)}`, {
       method: "PUT",
-      headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ lockedByHuman: !s.lockedByHuman }),
     });
-    const data = (await res.json()) as StudioState;
+    const data = (await res.json().catch(() => ({}))) as StudioState;
+    if (!res.ok) {
+      setStatusToast(readErrorMessage(data, `Lock toggle failed (${res.status})`));
+      return;
+    }
     syncState(data, s.id);
   };
 
@@ -220,12 +249,15 @@ export function App() {
       left: { title: "Context", bullets: ["Preserved legacy content", "Applied Forma 4D Combo"] },
       right: { title: "Impact", bullets: ["Zero overflow guaranteed", "Editable native shapes"] },
     };
-    const res = await fetch(`/api/slide/${encodeURIComponent(s.id)}`, {
+    const res = await studioFetch(`/api/slide/${encodeURIComponent(s.id)}`, {
       method: "PUT",
-      headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ remasterArchetype: "two-column", slots: defaultSlots }),
     });
-    const data = (await res.json()) as StudioState;
+    const data = (await res.json().catch(() => ({}))) as StudioState;
+    if (!res.ok) {
+      setStatusToast(readErrorMessage(data, `Remaster failed (${res.status})`));
+      return;
+    }
     syncState(data, s.id);
   };
 
@@ -247,9 +279,10 @@ export function App() {
       : byokConfig;
 
     try {
-      const res = await fetch("/api/director", {
+      const res = await studioFetch("/api/director", {
         method: "POST",
-        headers: buildStudioHeaders(activeCfg),
+        includeApiKey: true,
+        byok: activeCfg,
         body: JSON.stringify({
           prompt: opts.prompt,
           mode: opts.mode,
@@ -262,11 +295,15 @@ export function App() {
           baseUrl: activeCfg.baseUrl,
         }),
       });
-      const data = (await res.json()) as StudioState & { execution: ExecutionRecord };
+      const data = (await res.json().catch(() => ({}))) as StudioState & { execution?: ExecutionRecord };
       window.clearInterval(stepTimer);
       setDirectorStep(3);
+      if (!res.ok) {
+        setStatusToast(readErrorMessage(data, `Director request failed (${res.status})`));
+        return;
+      }
       if (data.execution) {
-        setExecutions((prev) => [...prev, data.execution]);
+        setExecutions((prev) => [...prev, data.execution!]);
         const firstTouched = data.execution.touchedSlides[0]?.id;
         syncState(data, firstTouched);
       }
@@ -277,8 +314,12 @@ export function App() {
   };
 
   const handleRevert = async () => {
-    const res = await fetch("/api/revert", { method: "POST" });
-    const data = (await res.json()) as StudioState & { ok: boolean };
+    const res = await studioFetch("/api/revert", { method: "POST" });
+    const data = (await res.json().catch(() => ({}))) as StudioState & { ok: boolean };
+    if (!res.ok) {
+      setStatusToast(readErrorMessage(data, `Revert failed (${res.status})`));
+      return;
+    }
     if (data.ok) {
       syncState(data);
       setStatusToast("Reverted last change");
@@ -289,14 +330,13 @@ export function App() {
     if (!selectedSlide || selectedSlide.mode !== "native") return;
     try {
       const parsed = JSON.parse(slotsDraft) as Record<string, unknown>;
-      const res = await fetch(`/api/slide/${encodeURIComponent(selectedSlide.id)}`, {
+      const res = await studioFetch(`/api/slide/${encodeURIComponent(selectedSlide.id)}`, {
         method: "PUT",
-        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ slots: parsed }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setStatusToast(`Error: ${data.error}`);
+        setStatusToast(`Error: ${readErrorMessage(data, `HTTP ${res.status}`)}`);
         return;
       }
       syncState(data as StudioState, selectedSlide.id);
@@ -307,17 +347,17 @@ export function App() {
   };
 
   const handleExport = async () => {
-    const res = await fetch("/api/export", { method: "POST" });
-    const data = (await res.json()) as { ok: boolean; outPath?: string; error?: string };
-    if (data.ok) {
-      setStatusToast(`Exported ${data.outPath ?? "deck.pptx"}`);
-      const a = document.createElement("a");
-      a.href = "/api/export/download";
-      a.download = "deck.pptx";
-      a.click();
-    } else {
-      setStatusToast(`Export failed: ${data.error}`);
+    const res = await studioFetch("/api/export", { method: "POST" });
+    const data = (await res.json().catch(() => ({}))) as { ok?: boolean; outPath?: string; error?: string };
+    if (!res.ok || !data.ok) {
+      setStatusToast(`Export failed: ${readErrorMessage(data, `HTTP ${res.status}`)}`);
+      return;
     }
+    setStatusToast(`Exported ${data.outPath ?? "deck.pptx"}`);
+    const a = document.createElement("a");
+    a.href = "/api/export/download";
+    a.download = "deck.pptx";
+    a.click();
   };
 
   const handleImportFile = async (file: File) => {
@@ -326,25 +366,32 @@ export function App() {
     let binary = "";
     for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
     const contentBase64 = btoa(binary);
-    const res = await fetch("/api/import", {
+    const res = await studioFetch("/api/import", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ fileName: file.name, contentBase64 }),
     });
-    const data = (await res.json()) as StudioState;
+    const data = (await res.json().catch(() => ({}))) as StudioState;
+    if (!res.ok) {
+      setStatusToast(readErrorMessage(data, `Import failed (${res.status})`));
+      return;
+    }
     syncState(data);
     setStatusToast(`Imported ${file.name}`);
   };
 
   const handleSyncAll = async () => {
-    const res = await fetch("/api/links/sync", { method: "POST" });
-    const data = (await res.json()) as {
-      ok: boolean;
+    const res = await studioFetch("/api/links/sync", { method: "POST" });
+    const data = (await res.json().catch(() => ({}))) as {
+      ok?: boolean;
       suiteState?: SuiteStatePayload;
       deckState?: StudioState;
       sheetsState?: SheetsStatePayload;
       syncReport?: { changedLinks?: unknown[]; updatedSlides?: string[]; staleLockedConsumers?: unknown[] };
     };
+    if (!res.ok) {
+      setStatusToast(readErrorMessage(data, `Sync failed (${res.status})`));
+      return;
+    }
     if (data.suiteState) setSuiteState(data.suiteState);
     if (data.deckState) syncState(data.deckState);
     if (data.sheetsState) setSheetsState(data.sheetsState);
@@ -356,16 +403,19 @@ export function App() {
   };
 
   const handleUnlockAndSync = async (slideId: string) => {
-    const res = await fetch("/api/links/unlock-and-sync", {
+    const res = await studioFetch("/api/links/unlock-and-sync", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ slideId }),
     });
-    const data = (await res.json()) as {
-      ok: boolean;
+    const data = (await res.json().catch(() => ({}))) as {
+      ok?: boolean;
       suiteState?: SuiteStatePayload;
       deckState?: StudioState;
     };
+    if (!res.ok) {
+      setStatusToast(readErrorMessage(data, `Unlock & sync failed (${res.status})`));
+      return;
+    }
     if (data.suiteState) setSuiteState(data.suiteState);
     if (data.deckState) syncState(data.deckState, slideId);
     setStatusToast(`Unlocked ${slideId} & synced`);
@@ -504,12 +554,16 @@ export function App() {
               onChange={(e) => setTitleDraft(e.target.value)}
               onBlur={async () => {
                 setEditingTitle(false);
-                const res = await fetch("/api/deck/meta", {
+                const res = await studioFetch("/api/deck/meta", {
                   method: "POST",
-                  headers: { "Content-Type": "application/json" },
                   body: JSON.stringify({ title: titleDraft }),
                 });
-                syncState((await res.json()) as StudioState);
+                const data = (await res.json().catch(() => ({}))) as StudioState;
+                if (!res.ok) {
+                  setStatusToast(readErrorMessage(data, `Rename failed (${res.status})`));
+                  return;
+                }
+                syncState(data);
               }}
               onKeyDown={(e) => {
                 if (e.key === "Enter") (e.target as HTMLInputElement).blur();
@@ -694,12 +748,15 @@ export function App() {
                   style={{ fontSize: 10, padding: "4px 6px", justifyContent: "center" }}
                   onClick={async () => {
                     setShowAddSlideMenu(false);
-                    const res = await fetch("/api/slides", {
+                    const res = await studioFetch("/api/slides", {
                       method: "POST",
-                      headers: buildStudioHeaders(byokConfig),
                       body: JSON.stringify({ archetype: arch, afterSlideId: selectedId }),
                     });
-                    const data = (await res.json()) as StudioState & { createdId?: string };
+                    const data = (await res.json().catch(() => ({}))) as StudioState & { createdId?: string };
+                    if (!res.ok) {
+                      setStatusToast(readErrorMessage(data, `Add slide failed (${res.status})`));
+                      return;
+                    }
                     syncState(data, data.createdId);
                     setStatusToast(`Added ${arch} slide`);
                   }}
@@ -789,11 +846,14 @@ export function App() {
                           className="forma-btn"
                           onClick={async (e) => {
                             e.stopPropagation();
-                            const res = await fetch(`/api/slides/${encodeURIComponent(s.id)}/duplicate`, {
+                            const res = await studioFetch(`/api/slides/${encodeURIComponent(s.id)}/duplicate`, {
                               method: "POST",
-                              headers: buildStudioHeaders(byokConfig),
                             });
-                            const data = (await res.json()) as StudioState & { createdId?: string };
+                            const data = (await res.json().catch(() => ({}))) as StudioState & { createdId?: string };
+                            if (!res.ok) {
+                              setStatusToast(readErrorMessage(data, `Duplicate failed (${res.status})`));
+                              return;
+                            }
                             syncState(data, data.createdId);
                             setStatusToast(`Duplicated ${s.id}`);
                           }}
@@ -807,11 +867,14 @@ export function App() {
                             className="forma-btn"
                             onClick={async (e) => {
                               e.stopPropagation();
-                              const res = await fetch(`/api/slides/${encodeURIComponent(s.id)}`, {
+                              const res = await studioFetch(`/api/slides/${encodeURIComponent(s.id)}`, {
                                 method: "DELETE",
-                                headers: buildStudioHeaders(byokConfig),
                               });
-                              const data = (await res.json()) as StudioState;
+                              const data = (await res.json().catch(() => ({}))) as StudioState;
+                              if (!res.ok) {
+                                setStatusToast(readErrorMessage(data, `Delete failed (${res.status})`));
+                                return;
+                              }
                               syncState(data);
                               setStatusToast(`Deleted ${s.id}`);
                             }}
@@ -1002,20 +1065,21 @@ export function App() {
                     onClick={async () => {
                       const cur = inlineEdit;
                       setInlineEdit(null);
-                      const res = await fetch(`/api/slides/${encodeURIComponent(cur.slideId)}`, {
+                      const res = await studioFetch(`/api/slides/${encodeURIComponent(cur.slideId)}`, {
                         method: "PATCH",
-                        headers: buildStudioHeaders(byokConfig),
                         body: JSON.stringify({
                           expectedRevision: state?.revision,
                           origin: "human",
                           ops: [{ kind: "patch-slot", slotPath: cur.slotPath, rawTemplate: cur.draft }],
                         }),
                       });
-                      const data = (await res.json()) as StudioState;
-                      if (res.ok) {
-                        syncState(data, cur.slideId);
-                        setStatusToast(`Saved ${cur.slotPath}`);
+                      const data = (await res.json().catch(() => ({}))) as StudioState;
+                      if (!res.ok) {
+                        setStatusToast(readErrorMessage(data, `Save failed (${res.status})`));
+                        return;
                       }
+                      syncState(data, cur.slideId);
+                      setStatusToast(`Saved ${cur.slotPath}`);
                     }}
                   >
                     Save
@@ -1276,9 +1340,8 @@ export function App() {
                   value={selectedSlide.motion?.transition ?? "none"}
                   disabled={selectedSlide.lockedByHuman}
                   onChange={async (e) => {
-                    const res = await fetch(`/api/slide/${encodeURIComponent(selectedSlide.id)}`, {
+                    const res = await studioFetch(`/api/slide/${encodeURIComponent(selectedSlide.id)}`, {
                       method: "PUT",
-                      headers: { "Content-Type": "application/json" },
                       body: JSON.stringify({
                         motion: {
                           transition: e.target.value,
@@ -1286,7 +1349,12 @@ export function App() {
                         },
                       }),
                     });
-                    syncState((await res.json()) as StudioState, selectedSlide.id);
+                    const data = (await res.json().catch(() => ({}))) as StudioState;
+                    if (!res.ok) {
+                      setStatusToast(readErrorMessage(data, `Transition update failed (${res.status})`));
+                      return;
+                    }
+                    syncState(data, selectedSlide.id);
                   }}
                   className="forma-btn"
                 >
@@ -1302,9 +1370,8 @@ export function App() {
                   value={selectedSlide.morphFrom ?? ""}
                   disabled={selectedSlide.lockedByHuman}
                   onChange={async (e) => {
-                    const res = await fetch(`/api/slide/${encodeURIComponent(selectedSlide.id)}`, {
+                    const res = await studioFetch(`/api/slide/${encodeURIComponent(selectedSlide.id)}`, {
                       method: "PUT",
-                      headers: { "Content-Type": "application/json" },
                       body: JSON.stringify({
                         morphFrom: e.target.value || null,
                         motion: {
@@ -1313,7 +1380,12 @@ export function App() {
                         },
                       }),
                     });
-                    syncState((await res.json()) as StudioState, selectedSlide.id);
+                    const data = (await res.json().catch(() => ({}))) as StudioState;
+                    if (!res.ok) {
+                      setStatusToast(readErrorMessage(data, `Morph update failed (${res.status})`));
+                      return;
+                    }
+                    syncState(data, selectedSlide.id);
                   }}
                   className="forma-btn"
                 >

@@ -103,7 +103,7 @@ declare const forma: {
   sheets: {
     createWorkbook(spec: {
       title: string;
-      combo?: "emerald-executive"|"wall-street-model"|"swiss-clean"|"obsidian-ledger"|"boardroom-financial"|"ops-warroom";
+      combo?: "emerald-executive"|"wall-street-model"|"swiss-clean"|"obsidian-ledger"|"boardroom-financial"|"ops-warroom"|"swiss-editorial-sheet"|"ib-navy-model";
       sheets: Array<
         | { name: string; mode?: "native"; hideGridlines?: boolean; freeze?: string; printArea?: string; lockedRanges?: string[]; cellOverrides?: Record<string, string|number|boolean|null>; blocks: Array<
             | { kind: "kpi-banner"; items: Array<{ label: string; formula?: string; value?: string|number; format?: "currency"|"currency_k"|"currency_m"|"percent"|"integer"|"decimal"|"multiple"; delta?: string }> }
@@ -193,10 +193,10 @@ export const SUITE_CONTRACT = `
 // FORMA SUITE v0.3.5 (v0.4 Craft) - ONE execute() builds Sheets + Links + Slides. Sync erasable TS only.
 // MANDATORY ORDER: project.setOutputs -> sheets.createWorkbook -> links.publish* -> createDeck -> links.sync()
 declare const forma: {
-  project: { setOutputs(o:{workbook?:string;deck?:string}):any; getOutputs():any; get():any };
-  sheets: { createWorkbook(spec:any):any; patchCells(sheet:string,updates:Record<string,string|number>):void; lockRange(sheet:string,rangeOrSemanticRef:string,locked?:boolean):void; applyCombo(id:string):any; audit():any };
-  links: { publishScalar(key:string,ref:{sheet:string;cell:string;formatType?:string}):void; publishSeries(key:string,ref:{sheet:string;range:string;numberFormat?:string}):void; sync():any; list():any[] };
-  createDeck(spec:any):any; lockSlide(slideId:string,locked?:boolean):void; applyCombo?(id:string):any;
+  project: { setOutputs(o:{workbook?:string;deck?:string}):{workbook?:string;deck?:string}; getOutputs():{workbook?:string;deck?:string}; get():{name:string;sheets:string[];slides:string[];linkKeys:string[]}|null };
+  sheets: { createWorkbook(spec:{title:string;combo?:string;sheets:Array<Record<string,unknown>>}):{ok:boolean;formulaCount:number}; patchCells(sheet:string,updates:Record<string,string|number>):void; lockRange(sheet:string,rangeOrSemanticRef:string,locked?:boolean):void; applyCombo(id:string):{ok:boolean}; audit():{ok:boolean;formulaCount:number} };
+  links: { publishScalar(key:string,ref:{sheet:string;cell:string;formatType?:string}):void; publishSeries(key:string,ref:{sheet:string;range:string;numberFormat?:string}):void; sync():{ok:boolean;changedLinks:string[]}; list():Array<Record<string,unknown>> };
+  createDeck(spec:{title:string;combo?:string;slides:Array<Record<string,unknown>>}):{ok:boolean;slideCount:number}; lockSlide(slideId:string,locked?:boolean):void; applyCombo?(id:string):{ok:boolean};
 };
 // SEMANTIC @ REFS (preferred over deprecated raw A1 coords; unknown keys fail loudly):
 //   @<AssumptionsId>.<key> | @this.<colKey> | @<TableId>.<colKey>["<rowKey>"]

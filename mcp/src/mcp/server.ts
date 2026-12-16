@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
@@ -35,12 +35,12 @@ export {
 export { preflightExecuteArgs } from "./preflight.js";
 
 const FORMA_SKILL_MARKDOWN = `
-# Forma v0.2 Rules
-1. Build new decks in 1 single \`forma.createDeck({ title, combo, slides })\` call via \`execute()\`.
-2. Always pick a \`combo\` preset instead of manual hex colors.
-3. Mix \`bento\` and \`diagram\` on >= 40% of slides with semantic \`icon\` names.
-4. Chain related beats with \`morphFrom\` and matching \`morphKey\`.
-5. Never invent raw coordinates; Forma handles layout, auto-heal, and OOXML motion.
+# Forma v0.5 Suite Rules
+1. Call \`describe("suite")\` once, then build Sheets + Links + Slides in ONE \`execute()\` call.
+2. Order: \`forma.project.setOutputs\` -> \`forma.sheets.createWorkbook\` -> \`forma.links.publish*\` -> \`forma.createDeck\` -> \`forma.links.sync()\`.
+3. Use semantic \`@\` refs in Sheets and \`{{links.key}}\` / \`dataLink\` in Slides; never copy or hardcode calculated numbers.
+4. Pick a suite \`combo\` preset instead of manual hex colors; mix \`canvas\`, \`bento\`, and \`diagram\` with \`morphFrom\`/\`morphKey\`.
+5. Never invent raw coordinates or mutate \`lockedByHuman\`/\`lockedRanges\` targets; Forma handles layout, auto-heal, and OOXML safety.
 `.trim();
 
 function loadDeckAndSources(projectDir: string, deckRelPath = "deck.forma.json") {
@@ -93,12 +93,46 @@ function parsePortFlag(argv: string[]): number {
   return 3333;
 }
 
+function isMainEntrypoint(): boolean {
+  const argv1 = process.argv[1];
+  if (!argv1) return false;
+  const norm = (p: string) => (process.platform === "win32" ? p.toLowerCase() : p);
+  const selfPath = fileURLToPath(import.meta.url);
+  if (norm(path.resolve(argv1)) === norm(selfPath)) return true;
+  try {
+    return fs.existsSync(argv1) && norm(fs.realpathSync(argv1)) === norm(fs.realpathSync(selfPath));
+  } catch {
+    return false;
+  }
+}
+
+export function resolveContainedOutputPath(dir: string, rel: string): string {
+  const trimmed = rel.trim();
+  if (
+    !trimmed ||
+    trimmed.includes("\0") ||
+    /^[a-zA-Z]:/.test(trimmed) ||
+    path.isAbsolute(trimmed) ||
+    trimmed.startsWith("/") ||
+    trimmed.startsWith("\\")
+  ) {
+    throw new Error(`Unsafe output path rejected: ${rel}`);
+  }
+  const base = path.resolve(dir);
+  const resolved = path.resolve(base, trimmed);
+  if (resolved === base || !resolved.startsWith(base + path.sep)) {
+    throw new Error(`Output path escapes projectDir: ${rel}`);
+  }
+  return resolved;
+}
+
+const isMain = isMainEntrypoint();
 const argv = process.argv.slice(2);
-if (argv.includes("--version") || argv.includes("-v")) {
+if (isMain && (argv.includes("--version") || argv.includes("-v"))) {
   process.stdout.write(`forma-mcp ${PACKAGE_VERSION}\n`);
   process.exit(0);
 }
-if (argv.includes("--help") || argv.includes("-h")) {
+if (isMain && (argv.includes("--help") || argv.includes("-h"))) {
   process.stdout.write(
     [
       `forma-mcp v${PACKAGE_VERSION} — Forma Suite MCP Server (Slides + Sheets + Links)`,
@@ -376,10 +410,17 @@ server.tool(
     let workbookFontFamily: string | undefined;
     let verifiedBy: "forma-sheets-cli" | "static-fallback" | undefined;
     if (result.workbook && result.compiledSheets) {
-      writeFileAtomicSync(bookPath, JSON.stringify(result.workbook, null, 2));
       const xlsxRel =
         effectiveOutputs?.workbook ?? manifest?.artifacts.sheets[0]?.exportPath ?? "book.xlsx";
-      xlsxOut = path.resolve(dir, xlsxRel);
+      try {
+        xlsxOut = resolveContainedOutputPath(dir, xlsxRel);
+      } catch (err) {
+        return {
+          isError: true,
+          content: [{ type: "text", text: JSON.stringify({ ok: false, error: err instanceof Error ? err.message : String(err) }, null, 2) }],
+        };
+      }
+      writeFileAtomicSync(bookPath, JSON.stringify(result.workbook, null, 2));
       const prevBytes = fs.existsSync(xlsxOut) ? new Uint8Array(fs.readFileSync(xlsxOut)) : undefined;
       const adapter = createSheetEngineAdapter();
       const sheetRes = await adapter.runBatch(result.compiledSheets.commands, xlsxOut, {
@@ -452,10 +493,17 @@ server.tool(
     let motionMatchedShapes = 0;
     let exportedChartPartNames: string[] | undefined;
     if (exportPptx && result.compileDeck.slides.length > 0) {
+      const pptxRel = effectiveOutputs?.deck ?? manifest?.artifacts.slides[0]?.exportPath ?? "deck.pptx";
+      try {
+        pptxOut = resolveContainedOutputPath(dir, pptxRel);
+      } catch (err) {
+        return {
+          isError: true,
+          content: [{ type: "text", text: JSON.stringify({ ok: false, error: err instanceof Error ? err.message : String(err) }, null, 2) }],
+        };
+      }
       const adapter = new PureTsPptxAdapter();
       const exported = await adapter.exportPptx(result.compileDeck, { projectDir: dir });
-      const pptxRel = effectiveOutputs?.deck ?? manifest?.artifacts.slides[0]?.exportPath ?? "deck.pptx";
-      pptxOut = path.resolve(dir, pptxRel);
       writeFileAtomicSync(pptxOut, exported.buffer);
       motionMatchedSteps = exported.motionMatchedSteps;
       motionMatchedShapes = exported.motionMatchedShapes;
@@ -575,14 +623,33 @@ async function main(): Promise<void> {
 
   if (argv.includes("--http")) {
     const port = parsePortFlag(argv);
+    const httpToken = process.env.FORMA_MCP_TOKEN?.trim() || randomBytes(24).toString("hex");
+    const MAX_HTTP_BODY_BYTES = 4 * 1024 * 1024;
     const transport = new StreamableHTTPServerTransport({
       sessionIdGenerator: undefined,
     });
     await server.connect(transport);
     const httpServer = http.createServer(async (req, res) => {
-      res.setHeader("Access-Control-Allow-Origin", "*");
+      const host = String(req.headers.host ?? "");
+      if (!/^(127\.0\.0\.1|localhost)(:\d+)?$/i.test(host)) {
+        res.writeHead(403, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ error: "Untrusted Host header" }));
+        return;
+      }
+
+      const origin = String(req.headers.origin ?? "");
+      if (origin) {
+        if (!/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/i.test(origin)) {
+          res.writeHead(403, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ error: "Cross-origin request blocked" }));
+          return;
+        }
+        res.setHeader("Access-Control-Allow-Origin", origin);
+        res.setHeader("Vary", "Origin");
+      }
       res.setHeader("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS");
-      res.setHeader("Access-Control-Allow-Headers", "Content-Type, mcp-session-id");
+      res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization, mcp-session-id");
+
       if (req.method === "OPTIONS") {
         res.writeHead(204);
         res.end();
@@ -594,11 +661,34 @@ async function main(): Promise<void> {
         return;
       }
       if (req.url?.startsWith("/mcp")) {
+        const authHdr = String(req.headers.authorization ?? "");
+        const expectedAuth = `Bearer ${httpToken}`;
+        const authBuf = Buffer.from(authHdr, "utf-8");
+        const expBuf = Buffer.from(expectedAuth, "utf-8");
+        if (authBuf.length !== expBuf.length || !timingSafeEqual(authBuf, expBuf)) {
+          res.writeHead(401, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ error: "Unauthorized" }));
+          return;
+        }
         let body: unknown = undefined;
         if (req.method === "POST") {
+          const contentLen = Number(req.headers["content-length"] ?? 0);
+          if (Number.isFinite(contentLen) && contentLen > MAX_HTTP_BODY_BYTES) {
+            res.writeHead(413, { "Content-Type": "application/json", Connection: "close" });
+            res.end(JSON.stringify({ error: "Payload Too Large" }));
+            return;
+          }
           const chunks: Buffer[] = [];
+          let totalBytes = 0;
           for await (const chunk of req) {
-            chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+            const bufChunk = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+            totalBytes += bufChunk.byteLength;
+            if (totalBytes > MAX_HTTP_BODY_BYTES) {
+              res.writeHead(413, { "Content-Type": "application/json", Connection: "close" });
+              res.end(JSON.stringify({ error: "Payload Too Large" }));
+              return;
+            }
+            chunks.push(bufChunk);
           }
           const raw = Buffer.concat(chunks).toString("utf-8");
           if (raw.trim().length > 0) {
@@ -611,7 +701,16 @@ async function main(): Promise<void> {
             }
           }
         }
-        await transport.handleRequest(req, res, body);
+        try {
+          await transport.handleRequest(req, res, body);
+        } catch (err) {
+          if (!res.headersSent) {
+            res.writeHead(500, { "Content-Type": "application/json" });
+          }
+          if (!res.writableEnded) {
+            res.end(JSON.stringify({ error: err instanceof Error ? err.message : String(err) }));
+          }
+        }
         return;
       }
       res.writeHead(404, { "Content-Type": "application/json" });
@@ -619,6 +718,7 @@ async function main(): Promise<void> {
     });
     await new Promise<void>((resolve) => httpServer.listen(port, "127.0.0.1", resolve));
     console.error(`Forma MCP Streamable HTTP server listening at http://127.0.0.1:${port}/mcp`);
+    console.error(`Forma MCP HTTP Bearer token: ${httpToken}`);
     return;
   }
 
@@ -626,7 +726,9 @@ async function main(): Promise<void> {
   await server.connect(transport);
 }
 
-main().catch((err) => {
-  console.error("Forma MCP server fatal error:", err);
-  process.exit(1);
-});
+if (isMain) {
+  main().catch((err) => {
+    console.error("Forma MCP server fatal error:", err);
+    process.exit(1);
+  });
+}

@@ -415,12 +415,49 @@ export function evaluateFormula(
         return err ? (rawArgs[1]?.[0] ?? 0) : (flat[0] ?? 0);
       }
       case "NPV": {
-        const rate = toNum(flat[0] ?? 0);
+        if (flat.length < 2) throw new EvalRuntimeError("#VALUE!");
+        const rate = toNum(flat[0]);
+        if (!Number.isFinite(rate) || rate <= -1) throw new EvalRuntimeError("#DIV/0!", true);
         let acc = 0;
         for (let i = 1; i < flat.length; i += 1) {
           acc += toNum(flat[i]) / (1 + rate) ** i;
         }
         return acc;
+      }
+      case "IRR": {
+        const cfRaw = rawArgs[0] ?? [];
+        const cashflows = cfRaw
+          .filter(
+            (v): v is number | string =>
+              (typeof v === "number" && Number.isFinite(v)) || (typeof v === "string" && v.trim() !== ""),
+          )
+          .map((v) => toNum(v));
+        if (cashflows.length < 2) throw new EvalRuntimeError("#NUM!");
+        const hasPos = cashflows.some((c) => c > 0);
+        const hasNeg = cashflows.some((c) => c < 0);
+        if (!hasPos || !hasNeg) throw new EvalRuntimeError("#NUM!");
+        let rate = rawArgs[1]?.[0] !== undefined ? toNum(rawArgs[1][0]) : 0.1;
+        if (!Number.isFinite(rate) || rate <= -1) throw new EvalRuntimeError("#NUM!");
+        for (let iter = 0; iter < 100; iter += 1) {
+          let f = 0;
+          let df = 0;
+          for (let t = 0; t < cashflows.length; t += 1) {
+            const denom = (1 + rate) ** t;
+            if (!Number.isFinite(denom) || denom === 0) throw new EvalRuntimeError("#NUM!");
+            f += cashflows[t] / denom;
+            if (t > 0) {
+              df -= (t * cashflows[t]) / (1 + rate) ** (t + 1);
+            }
+          }
+          if (Math.abs(f) < 1e-7) {
+            return rate;
+          }
+          if (Math.abs(df) < 1e-12) throw new EvalRuntimeError("#NUM!");
+          const nextRate = rate - f / df;
+          if (!Number.isFinite(nextRate)) throw new EvalRuntimeError("#NUM!");
+          rate = nextRate <= -1 ? -0.99 : nextRate;
+        }
+        throw new EvalRuntimeError("#NUM!");
       }
       case "XLOOKUP": {
         const needle = rawArgs[0]?.[0];

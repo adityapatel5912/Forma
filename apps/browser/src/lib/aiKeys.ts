@@ -80,12 +80,36 @@ export function getSessionToken(): string {
   return (window as unknown as { __FORMA_SESSION__?: string }).__FORMA_SESSION__ ?? "";
 }
 
-export function buildStudioHeaders(byok?: AiKeyConfig): Record<string, string> {
+export function buildStudioHeaders(): Record<string, string> {
   const headers: Record<string, string> = { "Content-Type": "application/json" };
   const token = getSessionToken();
   if (token) headers["X-Forma-Session"] = token;
+  return headers;
+}
+
+export function buildDirectorHeaders(byok?: AiKeyConfig): Record<string, string> {
+  const headers = buildStudioHeaders();
   if (byok && byok.provider !== "local-deterministic" && byok.apiKey.trim()) {
     headers["X-Forma-Api-Key"] = byok.apiKey.trim();
   }
   return headers;
+}
+
+export interface StudioFetchInit extends RequestInit {
+  byok?: AiKeyConfig;
+  includeApiKey?: boolean;
+}
+
+export function studioFetch(url: string, init: StudioFetchInit = {}): Promise<Response> {
+  const { byok, includeApiKey, headers: customHeaders, ...rest } = init;
+  const method = (rest.method ?? "GET").toUpperCase();
+  if (method === "GET" || method === "HEAD") {
+    return fetch(url, { ...rest, ...(customHeaders ? { headers: customHeaders } : {}) });
+  }
+  const baseHeaders = includeApiKey ? buildDirectorHeaders(byok) : buildStudioHeaders();
+  const merged = new Headers(baseHeaders);
+  if (customHeaders) {
+    new Headers(customHeaders).forEach((value, key) => merged.set(key, value));
+  }
+  return fetch(url, { ...rest, headers: merged });
 }

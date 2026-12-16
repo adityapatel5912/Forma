@@ -109,6 +109,7 @@ export function resolveBrandAssetPath(app: string, fileName: string): string | n
 
   const here = path.dirname(fileURLToPath(import.meta.url));
   const candidates = [
+    path.resolve(here, "../../assets/brand", app, fileName),
     path.resolve(here, "../../../assets/brand", app, fileName),
     path.resolve(process.cwd(), "assets/brand", app, fileName),
     path.resolve(process.cwd(), "../assets/brand", app, fileName),

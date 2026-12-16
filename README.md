@@ -6,12 +6,12 @@
 
 <p align="center">
   <strong>AI-agent-native office files that humans can still edit.</strong><br/>
-  <strong>Forma v0.5 Suite (Run 3)</strong> unites <strong>Forma Slides</strong>, <strong>Forma Sheets</strong>, a <strong>Zero-Paywall Browser Studio</strong>, and the <strong>Global <code>forma-mcp</code> Package</strong> around <code>forma.links</code> and semantic <code>@</code> references — a zero-archaeology TypeScript + QuickJS compiler suite with editorial typography (<code>IBM Plex Serif</code> + <code>IBM Plex Sans</code> + <code>IBM Plex Mono</code>), a 12-column declarative <code>canvas</code> grid, multi-layer native <code>&lt;a:custGeom&gt;</code> vectors, <code>flowSpec</code> diagrams, merged Sheets KPI grids, live MIT DAG formula evaluation, browser-memory BYOK AI keys, and host-enforced locks.
+  <strong>Forma v0.5 Suite (v0.5.2)</strong> unites <strong>Forma Slides</strong>, <strong>Forma Sheets</strong>, a <strong>Zero-Paywall Browser Studio</strong>, and the <strong>Global <code>forma-mcp</code> Package</strong> around <code>forma.links</code> and semantic <code>@</code> references — a zero-archaeology TypeScript + QuickJS compiler suite with editorial typography (<code>IBM Plex Serif</code> + <code>IBM Plex Sans</code> + <code>IBM Plex Mono</code>), a 12-column declarative <code>canvas</code> grid, multi-layer native <code>&lt;a:custGeom&gt;</code> vectors, <code>flowSpec</code> diagrams, merged Sheets KPI grids, live MIT DAG formula evaluation, browser-memory BYOK AI keys, and host-enforced locks.
 </p>
 
 <p align="center">
   <a href="https://www.npmjs.com/package/forma-mcp"><img alt="npm version" src="https://img.shields.io/npm/v/forma-mcp?style=flat-square&color=cb3837" /></a>
-  <img alt="Vitest 84/84 passing" src="https://img.shields.io/badge/tests-84%2F84%20passing-16A34A?style=flat-square" />
+  <img alt="Vitest 89/89 passing" src="https://img.shields.io/badge/tests-89%2F89%20passing-16A34A?style=flat-square" />
   <a href="https://github.com/adityapatel5912/Forma/blob/main/LICENSE"><img alt="License" src="https://img.shields.io/github/license/adityapatel5912/Forma?style=flat-square&color=green" /></a>
   <img alt="Node.js 22.18+" src="https://img.shields.io/badge/node-22.18%2B-339933?style=flat-square&logo=nodedotjs&logoColor=white" />
   <img alt="MCP Code Mode" src="https://img.shields.io/badge/MCP-Code%20Mode-6e56cf?style=flat-square" />
@@ -419,7 +419,7 @@ Forma/
 │   ├── Benchmark Sheets/               # OpenCode v0.3 forensic friction report driving v0.3.1
 │   └── lock-slides-regression.mjs      # v0.2 Slides artifact & test regression lock verifier
 ├── engine/
-│   ├── slides/                         # Pre-built forma-slides.exe + forma-slides-cli.exe
+│   ├── slides/                         # Cloud-built forma-slides.exe + forma-slides-cli.exe drop-in target
 │   ├── slides-src/                     # Rebranded DeckCraft Rust workspace
 │   ├── sheets/                         # Cloud-built forma-sheets.exe + forma-sheets-cli.exe drop-in target
 │   └── sheets-patch/                   # Surgical CI icon & string rebrand scripts for GridCraft
@@ -431,7 +431,7 @@ Forma/
     ├── src/mcp/                        # Zero-archaeology describe()/execute() MCP server & pre-flight guard
     ├── src/daemon/                     # Unified warm HTTP/WS Studio daemon & AI Director
     ├── src/cli/                        # forma init / build / restyle / sync / diff / bench / serve
-    └── src/__tests__/                  # 22 Vitest suites (84 tests) incl. phase11-v04-craft & phase12-studio-v05
+    └── src/__tests__/                  # 23 Vitest suites (89 tests) incl. phase12-studio-v05 & phase13-v052-hardening
 ```
 
 ---

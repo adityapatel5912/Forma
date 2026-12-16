@@ -1,8 +1,11 @@
 {
   "name": "forma-mcp",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "description": "AI-agent-native Office suite MCP server & CLI (Forma Slides + Forma Sheets + Forma Links + Browser Studio)",
   "license": "MIT",
+  "engines": {
+    "node": ">=22.18.0"
+  },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/adityapatel5912/Forma.git",
@@ -33,6 +36,8 @@
     "!dist/__tests__/**",
     "!dist/**/*.map",
     "assets/fonts/*.ttf",
+    "assets/brand/**/*.png",
+    "spec/*.json",
     "LICENSE",
     "NOTICE",
     "README.md"

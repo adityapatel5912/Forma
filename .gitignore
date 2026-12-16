@@ -43,6 +43,7 @@ backups/
 
 # Prepared npm package staging & tarballs
 mcp/assets/
+mcp/spec/
 mcp/LICENSE
 mcp/NOTICE
 *.tgz

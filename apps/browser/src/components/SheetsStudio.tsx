@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { buildStudioHeaders, type AiKeyConfig } from "../lib/aiKeys.js";
+import { studioFetch, type AiKeyConfig } from "../lib/aiKeys.js";
 import type {
   GridCellSnapshot,
   SheetChartSnapshot,
@@ -195,14 +195,17 @@ export function SheetsStudio({ state, byokConfig, onChangeByok, onUpdateState, o
   };
 
   const handleSheetMutate = async (op: Record<string, unknown>, force = false) => {
-    const res = await fetch("/api/sheets/mutate", {
+    const res = await studioFetch("/api/sheets/mutate", {
       method: "POST",
-      headers: buildStudioHeaders(byokConfig),
       body: JSON.stringify({ op, force }),
     });
-    const data = await res.json();
+    const data = await res.json().catch(() => ({}));
     if (!res.ok || !data.ok) {
-      onToast(data.error?.message ?? "Mutation blocked");
+      onToast(
+        typeof data.error === "string"
+          ? data.error
+          : (data.error?.message ?? `Mutation blocked (${res.status})`),
+      );
       return;
     }
     if (data.sheetsState) onUpdateState(data.sheetsState as SheetsStatePayload);
@@ -215,30 +218,37 @@ export function SheetsStudio({ state, byokConfig, onChangeByok, onUpdateState, o
     const bytes = new Uint8Array(buf);
     let bin = "";
     for (let i = 0; i < bytes.length; i += 1) bin += String.fromCharCode(bytes[i]);
-    const res = await fetch("/api/sheets/import", {
+    const res = await studioFetch("/api/sheets/import", {
       method: "POST",
-      headers: buildStudioHeaders(byokConfig),
       body: JSON.stringify({ fileName: file.name, base64: btoa(bin) }),
     });
-    const data = (await res.json()) as { ok: boolean; warnings?: string[]; sheetsState?: SheetsStatePayload };
-    if (data.ok && data.sheetsState) {
-      onUpdateState(data.sheetsState);
-      onToast(data.warnings?.length ? `Imported ${file.name} (${data.warnings.length} notes)` : `Imported ${file.name}`);
+    const data = (await res.json().catch(() => ({}))) as {
+      ok?: boolean;
+      warnings?: string[];
+      sheetsState?: SheetsStatePayload;
+      error?: string | { message?: string };
+    };
+    if (!res.ok || !data.ok || !data.sheetsState) {
+      const msg = typeof data.error === "string" ? data.error : data.error?.message;
+      onToast(msg ?? `Import failed (${res.status})`);
+      return;
     }
+    onUpdateState(data.sheetsState);
+    onToast(data.warnings?.length ? `Imported ${file.name} (${data.warnings.length} notes)` : `Imported ${file.name}`);
   };
 
   const handleCommitCell = async () => {
     if (!activeGrid) return;
     const raw = formulaDraft.trim();
     const numeric = raw !== "" && !raw.startsWith("=") && Number.isFinite(Number(raw)) ? Number(raw) : raw;
-    const res = await fetch("/api/sheets/cell", {
+    const res = await studioFetch("/api/sheets/cell", {
       method: "POST",
-      headers: buildStudioHeaders(byokConfig),
       body: JSON.stringify({ sheet: activeGrid.name, cell: selectedCell, value: numeric }),
     });
-    const data = await res.json();
+    const data = await res.json().catch(() => ({}));
     if (!res.ok) {
-      onToast(data.error ?? "Cell locked by human");
+      const msg = typeof data.error === "string" ? data.error : data.error?.message;
+      onToast(msg ?? "Cell locked by human");
       return;
     }
     onUpdateState(data as SheetsStatePayload);
@@ -249,19 +259,22 @@ export function SheetsStudio({ state, byokConfig, onChangeByok, onUpdateState, o
   const handleToggleCellOrTabLock = async () => {
     if (!activeGrid) return;
     const isLocked = cellData?.locked || activeGrid.lockedByHuman;
-    const res = await fetch("/api/sheets/lock", {
+    const res = await studioFetch("/api/sheets/lock", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         sheet: activeGrid.name,
         range: selectedCell,
         locked: !isLocked,
       }),
     });
-    if (res.ok) {
-      onUpdateState((await res.json()) as SheetsStatePayload);
-      onToast(!isLocked ? `Locked ${activeGrid.name}!${selectedCell}` : `Unlocked ${activeGrid.name}!${selectedCell}`);
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const msg = typeof data.error === "string" ? data.error : data.error?.message;
+      onToast(msg ?? `Lock toggle failed (${res.status})`);
+      return;
     }
+    onUpdateState(data as SheetsStatePayload);
+    onToast(!isLocked ? `Locked ${activeGrid.name}!${selectedCell}` : `Unlocked ${activeGrid.name}!${selectedCell}`);
   };
 
   const handlePreviewCombo = async (comboId: string | null) => {
@@ -269,42 +282,53 @@ export function SheetsStudio({ state, byokConfig, onChangeByok, onUpdateState, o
       setPreviewCombo(null);
       return;
     }
-    const res = await fetch("/api/sheets/combo", {
+    const res = await studioFetch("/api/sheets/combo", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ comboId, preview: true }),
     });
-    if (res.ok) {
-      setPreviewCombo((await res.json()) as SheetsStatePayload);
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const msg = typeof data.error === "string" ? data.error : data.error?.message;
+      onToast(msg ?? `Combo preview failed (${res.status})`);
+      return;
     }
+    setPreviewCombo(data as SheetsStatePayload);
   };
 
   const handleApplyCombo = async (comboId: string) => {
     setPreviewCombo(null);
     setShowComboGallery(false);
-    const res = await fetch("/api/sheets/combo", {
+    const res = await studioFetch("/api/sheets/combo", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ comboId, preview: false }),
     });
-    if (res.ok) {
-      onUpdateState((await res.json()) as SheetsStatePayload);
-      onToast(`Applied ${comboId} Sheet Combo`);
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const msg = typeof data.error === "string" ? data.error : data.error?.message;
+      onToast(msg ?? `Combo apply failed (${res.status})`);
+      return;
     }
+    onUpdateState(data as SheetsStatePayload);
+    onToast(`Applied ${comboId} Sheet Combo`);
   };
 
   const handleExportXlsx = async () => {
-    const res = await fetch("/api/sheets/export", { method: "POST" });
-    const data = (await res.json()) as { ok: boolean; verifiedBy?: string; error?: string };
-    if (data.ok) {
-      onToast(`Exported .xlsx (${data.verifiedBy ?? "verified"})`);
-      const a = document.createElement("a");
-      a.href = "/api/sheets/export/download";
-      a.download = "model.xlsx";
-      a.click();
-    } else {
-      onToast(`Export failed: ${data.error}`);
+    const res = await studioFetch("/api/sheets/export", { method: "POST" });
+    const data = (await res.json().catch(() => ({}))) as {
+      ok?: boolean;
+      verifiedBy?: string;
+      error?: string | { message?: string };
+    };
+    if (!res.ok || !data.ok) {
+      const msg = typeof data.error === "string" ? data.error : data.error?.message;
+      onToast(`Export failed: ${msg ?? `HTTP ${res.status}`}`);
+      return;
     }
+    onToast(`Exported .xlsx (${data.verifiedBy ?? "verified"})`);
+    const a = document.createElement("a");
+    a.href = "/api/sheets/export/download";
+    a.download = "model.xlsx";
+    a.click();
   };
 
   const handleRunDirector = async (customPrompt?: string) => {
@@ -312,9 +336,10 @@ export function SheetsStudio({ state, byokConfig, onChangeByok, onUpdateState, o
     if (!text || running) return;
     setRunning(true);
     try {
-      const res = await fetch("/api/sheets/director", {
+      const res = await studioFetch("/api/sheets/director", {
         method: "POST",
-        headers: buildStudioHeaders(byokConfig),
+        includeApiKey: true,
+        byok: byokConfig,
         body: JSON.stringify({
           prompt: text,
           comboId: state.combo.id,
@@ -324,13 +349,19 @@ export function SheetsStudio({ state, byokConfig, onChangeByok, onUpdateState, o
           baseUrl: byokConfig.baseUrl,
         }),
       });
-      const data = (await res.json()) as {
-        ok: boolean;
-        execution: SheetExecutionRecord;
-        sheetsState: SheetsStatePayload;
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        execution?: SheetExecutionRecord;
+        sheetsState?: SheetsStatePayload;
+        error?: string | { message?: string };
       };
+      if (!res.ok) {
+        const msg = typeof data.error === "string" ? data.error : data.error?.message;
+        onToast(msg ?? `Director request failed (${res.status})`);
+        return;
+      }
       if (data.execution) {
-        setExecutions((prev) => [...prev, data.execution]);
+        setExecutions((prev) => [...prev, data.execution!]);
       }
       if (data.sheetsState) {
         onUpdateState(data.sheetsState);
@@ -345,8 +376,16 @@ export function SheetsStudio({ state, byokConfig, onChangeByok, onUpdateState, o
   };
 
   const handleRevert = async () => {
-    const res = await fetch("/api/sheets/revert", { method: "POST" });
-    const data = (await res.json()) as SheetsStatePayload & { ok: boolean };
+    const res = await studioFetch("/api/sheets/revert", { method: "POST" });
+    const data = (await res.json().catch(() => ({}))) as SheetsStatePayload & {
+      ok?: boolean;
+      error?: string | { message?: string };
+    };
+    if (!res.ok) {
+      const msg = typeof data.error === "string" ? data.error : data.error?.message;
+      onToast(msg ?? `Revert failed (${res.status})`);
+      return;
+    }
     if (data.ok) {
       onUpdateState(data);
       onToast("Reverted last Sheets edit");

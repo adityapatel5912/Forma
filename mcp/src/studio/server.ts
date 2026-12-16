@@ -13,6 +13,7 @@ import {
   type ComboPreset,
 } from "../core/slides/combos/index.js";
 import { warmUpFormaRuntime } from "../daemon/index.js";
+import { resolveFontsDir } from "../core/shared/fonts.js";
 import { ingestSourceDocument, loadCachedSourcesSync } from "../core/shared/ingest.js";
 import { lintDeck, type LintResult } from "../core/slides/linter.js";
 import { autoHealDeck } from "../core/slides/normalizer/index.js";
@@ -62,27 +63,54 @@ function computeRevision(payload: unknown): string {
   return crypto.createHash("sha256").update(JSON.stringify(payload)).digest("hex").slice(0, 16);
 }
 
-function resolveFontsAssetDir(): string | null {
-  const here = path.dirname(fileURLToPath(import.meta.url));
-  const candidates = [
-    path.resolve(here, "../../../assets/fonts"),
-    path.resolve(process.cwd(), "assets/fonts"),
-    path.resolve(process.cwd(), "../assets/fonts"),
-  ];
-  for (const p of candidates) {
-    if (fs.existsSync(p) && fs.statSync(p).isDirectory()) return p;
+const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
+class PayloadTooLargeError extends Error {
+  constructor(maxBytes: number) {
+    super(`Payload Too Large (limit ${maxBytes} bytes)`);
+    this.name = "PayloadTooLargeError";
   }
-  return null;
+}
+
+function safeEqualStrings(a: string, b: string): boolean {
+  const bufA = Buffer.from(a, "utf-8");
+  const bufB = Buffer.from(b, "utf-8");
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
+function writeFileAtomicSync(targetPath: string, data: string | Uint8Array): void {
+  const resolved = path.resolve(targetPath);
+  fs.mkdirSync(path.dirname(resolved), { recursive: true });
+  const tmpPath = path.join(
+    path.dirname(resolved),
+    `.${path.basename(resolved)}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 6)}.tmp`,
+  );
+  fs.writeFileSync(tmpPath, data);
+  try {
+    fs.renameSync(tmpPath, resolved);
+  } catch (err) {
+    try {
+      fs.unlinkSync(tmpPath);
+    } catch {
+      // ignore cleanup failure
+    }
+    throw err;
+  }
 }
 
 function setNestedSlotValue(target: Record<string, unknown>, slotPath: string, value: string): boolean {
-  const clean = slotPath.replace(/^slots\./, "");
+  const clean = slotPath.replace(/^slots\./, "").trim();
+  if (!clean) return false;
   const parts: Array<string | number> = [];
   for (const seg of clean.split(".")) {
+    if (!seg) return false;
     const arrMatch = /^([a-zA-Z0-9_]+)\[(\d+)\]$/.exec(seg);
     if (arrMatch) {
+      if (FORBIDDEN_KEYS.has(arrMatch[1])) return false;
       parts.push(arrMatch[1], Number.parseInt(arrMatch[2], 10));
     } else {
+      if (FORBIDDEN_KEYS.has(seg)) return false;
       parts.push(seg);
     }
   }
@@ -90,15 +118,37 @@ function setNestedSlotValue(target: Record<string, unknown>, slotPath: string, v
   let cur: unknown = target;
   for (let i = 0; i < parts.length - 1; i += 1) {
     const key = parts[i];
+    if (typeof key === "string" && FORBIDDEN_KEYS.has(key)) return false;
     if (cur && typeof cur === "object") {
-      cur = (cur as Record<string | number, unknown>)[key];
+      if (Array.isArray(cur)) {
+        if (typeof key !== "number" || !Number.isInteger(key) || key < 0 || key >= cur.length) {
+          return false;
+        }
+        cur = cur[key];
+      } else {
+        const keyStr = String(key);
+        if (!Object.prototype.hasOwnProperty.call(cur, keyStr)) return false;
+        cur = (cur as Record<string, unknown>)[keyStr];
+      }
     } else {
       return false;
     }
   }
   const leaf = parts[parts.length - 1];
+  if (typeof leaf === "string" && FORBIDDEN_KEYS.has(leaf)) return false;
   if (cur && typeof cur === "object") {
-    (cur as Record<string | number, unknown>)[leaf] = value;
+    if (Array.isArray(cur)) {
+      if (typeof leaf !== "number" || !Number.isInteger(leaf) || leaf < 0 || leaf >= cur.length) {
+        return false;
+      }
+      cur[leaf] = value;
+      return true;
+    }
+    const leafStr = String(leaf);
+    if (!Object.prototype.hasOwnProperty.call(cur, leafStr) && leafStr in Object.prototype) {
+      return false;
+    }
+    (cur as Record<string, unknown>)[leafStr] = value;
     return true;
   }
   return false;
@@ -111,12 +161,39 @@ interface HistorySnapshot {
   deck: DeckDocument;
 }
 
-function readBody(req: http.IncomingMessage): Promise<string> {
+function readBody(req: http.IncomingMessage, maxBytes = 10 * 1024 * 1024): Promise<string> {
   return new Promise((resolve, reject) => {
+    const lenHdr = req.headers["content-length"];
+    if (lenHdr && Number(lenHdr) > maxBytes) {
+      req.pause();
+      reject(new PayloadTooLargeError(maxBytes));
+      return;
+    }
     const chunks: Buffer[] = [];
-    req.on("data", (c: Buffer) => chunks.push(c));
-    req.on("end", () => resolve(Buffer.concat(chunks).toString("utf-8")));
-    req.on("error", reject);
+    let totalBytes = 0;
+    let settled = false;
+    req.on("data", (c: Buffer) => {
+      if (settled) return;
+      totalBytes += c.byteLength;
+      if (totalBytes > maxBytes) {
+        settled = true;
+        chunks.length = 0;
+        req.pause();
+        reject(new PayloadTooLargeError(maxBytes));
+        return;
+      }
+      chunks.push(c);
+    });
+    req.on("end", () => {
+      if (settled) return;
+      settled = true;
+      resolve(Buffer.concat(chunks).toString("utf-8"));
+    });
+    req.on("error", (err) => {
+      if (settled) return;
+      settled = true;
+      reject(err);
+    });
   });
 }
 
@@ -143,6 +220,7 @@ function loadOrCreateDeck(projectDir: string): { deckPath: string; deck: DeckDoc
 function loadDesignTokens(): unknown {
   const here = path.dirname(fileURLToPath(import.meta.url));
   const candidates = [
+    path.resolve(here, "../../spec/forma-tokens.json"),
     path.resolve(here, "../../../spec/forma-tokens.json"),
     path.resolve(process.cwd(), "spec/forma-tokens.json"),
     path.resolve(process.cwd(), "../spec/forma-tokens.json"),
@@ -155,6 +233,7 @@ function loadDesignTokens(): unknown {
     }
   }
   const suiteCandidates = [
+    path.resolve(here, "../../spec/forma-suite-tokens.json"),
     path.resolve(here, "../../../spec/forma-suite-tokens.json"),
     path.resolve(process.cwd(), "spec/forma-suite-tokens.json"),
     path.resolve(process.cwd(), "../spec/forma-suite-tokens.json"),
@@ -488,7 +567,10 @@ export async function startStudioServer(
 
   const here = path.dirname(fileURLToPath(import.meta.url));
   const distStudio = path.resolve(here, "../../dist/studio-ui");
-  const fontsDir = resolveFontsAssetDir();
+  const resolvedFontsDir = resolveFontsDir();
+  const fontsDir = fs.existsSync(resolvedFontsDir) && fs.statSync(resolvedFontsDir).isDirectory()
+    ? resolvedFontsDir
+    : null;
   const sessionToken = crypto.randomBytes(24).toString("hex");
   const historyStack: HistorySnapshot[] = [];
   const redoStack: HistorySnapshot[] = [];
@@ -541,16 +623,16 @@ export async function startStudioServer(
         res.end(JSON.stringify({ error: { code: "INVALID_SESSION_TOKEN", message: "Untrusted Host header", recoverable: false } }));
         return;
       }
-      if (req.method !== "GET" && req.method !== "HEAD") {
+      if (req.method !== "GET" && req.method !== "HEAD" && req.method !== "OPTIONS") {
         const origin = String(req.headers.origin ?? "");
-        if (origin) {
-          if (!/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/i.test(origin)) {
-            res.writeHead(403, { "Content-Type": "application/json" });
-            res.end(JSON.stringify({ error: { code: "INVALID_SESSION_TOKEN", message: "Cross-origin request blocked", recoverable: false } }));
-            return;
-          }
+        if (origin && !/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/i.test(origin)) {
+          res.writeHead(403, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ error: { code: "INVALID_SESSION_TOKEN", message: "Cross-origin request blocked", recoverable: false } }));
+          return;
+        }
+        if (urlPath.startsWith("/api/")) {
           const hdrToken = String(req.headers["x-forma-session"] ?? "");
-          if (hdrToken !== sessionToken) {
+          if (!safeEqualStrings(hdrToken, sessionToken)) {
             res.writeHead(403, { "Content-Type": "application/json" });
             res.end(JSON.stringify({ error: { code: "INVALID_SESSION_TOKEN", message: "Missing or invalid X-Forma-Session token", recoverable: true } }));
             return;
@@ -629,8 +711,7 @@ export async function startStudioServer(
             return { status: 400, payload: { ok: false, error: { code: resMut.errorCode, message: resMut.message, recoverable: true, impactedLinks: resMut.impactedRefs } } };
           }
           pushSheetHistory(`Sheets ${body.op.kind}`, workbook);
-          fs.mkdirSync(path.dirname(bookPath), { recursive: true });
-          fs.writeFileSync(bookPath, JSON.stringify(resMut.workbook, null, 2) + "\n", "utf-8");
+          writeFileAtomicSync(bookPath, JSON.stringify(resMut.workbook, null, 2) + "\n");
           let syncReport: unknown;
           const manifest = loadProjectManifest(projectDir);
           if (manifest) {
@@ -722,17 +803,19 @@ export async function startStudioServer(
             ],
           });
         }
-        const { bookPath, workbook } = loadOrCreateWorkbook(projectDir);
-        pushSheetHistory("Import .xlsx", workbook);
-        const imported: WorkbookSpec = {
-          title: (body.fileName ?? "Imported Workbook").replace(/\.xlsx$/i, ""),
-          combo: workbook.combo,
-          sheets: sheets.length > 0 ? sheets : workbook.sheets,
-        };
-        fs.mkdirSync(path.dirname(bookPath), { recursive: true });
-        fs.writeFileSync(bookPath, JSON.stringify(imported, null, 2) + "\n", "utf-8");
+        const payload = await withMutationLock(async () => {
+          const { bookPath, workbook } = loadOrCreateWorkbook(projectDir);
+          pushSheetHistory("Import .xlsx", workbook);
+          const imported: WorkbookSpec = {
+            title: (body.fileName ?? "Imported Workbook").replace(/\.xlsx$/i, ""),
+            combo: workbook.combo,
+            sheets: sheets.length > 0 ? sheets : workbook.sheets,
+          };
+          writeFileAtomicSync(bookPath, JSON.stringify(imported, null, 2) + "\n");
+          return { ok: true, warnings, sheetsState: buildSheetsStatePayload(imported, projectDir, sheetHistoryStack.length) };
+        });
         res.writeHead(200, { "Content-Type": "application/json" });
-        res.end(JSON.stringify({ ok: true, warnings, sheetsState: buildSheetsStatePayload(imported, projectDir, sheetHistoryStack.length) }));
+        res.end(JSON.stringify(payload));
         return;
       }
 
@@ -743,7 +826,7 @@ export async function startStudioServer(
         res.end(
           JSON.stringify({
             ...buildSuiteStatePayload(projectDir, deck, workbook),
-            deckState: buildStatePayload(deck, projectDir, historyStack.length),
+            deckState: buildStatePayload(deck, projectDir, historyStack.length, redoStack.length),
             sheetsState: buildSheetsStatePayload(workbook, projectDir, sheetHistoryStack.length),
           }),
         );
@@ -759,24 +842,24 @@ export async function startStudioServer(
 
       if (urlPath === "/api/sheets/combo" && req.method === "POST") {
         const body = JSON.parse(await readBody(req)) as { comboId: string; preview?: boolean };
-        const { bookPath, workbook } = loadOrCreateWorkbook(projectDir);
-        const working = body.preview ? structuredClone(workbook) : workbook;
-        const nextCombo = normalizeComboId(body.comboId);
-        if (!body.preview) {
-          pushSheetHistory(`Apply sheet combo ${nextCombo}`, workbook);
-          working.combo = nextCombo;
-          fs.mkdirSync(path.dirname(bookPath), { recursive: true });
-          fs.writeFileSync(bookPath, JSON.stringify(working, null, 2) + "\n", "utf-8");
-        } else {
-          working.combo = nextCombo;
-        }
-        res.writeHead(200, { "Content-Type": "application/json" });
-        res.end(
-          JSON.stringify({
+        const payload = await withMutationLock(async () => {
+          const { bookPath, workbook } = loadOrCreateWorkbook(projectDir);
+          const working = body.preview ? structuredClone(workbook) : workbook;
+          const nextCombo = normalizeComboId(body.comboId);
+          if (!body.preview) {
+            pushSheetHistory(`Apply sheet combo ${nextCombo}`, workbook);
+            working.combo = nextCombo;
+            writeFileAtomicSync(bookPath, JSON.stringify(working, null, 2) + "\n");
+          } else {
+            working.combo = nextCombo;
+          }
+          return {
             preview: Boolean(body.preview),
             ...buildSheetsStatePayload(working, projectDir, sheetHistoryStack.length),
-          }),
-        );
+          };
+        });
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify(payload));
         return;
       }
 
@@ -786,21 +869,21 @@ export async function startStudioServer(
           cell: string;
           value: string | number;
         };
-        const { bookPath, workbook } = loadOrCreateWorkbook(projectDir);
-        const before = structuredClone(workbook);
-        const sdk = createSheetsHostSdk(workbook);
-        try {
-          sdk.patchCells(body.sheet, { [body.cell]: body.value });
-        } catch (err) {
-          res.writeHead(400, { "Content-Type": "application/json" });
-          res.end(JSON.stringify({ error: err instanceof Error ? err.message : String(err) }));
-          return;
-        }
-        pushSheetHistory(`Edit ${body.sheet}!${body.cell}`, before);
-        fs.mkdirSync(path.dirname(bookPath), { recursive: true });
-        fs.writeFileSync(bookPath, JSON.stringify(workbook, null, 2) + "\n", "utf-8");
-        res.writeHead(200, { "Content-Type": "application/json" });
-        res.end(JSON.stringify(buildSheetsStatePayload(workbook, projectDir, sheetHistoryStack.length)));
+        const out = await withMutationLock(async () => {
+          const { bookPath, workbook } = loadOrCreateWorkbook(projectDir);
+          const before = structuredClone(workbook);
+          const sdk = createSheetsHostSdk(workbook);
+          try {
+            sdk.patchCells(body.sheet, { [body.cell]: body.value });
+          } catch (err) {
+            return { status: 400, payload: { error: err instanceof Error ? err.message : String(err) } };
+          }
+          pushSheetHistory(`Edit ${body.sheet}!${body.cell}`, before);
+          writeFileAtomicSync(bookPath, JSON.stringify(workbook, null, 2) + "\n");
+          return { status: 200, payload: buildSheetsStatePayload(workbook, projectDir, sheetHistoryStack.length) };
+        });
+        res.writeHead(out.status, { "Content-Type": "application/json" });
+        res.end(JSON.stringify(out.payload));
         return;
       }
 
@@ -810,15 +893,17 @@ export async function startStudioServer(
           range?: string;
           locked?: boolean;
         };
-        const { bookPath, workbook } = loadOrCreateWorkbook(projectDir);
-        const before = structuredClone(workbook);
-        const sdk = createSheetsHostSdk(workbook);
-        sdk.lockRange(body.sheet, body.range ?? "*", body.locked ?? true);
-        pushSheetHistory(`${body.locked === false ? "Unlock" : "Lock"} ${body.sheet}`, before);
-        fs.mkdirSync(path.dirname(bookPath), { recursive: true });
-        fs.writeFileSync(bookPath, JSON.stringify(workbook, null, 2) + "\n", "utf-8");
+        const payload = await withMutationLock(async () => {
+          const { bookPath, workbook } = loadOrCreateWorkbook(projectDir);
+          const before = structuredClone(workbook);
+          const sdk = createSheetsHostSdk(workbook);
+          sdk.lockRange(body.sheet, body.range ?? "*", body.locked ?? true);
+          pushSheetHistory(`${body.locked === false ? "Unlock" : "Lock"} ${body.sheet}`, before);
+          writeFileAtomicSync(bookPath, JSON.stringify(workbook, null, 2) + "\n");
+          return buildSheetsStatePayload(workbook, projectDir, sheetHistoryStack.length);
+        });
         res.writeHead(200, { "Content-Type": "application/json" });
-        res.end(JSON.stringify(buildSheetsStatePayload(workbook, projectDir, sheetHistoryStack.length)));
+        res.end(JSON.stringify(payload));
         return;
       }
 
@@ -835,80 +920,78 @@ export async function startStudioServer(
         const apiKey = typeof req.headers["x-forma-api-key"] === "string" ? req.headers["x-forma-api-key"] : undefined;
         const provider: AiProviderId = body.provider ?? "local-deterministic";
         const prompt = (body.prompt ?? "").trim();
-        const { bookPath, workbook } = loadOrCreateWorkbook(projectDir);
-        const { deckPath, deck } = loadOrCreateDeck(projectDir);
-        const manifest = loadProjectManifest(projectDir);
-        const links = registryFromManifest(manifest);
-        const sources = loadCachedSourcesSync(path.join(projectDir, ".forma-cache", "sources"));
         const abortCtrl = new AbortController();
         req.on("close", () => abortCtrl.abort());
 
-        const beforeWb = structuredClone(workbook);
-        let code = "";
-        let summary = "";
-        let badges: string[] = [];
+        const payload = await withMutationLock(async () => {
+          const { bookPath, workbook } = loadOrCreateWorkbook(projectDir);
+          const { deckPath, deck } = loadOrCreateDeck(projectDir);
+          const manifest = loadProjectManifest(projectDir);
+          const links = registryFromManifest(manifest);
+          const sources = loadCachedSourcesSync(path.join(projectDir, ".forma-cache", "sources"));
 
-        if (provider !== "local-deterministic") {
-          const ctx = `Workbook "${workbook.title}", combo: ${workbook.combo}, tabs: ${workbook.sheets.map((s) => s.name).join(", ")}, activeSheet: ${body.selectedSheet ?? workbook.sheets[0]?.name ?? ""}`;
-          const firstLlm = await generateDirectorScriptWithByok({
-            provider,
-            apiKey,
-            model: body.model,
-            baseUrl: body.baseUrl,
-            prompt,
-            contextSummary: ctx,
-            signal: abortCtrl.signal,
-          });
-          if (!firstLlm.ok || !firstLlm.script) {
-            res.writeHead(200, { "Content-Type": "application/json" });
-            res.end(JSON.stringify({
-              ok: false,
-              providerUsed: provider,
-              error: { code: firstLlm.errorCode ?? "LLM_AUTH_ERROR", message: firstLlm.errorMessage ?? "LLM request failed", recoverable: true },
-              execution: { id: `sexec_${Date.now()}`, prompt, status: "error", summary: firstLlm.errorMessage ?? "BYOK LLM failed", durationMs: Math.round(performance.now() - t0), formulaCount: 0, autoHeals: 0, changedTabs: [], badges: ["Error"], script: "", errors: [], warnings: [] },
-              sheetsState: buildSheetsStatePayload(beforeWb, projectDir, sheetHistoryStack.length),
-            }));
-            return;
+          const beforeWb = structuredClone(workbook);
+          let code = "";
+          let summary = "";
+          let badges: string[] = [];
+
+          if (provider !== "local-deterministic") {
+            const ctx = `Workbook "${workbook.title}", combo: ${workbook.combo}, tabs: ${workbook.sheets.map((s) => s.name).join(", ")}, activeSheet: ${body.selectedSheet ?? workbook.sheets[0]?.name ?? ""}`;
+            const firstLlm = await generateDirectorScriptWithByok({
+              provider,
+              apiKey,
+              model: body.model,
+              baseUrl: body.baseUrl,
+              prompt,
+              contextSummary: ctx,
+              signal: abortCtrl.signal,
+            });
+            if (!firstLlm.ok || !firstLlm.script) {
+              return {
+                ok: false,
+                providerUsed: provider,
+                error: { code: firstLlm.errorCode ?? "LLM_AUTH_ERROR", message: firstLlm.errorMessage ?? "LLM request failed", recoverable: true },
+                execution: { id: `sexec_${Date.now()}`, prompt, status: "error", summary: firstLlm.errorMessage ?? "BYOK LLM failed", durationMs: Math.round(performance.now() - t0), formulaCount: 0, autoHeals: 0, changedTabs: [], badges: ["Error"], script: "", errors: [], warnings: [] },
+                sheetsState: buildSheetsStatePayload(beforeWb, projectDir, sheetHistoryStack.length),
+              };
+            }
+            code = firstLlm.script;
+            summary = `Generated via ${provider}${body.model ? ` (${body.model})` : ""}`;
+            badges = ["BYOK"];
+          } else {
+            const plan = synthesizeSheetsDirectorScript({
+              prompt,
+              comboId: body.comboId,
+              selectedSheet: body.selectedSheet,
+              workbook,
+            });
+            code = plan.code;
+            summary = plan.summary;
+            badges = plan.badges;
           }
-          code = firstLlm.script;
-          summary = `Generated via ${provider}${body.model ? ` (${body.model})` : ""}`;
-          badges = ["BYOK"];
-        } else {
-          const plan = synthesizeSheetsDirectorScript({
-            prompt,
-            comboId: body.comboId,
-            selectedSheet: body.selectedSheet,
-            workbook,
+
+          let result = await executeFormaScript(code, structuredClone(deck), sources, {
+            links,
+            manifest,
+            workbook: structuredClone(workbook),
           });
-          code = plan.code;
-          summary = plan.summary;
-          badges = plan.badges;
-        }
-
-        let result = await executeFormaScript(code, structuredClone(deck), sources, {
-          links,
-          manifest,
-          workbook: structuredClone(workbook),
-        });
-        if (!result.ok && provider !== "local-deterministic") {
-          const errMsg = result.error ?? (result.sheetLint?.errors.map((e) => e.message).join("; ") || "Execution failed");
-          const errKind = classifySandboxError(errMsg);
-          const retry = await generateDirectorScriptWithByok(
-            { provider, apiKey, model: body.model, baseUrl: body.baseUrl, prompt, contextSummary: `Workbook tabs: ${workbook.sheets.map((s) => s.name).join(", ")}`, signal: abortCtrl.signal },
-            { script: code, errorKind: errKind, errorMessage: errMsg },
-          );
-          if (retry.ok && retry.script) {
-            code = retry.script;
-            result = await executeFormaScript(code, structuredClone(deck), sources, { links, manifest, workbook: structuredClone(workbook) });
-            if (result.ok) badges.push("Repaired 1/1");
+          if (!result.ok && provider !== "local-deterministic") {
+            const errMsg = result.error ?? (result.sheetLint?.errors.map((e) => e.message).join("; ") || "Execution failed");
+            const errKind = classifySandboxError(errMsg);
+            const retry = await generateDirectorScriptWithByok(
+              { provider, apiKey, model: body.model, baseUrl: body.baseUrl, prompt, contextSummary: `Workbook tabs: ${workbook.sheets.map((s) => s.name).join(", ")}`, signal: abortCtrl.signal },
+              { script: code, errorKind: errKind, errorMessage: errMsg },
+            );
+            if (retry.ok && retry.script) {
+              code = retry.script;
+              result = await executeFormaScript(code, structuredClone(deck), sources, { links, manifest, workbook: structuredClone(workbook) });
+              if (result.ok) badges.push("Repaired 1/1");
+            }
           }
-        }
-        const elapsed = Math.max(2, Math.round(performance.now() - t0));
+          const elapsed = Math.max(2, Math.round(performance.now() - t0));
 
-        if (!result.ok) {
-          res.writeHead(200, { "Content-Type": "application/json" });
-          res.end(
-            JSON.stringify({
+          if (!result.ok) {
+            return {
               ok: false,
               execution: {
                 id: `sexec_${Date.now()}`,
@@ -925,33 +1008,28 @@ export async function startStudioServer(
                 warnings: result.sheetLint?.warnings ?? [],
               },
               sheetsState: buildSheetsStatePayload(beforeWb, projectDir, sheetHistoryStack.length),
-            }),
-          );
-          return;
-        }
+            };
+          }
 
-        if (result.workbook) {
-          pushSheetHistory(prompt.slice(0, 40) || "Sheets AI Director", beforeWb);
-          fs.mkdirSync(path.dirname(bookPath), { recursive: true });
-          fs.writeFileSync(bookPath, JSON.stringify(result.workbook, null, 2) + "\n", "utf-8");
-        }
-        if (result.manifestTouched && result.manifest) {
-          const mPath = findProjectManifestPath(projectDir);
-          saveProjectManifest(mPath ? path.dirname(mPath) : projectDir, result.manifest);
-        }
-        if (result.deck.slides.length > 0 && JSON.stringify(result.deck) !== JSON.stringify(deck)) {
-          fs.writeFileSync(deckPath, JSON.stringify(result.deck, null, 2), "utf-8");
-        }
+          if (result.workbook) {
+            pushSheetHistory(prompt.slice(0, 40) || "Sheets AI Director", beforeWb);
+            writeFileAtomicSync(bookPath, JSON.stringify(result.workbook, null, 2) + "\n");
+          }
+          if (result.manifestTouched && result.manifest) {
+            const mPath = findProjectManifestPath(projectDir);
+            saveProjectManifest(mPath ? path.dirname(mPath) : projectDir, result.manifest);
+          }
+          if (result.deck.slides.length > 0 && JSON.stringify(result.deck) !== JSON.stringify(deck)) {
+            writeFileAtomicSync(deckPath, JSON.stringify(result.deck, null, 2));
+          }
 
-        const nextWb = result.workbook ?? workbook;
-        const sheetsState = buildSheetsStatePayload(nextWb, projectDir, sheetHistoryStack.length);
-        const changedTabs = nextWb.sheets
-          .filter((s, i) => JSON.stringify(s) !== JSON.stringify(beforeWb.sheets[i]))
-          .map((s) => s.name);
+          const nextWb = result.workbook ?? workbook;
+          const sheetsState = buildSheetsStatePayload(nextWb, projectDir, sheetHistoryStack.length);
+          const changedTabs = nextWb.sheets
+            .filter((s, i) => JSON.stringify(s) !== JSON.stringify(beforeWb.sheets[i]))
+            .map((s) => s.name);
 
-        res.writeHead(200, { "Content-Type": "application/json" });
-        res.end(
-          JSON.stringify({
+          return {
             ok: true,
             execution: {
               id: `sexec_${Date.now()}`,
@@ -970,38 +1048,43 @@ export async function startStudioServer(
             },
             sheetsState,
             suiteState: buildSuiteStatePayload(projectDir, result.deck, nextWb),
-          }),
-        );
+          };
+        });
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify(payload));
         return;
       }
 
       if (urlPath === "/api/sheets/revert" && req.method === "POST") {
-        const snap = sheetHistoryStack.pop();
-        const { bookPath, workbook } = loadOrCreateWorkbook(projectDir);
-        const restored = snap ? snap.workbook : workbook;
-        if (snap) {
-          fs.mkdirSync(path.dirname(bookPath), { recursive: true });
-          fs.writeFileSync(bookPath, JSON.stringify(restored, null, 2) + "\n", "utf-8");
-        }
-        res.writeHead(200, { "Content-Type": "application/json" });
-        res.end(
-          JSON.stringify({
+        const payload = await withMutationLock(async () => {
+          const snap = sheetHistoryStack.pop();
+          const { bookPath, workbook } = loadOrCreateWorkbook(projectDir);
+          const restored = snap ? snap.workbook : workbook;
+          if (snap) {
+            writeFileAtomicSync(bookPath, JSON.stringify(restored, null, 2) + "\n");
+          }
+          return {
             ok: Boolean(snap),
             revertedLabel: snap?.label,
             ...buildSheetsStatePayload(restored, projectDir, sheetHistoryStack.length),
-          }),
-        );
+          };
+        });
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify(payload));
         return;
       }
 
       if (urlPath === "/api/sheets/export" && req.method === "POST") {
-        const { workbook } = loadOrCreateWorkbook(projectDir);
-        const manifest = loadProjectManifest(projectDir);
-        const outRel = manifest?.artifacts.sheets[0]?.exportPath ?? "book.xlsx";
-        const outPath = path.resolve(projectDir, outRel);
-        const exported = await exportWorkbookBuffer(workbook, outPath);
+        const payload = await withMutationLock(async () => {
+          const { workbook } = loadOrCreateWorkbook(projectDir);
+          const manifest = loadProjectManifest(projectDir);
+          const outRel = manifest?.artifacts.sheets[0]?.exportPath ?? "book.xlsx";
+          const outPath = path.resolve(projectDir, outRel);
+          const exported = await exportWorkbookBuffer(workbook, outPath);
+          return { ok: true, outPath, verifiedBy: exported.verifiedBy };
+        });
         res.writeHead(200, { "Content-Type": "application/json" });
-        res.end(JSON.stringify({ ok: true, outPath, verifiedBy: exported.verifiedBy }));
+        res.end(JSON.stringify(payload));
         return;
       }
 
@@ -1019,28 +1102,23 @@ export async function startStudioServer(
       }
 
       if (urlPath === "/api/links/sync" && req.method === "POST") {
-        const manifestPath = findProjectManifestPath(projectDir);
-        if (manifestPath) {
-          const syncReport = await syncProjectOnDisk(manifestPath);
-          const { deck } = loadOrCreateDeck(projectDir);
-          const { workbook } = loadOrCreateWorkbook(projectDir);
-          res.writeHead(200, { "Content-Type": "application/json" });
-          res.end(
-            JSON.stringify({
+        const payload = await withMutationLock(async () => {
+          const manifestPath = findProjectManifestPath(projectDir);
+          if (manifestPath) {
+            const syncReport = await syncProjectOnDisk(manifestPath);
+            const { deck } = loadOrCreateDeck(projectDir);
+            const { workbook } = loadOrCreateWorkbook(projectDir);
+            return {
               ok: syncReport.ok,
               syncReport,
               suiteState: buildSuiteStatePayload(projectDir, deck, workbook),
-              deckState: buildStatePayload(deck, projectDir, historyStack.length),
+              deckState: buildStatePayload(deck, projectDir, historyStack.length, redoStack.length),
               sheetsState: buildSheetsStatePayload(workbook, projectDir, sheetHistoryStack.length),
-            }),
-          );
-          return;
-        }
-        const { deck } = loadOrCreateDeck(projectDir);
-        const { workbook } = loadOrCreateWorkbook(projectDir);
-        res.writeHead(200, { "Content-Type": "application/json" });
-        res.end(
-          JSON.stringify({
+            };
+          }
+          const { deck } = loadOrCreateDeck(projectDir);
+          const { workbook } = loadOrCreateWorkbook(projectDir);
+          return {
             ok: true,
             syncReport: {
               ok: true,
@@ -1053,98 +1131,107 @@ export async function startStudioServer(
               durationMs: 1,
             },
             suiteState: buildSuiteStatePayload(projectDir, deck, workbook),
-          }),
-        );
+          };
+        });
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify(payload));
         return;
       }
 
       if (urlPath === "/api/links/unlock-and-sync" && req.method === "POST") {
         const body = JSON.parse(await readBody(req)) as { slideId: string };
-        const { deckPath, deck } = loadOrCreateDeck(projectDir);
-        pushHistory(`Unlock & Sync ${body.slideId}`, deck);
-        const syncReport = await runUnlockAndSync(projectDir, body.slideId, deckPath, deck);
-        const { deck: updatedDeck } = loadOrCreateDeck(projectDir);
-        const { workbook } = loadOrCreateWorkbook(projectDir);
-        res.writeHead(200, { "Content-Type": "application/json" });
-        res.end(
-          JSON.stringify({
+        const payload = await withMutationLock(async () => {
+          const { deckPath, deck } = loadOrCreateDeck(projectDir);
+          pushHistory(`Unlock & Sync ${body.slideId}`, deck);
+          const syncReport = await runUnlockAndSync(projectDir, body.slideId, deckPath, deck);
+          const { deck: updatedDeck } = loadOrCreateDeck(projectDir);
+          const { workbook } = loadOrCreateWorkbook(projectDir);
+          return {
             ok: true,
             syncReport,
             suiteState: buildSuiteStatePayload(projectDir, updatedDeck, workbook),
-            deckState: buildStatePayload(updatedDeck, projectDir, historyStack.length),
-          }),
-        );
+            deckState: buildStatePayload(updatedDeck, projectDir, historyStack.length, redoStack.length),
+          };
+        });
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify(payload));
         return;
       }
 
       if (urlPath === "/api/deck" && req.method === "GET") {
         const { deck } = loadOrCreateDeck(projectDir);
         res.writeHead(200, { "Content-Type": "application/json" });
-        res.end(JSON.stringify(buildStatePayload(deck, projectDir, historyStack.length)));
+        res.end(JSON.stringify(buildStatePayload(deck, projectDir, historyStack.length, redoStack.length)));
         return;
       }
 
       if (urlPath === "/api/deck/meta" && req.method === "POST") {
         const body = JSON.parse(await readBody(req)) as { title?: string };
-        const { deckPath, deck } = loadOrCreateDeck(projectDir);
-        if (body.title && body.title.trim()) {
-          pushHistory("Rename deck", deck);
-          deck.meta.title = body.title.trim();
-          fs.writeFileSync(deckPath, JSON.stringify(deck, null, 2), "utf-8");
-        }
+        const payload = await withMutationLock(async () => {
+          const { deckPath, deck } = loadOrCreateDeck(projectDir);
+          if (body.title && body.title.trim()) {
+            pushHistory("Rename deck", deck);
+            deck.meta.title = body.title.trim();
+            writeFileAtomicSync(deckPath, JSON.stringify(deck, null, 2));
+          }
+          return buildStatePayload(deck, projectDir, historyStack.length, redoStack.length);
+        });
         res.writeHead(200, { "Content-Type": "application/json" });
-        res.end(JSON.stringify(buildStatePayload(deck, projectDir, historyStack.length)));
+        res.end(JSON.stringify(payload));
         return;
       }
 
       if (urlPath === "/api/combo" && req.method === "POST") {
         const body = JSON.parse(await readBody(req)) as { comboId: string; preview?: boolean };
-        const { deckPath, deck } = loadOrCreateDeck(projectDir);
-        const working = body.preview ? structuredClone(deck) : deck;
-        if (!body.preview) {
-          pushHistory(`Apply combo ${body.comboId}`, deck);
-        }
-        const applied = applyComboToDeck(working, body.comboId);
-        const healRes = autoHealDeck(working);
-        if (!body.preview) {
-          fs.writeFileSync(deckPath, JSON.stringify(working, null, 2), "utf-8");
-        }
-        res.writeHead(200, { "Content-Type": "application/json" });
-        res.end(
-          JSON.stringify({
+        const payload = await withMutationLock(async () => {
+          const { deckPath, deck } = loadOrCreateDeck(projectDir);
+          const working = body.preview ? structuredClone(deck) : deck;
+          if (!body.preview) {
+            pushHistory(`Apply combo ${body.comboId}`, deck);
+          }
+          const applied = applyComboToDeck(working, body.comboId);
+          const healRes = autoHealDeck(working);
+          if (!body.preview) {
+            writeFileAtomicSync(deckPath, JSON.stringify(working, null, 2));
+          }
+          return {
             preview: Boolean(body.preview),
             combo: applied.combo.id,
             updatedSlides: applied.updatedSlides,
             skippedLocked: applied.skippedLocked,
             autoHeals: healRes.healCount,
-            ...buildStatePayload(working, projectDir, historyStack.length),
-          }),
-        );
+            ...buildStatePayload(working, projectDir, historyStack.length, redoStack.length),
+          };
+        });
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify(payload));
         return;
       }
 
       if (urlPath === "/api/execute" && req.method === "POST") {
         const body = JSON.parse(await readBody(req)) as { code: string };
-        const { deckPath, deck } = loadOrCreateDeck(projectDir);
-        const sources = loadCachedSourcesSync(path.join(projectDir, ".forma-cache", "sources"));
-        const beforeDeck = structuredClone(deck);
-        const result = await executeFormaScript(body.code, deck, sources);
-        if (!result.ok) {
-          res.writeHead(400, { "Content-Type": "application/json" });
-          res.end(JSON.stringify({ ok: false, error: result.error, lintErrors: result.lintErrors }));
-          return;
-        }
-        pushHistory("Execute script", beforeDeck);
-        fs.writeFileSync(deckPath, JSON.stringify(result.deck, null, 2), "utf-8");
-        res.writeHead(200, { "Content-Type": "application/json" });
-        res.end(
-          JSON.stringify({
-            ok: true,
-            durationMs: Math.round(result.durationMs * 100) / 100,
-            returnValue: result.returnValue,
-            ...buildStatePayload(result.deck, projectDir, historyStack.length),
-          }),
-        );
+        const out = await withMutationLock(async () => {
+          const { deckPath, deck } = loadOrCreateDeck(projectDir);
+          const sources = loadCachedSourcesSync(path.join(projectDir, ".forma-cache", "sources"));
+          const beforeDeck = structuredClone(deck);
+          const result = await executeFormaScript(body.code, deck, sources);
+          if (!result.ok) {
+            return { status: 400, payload: { ok: false, error: result.error, lintErrors: result.lintErrors } };
+          }
+          pushHistory("Execute script", beforeDeck);
+          writeFileAtomicSync(deckPath, JSON.stringify(result.deck, null, 2));
+          return {
+            status: 200,
+            payload: {
+              ok: true,
+              durationMs: Math.round(result.durationMs * 100) / 100,
+              returnValue: result.returnValue,
+              ...buildStatePayload(result.deck, projectDir, historyStack.length, redoStack.length),
+            },
+          };
+        });
+        res.writeHead(out.status, { "Content-Type": "application/json" });
+        res.end(JSON.stringify(out.payload));
         return;
       }
 
@@ -1303,7 +1390,7 @@ export async function startStudioServer(
           }
 
           pushHistory(prompt.slice(0, 40) || "AI Director edit", beforeDeck);
-          fs.writeFileSync(deckPath, JSON.stringify(result.deck, null, 2), "utf-8");
+          writeFileAtomicSync(deckPath, JSON.stringify(result.deck, null, 2));
 
           const afterState = buildStatePayload(result.deck, projectDir, historyStack.length, redoStack.length);
           const afterCompiled = afterState.compiledSlides;
@@ -1363,167 +1450,207 @@ export async function startStudioServer(
       }
 
       if (urlPath === "/api/revert" && req.method === "POST") {
-        const snap = historyStack.pop();
-        const { deckPath, deck } = loadOrCreateDeck(projectDir);
-        const restored = snap ? snap.deck : deck;
-        if (snap) {
-          fs.writeFileSync(deckPath, JSON.stringify(restored, null, 2), "utf-8");
-        }
-        res.writeHead(200, { "Content-Type": "application/json" });
-        res.end(
-          JSON.stringify({
+        const payload = await withMutationLock(async () => {
+          const snap = historyStack.pop();
+          const { deckPath, deck } = loadOrCreateDeck(projectDir);
+          const restored = snap ? snap.deck : deck;
+          if (snap) {
+            redoStack.push({
+              id: `redo_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+              label: snap.label,
+              timestamp: new Date().toISOString(),
+              deck: structuredClone(deck),
+            });
+            if (redoStack.length > 30) redoStack.shift();
+            writeFileAtomicSync(deckPath, JSON.stringify(restored, null, 2));
+          }
+          return {
             ok: Boolean(snap),
             revertedLabel: snap?.label,
-            ...buildStatePayload(restored, projectDir, historyStack.length),
-          }),
-        );
+            ...buildStatePayload(restored, projectDir, historyStack.length, redoStack.length),
+          };
+        });
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify(payload));
         return;
       }
 
       if (urlPath === "/api/redo" && req.method === "POST") {
-        const snap = redoStack.pop();
-        const { deckPath, deck } = loadOrCreateDeck(projectDir);
-        if (snap) {
-          historyStack.push({ id: `hist_${Date.now()}`, label: snap.label, timestamp: new Date().toISOString(), deck: structuredClone(deck) });
-          fs.writeFileSync(deckPath, JSON.stringify(snap.deck, null, 2), "utf-8");
-        }
-        const restored = snap ? snap.deck : deck;
+        const payload = await withMutationLock(async () => {
+          const snap = redoStack.pop();
+          const { deckPath, deck } = loadOrCreateDeck(projectDir);
+          if (snap) {
+            historyStack.push({ id: `hist_${Date.now()}`, label: snap.label, timestamp: new Date().toISOString(), deck: structuredClone(deck) });
+            writeFileAtomicSync(deckPath, JSON.stringify(snap.deck, null, 2));
+          }
+          const restored = snap ? snap.deck : deck;
+          return { ok: Boolean(snap), ...buildStatePayload(restored, projectDir, historyStack.length, redoStack.length) };
+        });
         res.writeHead(200, { "Content-Type": "application/json" });
-        res.end(JSON.stringify({ ok: Boolean(snap), ...buildStatePayload(restored, projectDir, historyStack.length, redoStack.length) }));
+        res.end(JSON.stringify(payload));
         return;
       }
 
       if (urlPath === "/api/slides" && req.method === "POST") {
         const body = JSON.parse(await readBody(req)) as { archetype?: string; afterSlideId?: string };
         const arch = ArchetypeSchema.parse(body.archetype ?? "two-column");
-        const { deckPath, deck } = loadOrCreateDeck(projectDir);
-        pushHistory(`Add ${arch} slide`, deck);
-        const nextNum = deck.slides.length + 1;
-        const newId = `s${String(nextNum).padStart(2, "0")}_${Date.now().toString(36).slice(-3)}`;
-        const defaultSlots: Record<string, unknown> =
-          arch === "title"
-            ? { eyebrow: `${String(nextNum).padStart(2, "0")} / COVER`, title: "New Presentation", subtitle: "Created in Forma Browser Studio" }
-            : arch === "metric-cards"
-              ? { eyebrow: `${String(nextNum).padStart(2, "0")} / METRICS`, heading: "Key Metrics", cards: [{ label: "ARR", value: "$12.4M", delta: "+28% YoY" }, { label: "NRR", value: "124%", delta: "Net Expansion" }, { label: "Margin", value: "82%", delta: "Gross Margin" }] }
-              : arch === "comparison"
-                ? { eyebrow: `${String(nextNum).padStart(2, "0")} / COMPARISON`, heading: "Option Comparison", columns: ["Dimension", "Baseline", "Forma"], rows: [["Speed", "10 min", "< 2 sec"], ["Links", "Static", "Live"]] }
-                : arch === "diagram"
-                  ? { eyebrow: `${String(nextNum).padStart(2, "0")} / FLOW`, heading: "System Flow", diagramType: "flow", flowSpec: "Input [sliders] -> Engine [calculator] => Output [presentation]" }
-                  : arch === "canvas"
-                    ? { eyebrow: `${String(nextNum).padStart(2, "0")} / CANVAS`, heading: "Modular Canvas", blocks: [{ col: 1, row: 1, colSpan: 6, rowSpan: 6, kind: "callout", title: "Thesis", body: "Double-click any text to edit inline." }, { col: 7, row: 1, colSpan: 6, rowSpan: 6, kind: "bullets", title: "Key Points", items: ["100% free browser editing", "Native PowerPoint export"] }] }
-                    : { eyebrow: `${String(nextNum).padStart(2, "0")} / OVERVIEW`, heading: "New Slide", left: { title: "Left Column", body: "Double-click to edit." }, right: { title: "Right Column", bullets: ["Point 1", "Point 2"] } };
-        const created = {
-          id: newId,
-          mode: "native" as const,
-          lockedByHuman: false,
-          archetype: arch,
-          slots: defaultSlots,
-          ...(deck.combo ? { combo: deck.combo } : {}),
-        };
-        const afterIdx = body.afterSlideId ? deck.slides.findIndex((s) => s.id === body.afterSlideId) : -1;
-        if (afterIdx >= 0) deck.slides.splice(afterIdx + 1, 0, created as DeckDocument["slides"][number]);
-        else deck.slides.push(created as DeckDocument["slides"][number]);
-        fs.writeFileSync(deckPath, JSON.stringify(deck, null, 2), "utf-8");
+        const payload = await withMutationLock(async () => {
+          const { deckPath, deck } = loadOrCreateDeck(projectDir);
+          pushHistory(`Add ${arch} slide`, deck);
+          const nextNum = deck.slides.length + 1;
+          const newId = `s${String(nextNum).padStart(2, "0")}_${Date.now().toString(36).slice(-3)}`;
+          const defaultSlots: Record<string, unknown> =
+            arch === "title"
+              ? { eyebrow: `${String(nextNum).padStart(2, "0")} / COVER`, title: "New Presentation", subtitle: "Created in Forma Browser Studio" }
+              : arch === "metric-cards"
+                ? { eyebrow: `${String(nextNum).padStart(2, "0")} / METRICS`, heading: "Key Metrics", cards: [{ label: "ARR", value: "$12.4M", delta: "+28% YoY" }, { label: "NRR", value: "124%", delta: "Net Expansion" }, { label: "Margin", value: "82%", delta: "Gross Margin" }] }
+                : arch === "comparison"
+                  ? { eyebrow: `${String(nextNum).padStart(2, "0")} / COMPARISON`, heading: "Option Comparison", columns: ["Dimension", "Baseline", "Forma"], rows: [["Speed", "10 min", "< 2 sec"], ["Links", "Static", "Live"]] }
+                  : arch === "diagram"
+                    ? { eyebrow: `${String(nextNum).padStart(2, "0")} / FLOW`, heading: "System Flow", diagramType: "flow", flowSpec: "Input [sliders] -> Engine [calculator] => Output [presentation]" }
+                    : arch === "canvas"
+                      ? { eyebrow: `${String(nextNum).padStart(2, "0")} / CANVAS`, heading: "Modular Canvas", blocks: [{ col: 1, row: 1, colSpan: 6, rowSpan: 6, kind: "callout", title: "Thesis", body: "Double-click any text to edit inline." }, { col: 7, row: 1, colSpan: 6, rowSpan: 6, kind: "bullets", title: "Key Points", items: ["100% free browser editing", "Native PowerPoint export"] }] }
+                      : { eyebrow: `${String(nextNum).padStart(2, "0")} / OVERVIEW`, heading: "New Slide", left: { title: "Left Column", body: "Double-click to edit." }, right: { title: "Right Column", bullets: ["Point 1", "Point 2"] } };
+          const created = {
+            id: newId,
+            mode: "native" as const,
+            lockedByHuman: false,
+            archetype: arch,
+            slots: defaultSlots,
+            ...(deck.combo ? { combo: deck.combo } : {}),
+          };
+          const afterIdx = body.afterSlideId ? deck.slides.findIndex((s) => s.id === body.afterSlideId) : -1;
+          if (afterIdx >= 0) deck.slides.splice(afterIdx + 1, 0, created as DeckDocument["slides"][number]);
+          else deck.slides.push(created as DeckDocument["slides"][number]);
+          writeFileAtomicSync(deckPath, JSON.stringify(deck, null, 2));
+          return { ok: true, createdId: newId, ...buildStatePayload(deck, projectDir, historyStack.length, redoStack.length) };
+        });
         res.writeHead(200, { "Content-Type": "application/json" });
-        res.end(JSON.stringify({ ok: true, createdId: newId, ...buildStatePayload(deck, projectDir, historyStack.length, redoStack.length) }));
+        res.end(JSON.stringify(payload));
         return;
       }
 
       if (urlPath.startsWith("/api/slides/") && urlPath.endsWith("/duplicate") && req.method === "POST") {
         const slideId = decodeURIComponent(urlPath.slice("/api/slides/".length, -"/duplicate".length));
-        const { deckPath, deck } = loadOrCreateDeck(projectDir);
-        const idx = deck.slides.findIndex((s) => s.id === slideId);
-        if (idx === -1) {
-          res.writeHead(404, { "Content-Type": "application/json" });
-          res.end(JSON.stringify({ error: `Slide ${slideId} not found` }));
-          return;
-        }
-        pushHistory(`Duplicate ${slideId}`, deck);
-        const copy = structuredClone(deck.slides[idx]);
-        copy.id = `${slideId}_copy_${Date.now().toString(36).slice(-3)}`;
-        copy.lockedByHuman = false;
-        deck.slides.splice(idx + 1, 0, copy);
-        fs.writeFileSync(deckPath, JSON.stringify(deck, null, 2), "utf-8");
-        res.writeHead(200, { "Content-Type": "application/json" });
-        res.end(JSON.stringify({ ok: true, createdId: copy.id, ...buildStatePayload(deck, projectDir, historyStack.length, redoStack.length) }));
+        const out = await withMutationLock(async () => {
+          const { deckPath, deck } = loadOrCreateDeck(projectDir);
+          const idx = deck.slides.findIndex((s) => s.id === slideId);
+          if (idx === -1) {
+            return { status: 404, payload: { error: `Slide ${slideId} not found` } };
+          }
+          pushHistory(`Duplicate ${slideId}`, deck);
+          const copy = structuredClone(deck.slides[idx]);
+          copy.id = `${slideId}_copy_${Date.now().toString(36).slice(-3)}`;
+          copy.lockedByHuman = false;
+          deck.slides.splice(idx + 1, 0, copy);
+          writeFileAtomicSync(deckPath, JSON.stringify(deck, null, 2));
+          return { status: 200, payload: { ok: true, createdId: copy.id, ...buildStatePayload(deck, projectDir, historyStack.length, redoStack.length) } };
+        });
+        res.writeHead(out.status, { "Content-Type": "application/json" });
+        res.end(JSON.stringify(out.payload));
         return;
       }
 
       if (urlPath.startsWith("/api/slides/") && req.method === "DELETE") {
         const slideId = decodeURIComponent(urlPath.slice("/api/slides/".length));
-        const { deckPath, deck } = loadOrCreateDeck(projectDir);
-        if (deck.slides.length <= 1) {
-          res.writeHead(400, { "Content-Type": "application/json" });
-          res.end(JSON.stringify({ error: "Cannot delete the last slide." }));
-          return;
-        }
-        const idx = deck.slides.findIndex((s) => s.id === slideId);
-        if (idx === -1) {
-          res.writeHead(404, { "Content-Type": "application/json" });
-          res.end(JSON.stringify({ error: `Slide ${slideId} not found` }));
-          return;
-        }
-        pushHistory(`Delete ${slideId}`, deck);
-        deck.slides.splice(idx, 1);
-        fs.writeFileSync(deckPath, JSON.stringify(deck, null, 2), "utf-8");
-        res.writeHead(200, { "Content-Type": "application/json" });
-        res.end(JSON.stringify({ ok: true, ...buildStatePayload(deck, projectDir, historyStack.length, redoStack.length) }));
+        const out = await withMutationLock(async () => {
+          const { deckPath, deck } = loadOrCreateDeck(projectDir);
+          if (deck.slides.length <= 1) {
+            return { status: 400, payload: { error: "Cannot delete the last slide." } };
+          }
+          const idx = deck.slides.findIndex((s) => s.id === slideId);
+          if (idx === -1) {
+            return { status: 404, payload: { error: `Slide ${slideId} not found` } };
+          }
+          pushHistory(`Delete ${slideId}`, deck);
+          deck.slides.splice(idx, 1);
+          writeFileAtomicSync(deckPath, JSON.stringify(deck, null, 2));
+          return { status: 200, payload: { ok: true, ...buildStatePayload(deck, projectDir, historyStack.length, redoStack.length) } };
+        });
+        res.writeHead(out.status, { "Content-Type": "application/json" });
+        res.end(JSON.stringify(out.payload));
         return;
       }
 
       if (urlPath.startsWith("/api/slides/") && req.method === "PATCH") {
         const slideId = decodeURIComponent(urlPath.slice("/api/slides/".length));
         const body = JSON.parse(await readBody(req)) as PatchSlideRequest;
-        const { deckPath, deck } = loadOrCreateDeck(projectDir);
-        const curRev = computeRevision(deck);
-        if (body.expectedRevision && body.expectedRevision !== curRev) {
-          res.writeHead(409, { "Content-Type": "application/json" });
-          res.end(JSON.stringify({ error: { code: "REVISION_CONFLICT", message: "Slide changed concurrently.", recoverable: true, latestRevision: curRev } }));
-          return;
-        }
-        const slide = deck.slides.find((s) => s.id === slideId);
-        if (!slide) {
-          res.writeHead(404, { "Content-Type": "application/json" });
-          res.end(JSON.stringify({ error: `Slide ${slideId} not found` }));
-          return;
-        }
-        if (body.origin === "director" && slide.lockedByHuman) {
-          res.writeHead(423, { "Content-Type": "application/json" });
-          res.end(JSON.stringify({ error: { code: "LOCKED_BY_HUMAN", message: `Slide ${slideId} is locked.`, recoverable: true } }));
-          return;
-        }
-        pushHistory(`Patch ${slideId}`, deck);
-        for (const op of body.ops as SlidePatchOp[]) {
-          if (op.kind === "set-lock") {
-            slide.lockedByHuman = op.lockedByHuman;
-          } else if (op.kind === "set-notes" && slide.mode === "native") {
-            (slide.slots as Record<string, unknown>).notes = op.notes;
-          } else if (op.kind === "patch-slot" && slide.mode === "native") {
-            setNestedSlotValue(slide.slots as Record<string, unknown>, op.slotPath, op.rawTemplate);
-          } else if (op.kind === "patch-flow-node" && slide.mode === "native") {
-            const nodes = (slide.slots as Record<string, unknown>).nodes as Array<{ id: string; label: string; sublabel?: string }> | undefined;
-            const n = nodes?.find((item) => item.id === op.flowNodeId);
-            if (n) {
+        const out = await withMutationLock(async () => {
+          const { deckPath, deck } = loadOrCreateDeck(projectDir);
+          const curRev = computeRevision(deck);
+          if (body.expectedRevision && body.expectedRevision !== curRev) {
+            return {
+              status: 409,
+              payload: { error: { code: "REVISION_CONFLICT", message: "Slide changed concurrently.", recoverable: true, latestRevision: curRev } },
+            };
+          }
+          const draftDeck = structuredClone(deck);
+          const slide = draftDeck.slides.find((s) => s.id === slideId);
+          if (!slide) {
+            return { status: 404, payload: { error: `Slide ${slideId} not found` } };
+          }
+          if (body.origin === "director" && slide.lockedByHuman) {
+            return {
+              status: 423,
+              payload: { error: { code: "LOCKED_BY_HUMAN", message: `Slide ${slideId} is locked.`, recoverable: true } },
+            };
+          }
+          for (const op of body.ops as SlidePatchOp[]) {
+            if (op.kind === "set-lock") {
+              slide.lockedByHuman = op.lockedByHuman;
+            } else if (op.kind === "set-notes") {
+              if (slide.mode !== "native") {
+                return { status: 400, payload: { error: "Cannot set notes on passthrough slide." } };
+              }
+              (slide.slots as Record<string, unknown>).notes = op.notes;
+            } else if (op.kind === "patch-slot") {
+              if (slide.mode !== "native") {
+                return { status: 400, payload: { error: "Cannot patch slots on passthrough slide." } };
+              }
+              if (!setNestedSlotValue(slide.slots as Record<string, unknown>, op.slotPath, op.rawTemplate)) {
+                return { status: 400, payload: { error: `Invalid or forbidden slotPath: ${op.slotPath}` } };
+              }
+            } else if (op.kind === "patch-flow-node") {
+              if (slide.mode !== "native") {
+                return { status: 400, payload: { error: "Cannot patch flow node on passthrough slide." } };
+              }
+              const nodes = (slide.slots as Record<string, unknown>).nodes as Array<{ id: string; label: string; sublabel?: string }> | undefined;
+              const n = nodes?.find((item) => item.id === op.flowNodeId);
+              if (!n) {
+                return { status: 400, payload: { error: `Flow node ${op.flowNodeId} not found.` } };
+              }
               n.label = op.label;
               if (op.sublabel !== undefined) n.sublabel = op.sublabel;
             }
           }
-        }
-        fs.writeFileSync(deckPath, JSON.stringify(deck, null, 2), "utf-8");
-        res.writeHead(200, { "Content-Type": "application/json" });
-        res.end(JSON.stringify({ ok: true, ...buildStatePayload(deck, projectDir, historyStack.length, redoStack.length) }));
+          if (slide.mode === "native") {
+            const check = validateArchetypeSlots(slide.archetype, slide.slots);
+            if (!check.ok) {
+              return { status: 400, payload: { error: check.error } };
+            }
+            slide.slots = check.data;
+          }
+          pushHistory(`Patch ${slideId}`, deck);
+          writeFileAtomicSync(deckPath, JSON.stringify(draftDeck, null, 2));
+          return { status: 200, payload: { ok: true, ...buildStatePayload(draftDeck, projectDir, historyStack.length, redoStack.length) } };
+        });
+        res.writeHead(out.status, { "Content-Type": "application/json" });
+        res.end(JSON.stringify(out.payload));
         return;
       }
 
       if (urlPath === "/api/reorder" && req.method === "POST") {
         const body = JSON.parse(await readBody(req)) as { orderedIds: string[] };
-        const { deckPath, deck } = loadOrCreateDeck(projectDir);
-        pushHistory("Reorder slides", deck);
-        const byId = new Map(deck.slides.map((s) => [s.id, s]));
-        deck.slides = body.orderedIds.map((id) => byId.get(id)).filter((s): s is NonNullable<typeof s> => Boolean(s));
-        fs.writeFileSync(deckPath, JSON.stringify(deck, null, 2), "utf-8");
+        const payload = await withMutationLock(async () => {
+          const { deckPath, deck } = loadOrCreateDeck(projectDir);
+          pushHistory("Reorder slides", deck);
+          const byId = new Map(deck.slides.map((s) => [s.id, s]));
+          deck.slides = body.orderedIds.map((id) => byId.get(id)).filter((s): s is NonNullable<typeof s> => Boolean(s));
+          writeFileAtomicSync(deckPath, JSON.stringify(deck, null, 2));
+          return buildStatePayload(deck, projectDir, historyStack.length, redoStack.length);
+        });
         res.writeHead(200, { "Content-Type": "application/json" });
-        res.end(JSON.stringify(buildStatePayload(deck, projectDir, historyStack.length)));
+        res.end(JSON.stringify(payload));
         return;
       }
 
@@ -1534,40 +1661,39 @@ export async function startStudioServer(
           textContent?: string;
         };
         const ext = path.extname(body.fileName).toLowerCase();
-        const { deckPath, deck } = loadOrCreateDeck(projectDir);
-        if (ext === ".pptx" && body.contentBase64) {
-          pushHistory(`Import ${body.fileName}`, deck);
-          const buf = new Uint8Array(Buffer.from(body.contentBase64, "base64"));
-          const cacheDir = path.join(projectDir, ".forma-cache", "base-deck");
-          const { theme, slides } = importPptxToCache(buf, cacheDir);
-          const importedDeck = DeckDocumentSchema.parse({
-            version: "2.0",
-            meta: {
-              title: path.basename(body.fileName, ".pptx"),
-              aspectRatio: "16:9",
-              sourcePptxCache: ".forma-cache/base-deck",
-            },
-            theme,
-            slides,
-          });
-          fs.writeFileSync(deckPath, JSON.stringify(importedDeck, null, 2), "utf-8");
-          res.writeHead(200, { "Content-Type": "application/json" });
-          res.end(JSON.stringify(buildStatePayload(importedDeck, projectDir, historyStack.length)));
-          return;
-        }
+        const payload = await withMutationLock(async () => {
+          const { deckPath, deck } = loadOrCreateDeck(projectDir);
+          if (ext === ".pptx" && body.contentBase64) {
+            pushHistory(`Import ${body.fileName}`, deck);
+            const buf = new Uint8Array(Buffer.from(body.contentBase64, "base64"));
+            const cacheDir = path.join(projectDir, ".forma-cache", "base-deck");
+            const { theme, slides } = importPptxToCache(buf, cacheDir);
+            const importedDeck = DeckDocumentSchema.parse({
+              version: "2.0",
+              meta: {
+                title: path.basename(body.fileName, ".pptx"),
+                aspectRatio: "16:9",
+                sourcePptxCache: ".forma-cache/base-deck",
+              },
+              theme,
+              slides,
+            });
+            writeFileAtomicSync(deckPath, JSON.stringify(importedDeck, null, 2));
+            return buildStatePayload(importedDeck, projectDir, historyStack.length, redoStack.length);
+          }
 
-        const sourcesDir = path.join(projectDir, ".forma-cache", "sources");
-        if (body.textContent !== undefined) {
-          fs.mkdirSync(sourcesDir, { recursive: true });
-          fs.writeFileSync(path.join(sourcesDir, `${path.basename(body.fileName)}.txt`), body.textContent, "utf-8");
-        } else if (body.contentBase64) {
-          const tmpFile = path.join(projectDir, ".forma-cache", path.basename(body.fileName));
-          fs.mkdirSync(path.dirname(tmpFile), { recursive: true });
-          fs.writeFileSync(tmpFile, Buffer.from(body.contentBase64, "base64"));
-          await ingestSourceDocument(tmpFile, sourcesDir);
-        }
+          const sourcesDir = path.join(projectDir, ".forma-cache", "sources");
+          if (body.textContent !== undefined) {
+            writeFileAtomicSync(path.join(sourcesDir, `${path.basename(body.fileName)}.txt`), body.textContent);
+          } else if (body.contentBase64) {
+            const tmpFile = path.join(projectDir, ".forma-cache", path.basename(body.fileName));
+            writeFileAtomicSync(tmpFile, Buffer.from(body.contentBase64, "base64"));
+            await ingestSourceDocument(tmpFile, sourcesDir);
+          }
+          return buildStatePayload(deck, projectDir, historyStack.length, redoStack.length);
+        });
         res.writeHead(200, { "Content-Type": "application/json" });
-        res.end(JSON.stringify(buildStatePayload(deck, projectDir, historyStack.length)));
+        res.end(JSON.stringify(payload));
         return;
       }
 
@@ -1581,61 +1707,59 @@ export async function startStudioServer(
           remasterArchetype?: string;
         };
 
-        const { deckPath, deck } = loadOrCreateDeck(projectDir);
-        const idx = deck.slides.findIndex((s) => s.id === slideId);
-        if (idx === -1) {
-          res.writeHead(404, { "Content-Type": "application/json" });
-          res.end(JSON.stringify({ error: `Slide ${slideId} not found` }));
-          return;
-        }
-
-        pushHistory(`Update ${slideId}`, deck);
-        const slide = deck.slides[idx];
-        if (typeof body.lockedByHuman === "boolean") {
-          slide.lockedByHuman = body.lockedByHuman;
-        }
-
-        if (body.remasterArchetype && body.slots) {
-          const arch = ArchetypeSchema.parse(body.remasterArchetype);
-          const check = validateArchetypeSlots(arch, body.slots);
-          if (!check.ok) {
-            res.writeHead(400, { "Content-Type": "application/json" });
-            res.end(JSON.stringify({ error: check.error }));
-            return;
+        const out = await withMutationLock(async () => {
+          const { deckPath, deck } = loadOrCreateDeck(projectDir);
+          const idx = deck.slides.findIndex((s) => s.id === slideId);
+          if (idx === -1) {
+            return { status: 404, payload: { error: `Slide ${slideId} not found` } };
           }
-          deck.slides[idx] = {
-            id: slide.id,
-            mode: "native",
-            lockedByHuman: slide.lockedByHuman,
-            archetype: arch,
-            slots: check.data,
-            ...(deck.combo ? { combo: deck.combo } : {}),
-          };
-        } else if (slide.mode === "native") {
-          if (body.slots) {
-            const check = validateArchetypeSlots(slide.archetype, body.slots);
+
+          const draftDeck = structuredClone(deck);
+          const slide = draftDeck.slides[idx];
+          if (typeof body.lockedByHuman === "boolean") {
+            slide.lockedByHuman = body.lockedByHuman;
+          }
+
+          if (body.remasterArchetype && body.slots) {
+            const arch = ArchetypeSchema.parse(body.remasterArchetype);
+            const check = validateArchetypeSlots(arch, body.slots);
             if (!check.ok) {
-              res.writeHead(400, { "Content-Type": "application/json" });
-              res.end(JSON.stringify({ error: check.error }));
-              return;
+              return { status: 400, payload: { error: check.error } };
             }
-            slide.slots = check.data;
-          }
-          if (body.motion !== undefined) {
-            slide.motion = SlideMotionSchema.parse(body.motion);
-          }
-          if (body.morphFrom !== undefined) {
-            if (body.morphFrom === null || body.morphFrom === "") {
-              delete slide.morphFrom;
-            } else {
-              slide.morphFrom = body.morphFrom;
+            draftDeck.slides[idx] = {
+              id: slide.id,
+              mode: "native",
+              lockedByHuman: slide.lockedByHuman,
+              archetype: arch,
+              slots: check.data,
+              ...(draftDeck.combo ? { combo: draftDeck.combo } : {}),
+            };
+          } else if (slide.mode === "native") {
+            if (body.slots) {
+              const check = validateArchetypeSlots(slide.archetype, body.slots);
+              if (!check.ok) {
+                return { status: 400, payload: { error: check.error } };
+              }
+              slide.slots = check.data;
+            }
+            if (body.motion !== undefined) {
+              slide.motion = SlideMotionSchema.parse(body.motion);
+            }
+            if (body.morphFrom !== undefined) {
+              if (body.morphFrom === null || body.morphFrom === "") {
+                delete slide.morphFrom;
+              } else {
+                slide.morphFrom = body.morphFrom;
+              }
             }
           }
-        }
 
-        fs.writeFileSync(deckPath, JSON.stringify(deck, null, 2), "utf-8");
-        res.writeHead(200, { "Content-Type": "application/json" });
-        res.end(JSON.stringify(buildStatePayload(deck, projectDir, historyStack.length)));
+          pushHistory(`Update ${slideId}`, deck);
+          writeFileAtomicSync(deckPath, JSON.stringify(draftDeck, null, 2));
+          return { status: 200, payload: buildStatePayload(draftDeck, projectDir, historyStack.length, redoStack.length) };
+        });
+        res.writeHead(out.status, { "Content-Type": "application/json" });
+        res.end(JSON.stringify(out.payload));
         return;
       }
 
@@ -1691,13 +1815,16 @@ export async function startStudioServer(
       }
 
       if (urlPath === "/api/export" && req.method === "POST") {
-        const { deck } = loadOrCreateDeck(projectDir);
-        const adapter = new PureTsPptxAdapter();
-        const exported = await adapter.exportPptx(deck, { projectDir });
-        const outPath = path.join(projectDir, "deck.pptx");
-        fs.writeFileSync(outPath, exported.buffer);
+        const payload = await withMutationLock(async () => {
+          const { deck } = loadOrCreateDeck(projectDir);
+          const adapter = new PureTsPptxAdapter();
+          const exported = await adapter.exportPptx(deck, { projectDir });
+          const outPath = path.join(projectDir, "deck.pptx");
+          writeFileAtomicSync(outPath, exported.buffer);
+          return { ok: true, outPath, validatedSlides: exported.validatedSlides };
+        });
         res.writeHead(200, { "Content-Type": "application/json" });
-        res.end(JSON.stringify({ ok: true, outPath, validatedSlides: exported.validatedSlides }));
+        res.end(JSON.stringify(payload));
         return;
       }
 
@@ -1716,23 +1843,51 @@ export async function startStudioServer(
       }
 
       const safeRel = urlPath === "/" ? "index.html" : urlPath.replace(/^\/+/, "");
-      const filePath = path.join(distStudio, safeRel);
-      if (fs.existsSync(filePath) && fs.statSync(filePath).isFile()) {
-        const ext = path.extname(filePath);
-        if (ext === ".html") {
-          const html = fs
-            .readFileSync(filePath, "utf-8")
-            .replace("</head>", `<script>window.__FORMA_SESSION__=${JSON.stringify(sessionToken)};</script></head>`);
-          res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
-          res.end(html);
-          return;
-        }
-        res.writeHead(200, { "Content-Type": MIME_TYPES[ext] ?? "application/octet-stream" });
-        fs.createReadStream(filePath).pipe(res);
+      let decodedRel: string;
+      try {
+        decodedRel = decodeURIComponent(safeRel);
+      } catch {
+        res.writeHead(400, { "Content-Type": "text/plain" });
+        res.end("Bad URI");
         return;
       }
+      if (decodedRel.includes("\0")) {
+        res.writeHead(400, { "Content-Type": "text/plain" });
+        res.end("Invalid path");
+        return;
+      }
+      const distRoot = path.resolve(distStudio);
+      const resolved = path.resolve(distRoot, decodedRel);
+      if (resolved !== distRoot && !resolved.startsWith(distRoot + path.sep)) {
+        res.writeHead(403, { "Content-Type": "text/plain" });
+        res.end("Forbidden");
+        return;
+      }
+      if (fs.existsSync(resolved)) {
+        const realRoot = fs.existsSync(distRoot) ? fs.realpathSync(distRoot) : distRoot;
+        const realFile = fs.realpathSync(resolved);
+        if (realFile !== realRoot && !realFile.startsWith(realRoot + path.sep)) {
+          res.writeHead(403, { "Content-Type": "text/plain" });
+          res.end("Forbidden");
+          return;
+        }
+        if (fs.statSync(realFile).isFile()) {
+          const ext = path.extname(realFile);
+          if (ext === ".html") {
+            const html = fs
+              .readFileSync(realFile, "utf-8")
+              .replace("</head>", `<script>window.__FORMA_SESSION__=${JSON.stringify(sessionToken)};</script></head>`);
+            res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+            res.end(html);
+            return;
+          }
+          res.writeHead(200, { "Content-Type": MIME_TYPES[ext] ?? "application/octet-stream" });
+          fs.createReadStream(realFile).pipe(res);
+          return;
+        }
+      }
 
-      const fallbackHtml = path.join(distStudio, "index.html");
+      const fallbackHtml = path.join(distRoot, "index.html");
       if (fs.existsSync(fallbackHtml)) {
         const html = fs
           .readFileSync(fallbackHtml, "utf-8")
@@ -1745,8 +1900,13 @@ export async function startStudioServer(
       res.writeHead(404, { "Content-Type": "text/plain" });
       res.end("Studio bundle not built. Run `pnpm build:studio` inside mcp/.");
     } catch (err) {
+      const status =
+        err instanceof PayloadTooLargeError ? 413 : err instanceof SyntaxError ? 400 : 500;
       if (!res.headersSent) {
-        res.writeHead(500, { "Content-Type": "application/json" });
+        res.writeHead(status, {
+          "Content-Type": "application/json",
+          ...(status === 413 ? { Connection: "close" } : {}),
+        });
       }
       if (!res.writableEnded) {
         res.end(JSON.stringify({ error: err instanceof Error ? err.message : String(err) }));

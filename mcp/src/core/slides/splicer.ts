@@ -104,11 +104,54 @@ export function importPptxToCache(
   pptxBuffer: Uint8Array,
   cacheDir: string,
 ): { theme: ThemeTokens; slides: PassthroughSlide[] } {
-  const files = unzipSync(pptxBuffer);
-  fs.mkdirSync(cacheDir, { recursive: true });
+  const MAX_UNCOMPRESSED_BYTES = 50 * 1024 * 1024;
+  const MAX_ENTRIES = 2000;
+  let scannedEntries = 0;
+  let scannedBytes = 0;
 
-  for (const [relPath, bytes] of Object.entries(files)) {
-    const outPath = path.join(cacheDir, relPath);
+  const files = unzipSync(pptxBuffer, {
+    filter(file) {
+      scannedEntries += 1;
+      if (scannedEntries > MAX_ENTRIES) {
+        throw new Error(`Zip archive exceeds maximum entry limit (${MAX_ENTRIES}).`);
+      }
+      if (file.originalSize > MAX_UNCOMPRESSED_BYTES || (scannedBytes += file.originalSize) > MAX_UNCOMPRESSED_BYTES) {
+        throw new Error("Zip archive exceeds maximum uncompressed size (50 MB).");
+      }
+      return true;
+    },
+  });
+
+  const root = path.resolve(cacheDir);
+  const entries = Object.entries(files);
+  if (entries.length > MAX_ENTRIES) {
+    throw new Error(`Zip archive exceeds maximum entry limit (${MAX_ENTRIES}).`);
+  }
+  let totalBytes = 0;
+  for (const [relPath, bytes] of entries) {
+    if (
+      relPath.includes("\0") ||
+      /^[a-zA-Z]:/.test(relPath) ||
+      path.isAbsolute(relPath) ||
+      relPath.startsWith("/") ||
+      relPath.startsWith("\\")
+    ) {
+      throw new Error(`Unsafe zip entry path rejected: ${relPath}`);
+    }
+    const resolved = path.resolve(root, relPath);
+    if (resolved !== root && !resolved.startsWith(root + path.sep)) {
+      throw new Error(`Zip-Slip path traversal rejected: ${relPath}`);
+    }
+    totalBytes += bytes.byteLength;
+    if (totalBytes > MAX_UNCOMPRESSED_BYTES) {
+      throw new Error("Zip archive exceeds maximum uncompressed size (50 MB).");
+    }
+  }
+
+  fs.mkdirSync(root, { recursive: true });
+
+  for (const [relPath, bytes] of entries) {
+    const outPath = path.resolve(root, relPath);
     if (relPath.endsWith("/")) {
       fs.mkdirSync(outPath, { recursive: true });
       continue;

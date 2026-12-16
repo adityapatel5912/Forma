@@ -59,6 +59,10 @@ describe("Phase 5: Unified Forma Hub, Sheets Studio, Links Drawer & Brand Assets
       expect(htmlRes.status).toBe(200);
       const html = await htmlRes.text();
       expect(html).toContain("Forma Slides Studio v0.2");
+      const sessMatch = /window\.__FORMA_SESSION__\s*=\s*"([^"]+)"/.exec(html);
+      expect(sessMatch).not.toBeNull();
+      const sessionToken = sessMatch![1];
+      const authHeaders = { "Content-Type": "application/json", "X-Forma-Session": sessionToken };
 
       const sheetsIcon = await fetch(`${base}/brand/sheets/icon.png`);
       expect(sheetsIcon.status).toBe(200);
@@ -93,7 +97,7 @@ describe("Phase 5: Unified Forma Hub, Sheets Studio, Links Drawer & Brand Assets
       // 3. Sheet Combo preview does NOT mutate disk; commit persists
       const prevCombo = await fetch(`${base}/api/sheets/combo`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: authHeaders,
         body: JSON.stringify({ comboId: "wall-street-model", preview: true }),
       });
       const prevComboJson = (await prevCombo.json()) as { preview: boolean; combo: { id: string } };
@@ -102,7 +106,7 @@ describe("Phase 5: Unified Forma Hub, Sheets Studio, Links Drawer & Brand Assets
 
       const commitCombo = await fetch(`${base}/api/sheets/combo`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: authHeaders,
         body: JSON.stringify({ comboId: "boardroom-financial", preview: false }),
       });
       expect(commitCombo.status).toBe(200);
@@ -114,14 +118,14 @@ describe("Phase 5: Unified Forma Hub, Sheets Studio, Links Drawer & Brand Assets
       // 4. Host-enforced lock & cell patch
       const lockRes = await fetch(`${base}/api/sheets/lock`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: authHeaders,
         body: JSON.stringify({ sheet: "Assumptions", range: "B2", locked: true }),
       });
       expect(lockRes.status).toBe(200);
 
       const blockedPatch = await fetch(`${base}/api/sheets/cell`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: authHeaders,
         body: JSON.stringify({ sheet: "Assumptions", cell: "B2", value: 99.9 }),
       });
       expect(blockedPatch.status).toBe(400);
@@ -129,7 +133,7 @@ describe("Phase 5: Unified Forma Hub, Sheets Studio, Links Drawer & Brand Assets
       // 5. Editorial AI Director Sheets action + 1-click Revert
       const dirRes = await fetch(`${base}/api/sheets/director`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: authHeaders,
         body: JSON.stringify({
           prompt: "Switch to emerald-executive combo",
           selectedSheet: "Summary",
@@ -145,7 +149,10 @@ describe("Phase 5: Unified Forma Hub, Sheets Studio, Links Drawer & Brand Assets
       expect(dirJson.sheetsState.combo.id).toBe("emerald-executive");
       expect(dirJson.sheetsState.canRevert).toBe(true);
 
-      const revRes = await fetch(`${base}/api/sheets/revert`, { method: "POST" });
+      const revRes = await fetch(`${base}/api/sheets/revert`, {
+        method: "POST",
+        headers: { "X-Forma-Session": sessionToken },
+      });
       const revJson = (await revRes.json()) as { ok: boolean; combo: { id: string } };
       expect(revJson.ok).toBe(true);
       expect(revJson.combo.id).toBe("boardroom-financial");
@@ -158,14 +165,17 @@ describe("Phase 5: Unified Forma Hub, Sheets Studio, Links Drawer & Brand Assets
       expect(auditOut.ok).toBe(true);
 
       // 7. Links Sync All + Unlock & Sync endpoints work end-to-end
-      const syncRes = await fetch(`${base}/api/links/sync`, { method: "POST" });
+      const syncRes = await fetch(`${base}/api/links/sync`, {
+        method: "POST",
+        headers: { "X-Forma-Session": sessionToken },
+      });
       expect(syncRes.status).toBe(200);
       const syncJson = (await syncRes.json()) as { ok: boolean };
       expect(syncJson.ok).toBe(true);
 
       const unlockRes = await fetch(`${base}/api/links/unlock-and-sync`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: authHeaders,
         body: JSON.stringify({ slideId: "s01" }),
       });
       expect(unlockRes.status).toBe(200);

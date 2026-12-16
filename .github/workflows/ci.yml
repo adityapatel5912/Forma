@@ -1,6 +1,9 @@
 name: Forma Suite CI (TypeScript + Vitest + Regression + Oracle)
 
 on:
+  push:
+    branches: [main]
+  pull_request:
   workflow_dispatch:
 
 permissions:
@@ -76,3 +79,20 @@ jobs:
             Write-Host "::warning::forma-sheets-cli.exe absent in CI workspace; running fallback benchmark."
             node mcp/dist/cli/index.js bench --suite benchmarks/bench-07-suite-model-sync --no-write --json
           }
+
+      - name: Verify npm package tarball contents
+        shell: pwsh
+        working-directory: mcp
+        run: |
+          pnpm prepack
+          $packJson = npm pack --dry-run --json | ConvertFrom-Json
+          $files = @($packJson[0].files | ForEach-Object { $_.path })
+          foreach ($req in @("assets/fonts/IBMPlexSerif-Regular.ttf", "assets/brand/slides/icon.png", "assets/brand/sheets/icon.png", "spec/forma-tokens.json")) {
+            if ($files -notcontains $req) {
+              throw "Missing required tarball entry: $req"
+            }
+          }
+          if ($files -contains "dist/studio/App.js") {
+            throw "Dead legacy studio UI file dist/studio/App.js must not be packaged"
+          }
+          Write-Host "Tarball verified: $($files.Count) files"

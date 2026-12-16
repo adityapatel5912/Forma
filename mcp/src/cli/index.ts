@@ -2,6 +2,7 @@
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { unzipSync } from "fflate";
 import { resolveDesktopEngineBinary } from "../core/shared/engine.js";
 import { registryFromManifest } from "../core/shared/links.js";
@@ -178,6 +179,19 @@ function resolveOutPath(
   return path.resolve(rawOut);
 }
 
+function readPackageVersion(): string {
+  try {
+    const here = path.dirname(fileURLToPath(import.meta.url));
+    const pkgPath = path.resolve(here, "../../package.json");
+    const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf-8")) as { version?: string };
+    return pkg.version ?? "0.5.2";
+  } catch {
+    return "0.5.2";
+  }
+}
+
+const PACKAGE_VERSION = readPackageVersion();
+
 function printUsage(cmd?: string): void {
   const helpMap: Record<string, string> = {
     init: 'forma init [name] [--type project] [--combo <id>] [--title "Title"] [--json]',
@@ -201,7 +215,7 @@ function printUsage(cmd?: string): void {
     console.log(`Usage: ${helpMap[cmd]}`);
     return;
   }
-  console.log(`Forma CLI v0.3.0 (Suite + Slides v0.2 + Sheets v0.1)
+  console.log(`Forma CLI v${PACKAGE_VERSION} (Suite + Slides v0.2 + Sheets v0.1)
 Suite Commands:
   forma init [name] --type project [--combo emerald-executive] [--json]
   forma sync [project.forma.json|dir] [--json]
@@ -1104,6 +1118,11 @@ async function main(): Promise<void> {
   const jsonMode = args.includes("--json");
   const rawProjectFlag = parseFlag(args, "-d");
   const positional = getPositionalArgs(args);
+
+  if (cmd === "--version" || cmd === "-v" || cmd === "version") {
+    console.log(`forma ${PACKAGE_VERSION}`);
+    return;
+  }
 
   if (cmd === "help" || cmd === "--help" || cmd === "-h") {
     printUsage();

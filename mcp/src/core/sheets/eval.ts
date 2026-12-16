@@ -1,3 +1,4 @@
+import { colIndexToLetter, letterToColIndex } from "./a1.js";
 import type { EvaluatedCells } from "./commands.js";
 import { evaluateGrid, isFormulaString, type CellGrid } from "./formula.js";
 import type { SheetComboId, WorkbookSpec } from "./schema.js";
@@ -29,34 +30,6 @@ export interface WorkbookEvalResult {
 }
 
 const DEFAULT_DATABAR_COLOR = "#16A34A";
-
-function evalNpv(rate: number, cashflows: number[]): number {
-  let npv = 0;
-  for (let i = 0; i < cashflows.length; i += 1) {
-    npv += cashflows[i] / Math.pow(1 + rate, i + 1);
-  }
-  return Number(npv.toPrecision(12));
-}
-
-function evalIrr(cashflows: number[], guess = 0.1): number | null {
-  if (cashflows.length < 2) return null;
-  let rate = guess;
-  for (let iter = 0; iter < 50; iter += 1) {
-    let f = 0;
-    let df = 0;
-    for (let t = 0; t < cashflows.length; t += 1) {
-      const denom = Math.pow(1 + rate, t);
-      if (!Number.isFinite(denom) || denom === 0) return null;
-      f += cashflows[t] / denom;
-      if (t > 0) df -= (t * cashflows[t]) / Math.pow(1 + rate, t + 1);
-    }
-    if (Math.abs(f) < 1e-7) return Number(rate.toPrecision(8));
-    if (Math.abs(df) < 1e-12) break;
-    rate -= f / df;
-    if (rate <= -0.9999) rate = -0.9;
-  }
-  return null;
-}
 
 /**
  * Evaluates a `WorkbookDocument` via `compileWorkbook()` + `evaluateGrid()`,
@@ -109,28 +82,6 @@ export function evaluateWorkbookLive(
       continue;
     }
 
-    // Try lightweight NPV/IRR evaluation if formula directly invokes =NPV(...) or =IRR(...)
-    const upper = raw.trim().toUpperCase();
-    if (upper.startsWith("=NPV(") || upper.startsWith("=IRR(")) {
-      const nums: number[] = [];
-      for (const [, v] of Object.entries(base.cells)) {
-        if (typeof v === "number" && Number.isFinite(v)) nums.push(v);
-      }
-      if (upper.startsWith("=IRR(") && nums.length >= 2) {
-        const irr = evalIrr(nums.slice(0, 6));
-        if (irr !== null) {
-          base.cells[key] = irr;
-          cellMeta[key] = { value: irr, evalStatus: "ok" };
-          continue;
-        }
-      } else if (upper.startsWith("=NPV(")) {
-        const npv = evalNpv(0.1, nums.slice(0, 6));
-        base.cells[key] = npv;
-        cellMeta[key] = { value: npv, evalStatus: "ok" };
-        continue;
-      }
-    }
-
     // Unsupported Excel function (#NAME?) with prior cached numeric/string value -> keep cached
     if (errCode === "#NAME?" && options?.previousCached && key in options.previousCached) {
       const cachedVal = options.previousCached[key];
@@ -152,18 +103,26 @@ export function evaluateWorkbookLive(
     const startMatch = /^([A-Z]+)(\d+)$/i.exec(cmd.range.slice(0, colon));
     const endMatch = /^([A-Z]+)(\d+)$/i.exec(cmd.range.slice(colon + 1));
     if (!startMatch || !endMatch) continue;
-    const colLetter = startMatch[1].toUpperCase();
-    const rStart = Number(startMatch[2]);
-    const rEnd = Number(endMatch[2]);
+    const c1 = letterToColIndex(startMatch[1]);
+    const c2 = letterToColIndex(endMatch[1]);
+    const cStart = Math.min(c1, c2);
+    const cEnd = Math.max(c1, c2);
+    const r1 = Number(startMatch[2]);
+    const r2 = Number(endMatch[2]);
+    const rStart = Math.min(r1, r2);
+    const rEnd = Math.max(r1, r2);
     const vals: Array<{ key: string; n: number }> = [];
     let maxAbs = 0;
-    for (let r = rStart; r <= rEnd; r += 1) {
-      const k = `${cmd.sheet}!${colLetter}${r}`;
-      const v = base.cells[k];
-      if (typeof v === "number" && Number.isFinite(v)) {
-        const abs = Math.abs(v);
-        if (abs > maxAbs) maxAbs = abs;
-        vals.push({ key: k, n: abs });
+    for (let c = cStart; c <= cEnd; c += 1) {
+      const colLetter = colIndexToLetter(c);
+      for (let r = rStart; r <= rEnd; r += 1) {
+        const k = `${cmd.sheet}!${colLetter}${r}`;
+        const v = base.cells[k];
+        if (typeof v === "number" && Number.isFinite(v)) {
+          const abs = Math.abs(v);
+          if (abs > maxAbs) maxAbs = abs;
+          vals.push({ key: k, n: abs });
+        }
       }
     }
     for (const item of vals) {

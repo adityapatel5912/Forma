@@ -30,6 +30,40 @@ export interface LlmSynthesisResult {
   readonly errorMessage?: string;
 }
 
+export function validateLlmBaseUrl(rawUrl: string): string {
+  const trimmed = rawUrl.trim();
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    throw new Error(`Invalid LLM base URL: ${rawUrl}`);
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    throw new Error(`Unsupported LLM base URL protocol: ${parsed.protocol}`);
+  }
+  if (parsed.username || parsed.password) {
+    throw new Error("Credentials in LLM base URL are not allowed.");
+  }
+  const host = parsed.hostname.toLowerCase();
+  const bareHost = host.startsWith("[") && host.endsWith("]") ? host.slice(1, -1) : host;
+  if (
+    bareHost === "0.0.0.0" ||
+    bareHost === "::" ||
+    bareHost === "0:0:0:0:0:0:0:0" ||
+    bareHost.startsWith("169.254.") ||
+    bareHost.startsWith("::ffff:169.254.") ||
+    bareHost === "::ffff:0.0.0.0" ||
+    /^fe[89ab][0-9a-f]:/i.test(bareHost) ||
+    bareHost === "metadata.google.internal" ||
+    bareHost.endsWith(".metadata.google.internal") ||
+    bareHost === "metadata.goog" ||
+    bareHost.endsWith(".metadata.goog")
+  ) {
+    throw new Error(`Blocked SSRF host in LLM base URL: ${parsed.hostname}`);
+  }
+  return trimmed.replace(/\/+$/, "");
+}
+
 function defaultModelFor(provider: AiProviderId): string {
   switch (provider) {
     case "gemini":
@@ -158,14 +192,15 @@ async function callProviderRaw(
     }
 
     // OpenAI, OpenRouter, Ollama (/v1), or Custom OpenAI-compatible
-    const base =
+    const rawBase =
       opts.provider === "openrouter"
         ? "https://openrouter.ai/api/v1"
         : opts.provider === "ollama"
-          ? opts.baseUrl?.trim().replace(/\/+$/, "") || "http://127.0.0.1:11434/v1"
+          ? opts.baseUrl?.trim() || "http://127.0.0.1:11434/v1"
           : opts.provider === "custom-openai"
-            ? opts.baseUrl?.trim().replace(/\/+$/, "") || "http://127.0.0.1:11434/v1"
+            ? opts.baseUrl?.trim() || "http://127.0.0.1:11434/v1"
             : "https://api.openai.com/v1";
+    const base = validateLlmBaseUrl(rawBase);
 
     if (opts.provider !== "ollama" && opts.provider !== "custom-openai" && !opts.apiKey) {
       return { ok: false, code: "LLM_AUTH_ERROR", message: `${opts.provider} API key is required.` };

@@ -1,5 +1,5 @@
-import { colIndexToLetter, letterToColIndex, parseCellRef } from "./a1.js";
-import type { SheetLayout } from "./layout.js";
+import { cellInRange, colIndexToLetter, letterToColIndex, normalizeRangeRef, parseCellRef } from "./a1.js";
+import type { PlacedTableBlock, SheetLayout } from "./layout.js";
 import { isNativeSheet, type Block, type NativeSheet, type WorkbookSpec } from "./schema.js";
 
 /**
@@ -99,6 +99,89 @@ function coerceCellLiteral(raw: string): string | number | boolean | null {
     if (Number.isFinite(num)) return num;
   }
   return raw;
+}
+
+function extractRangeOnSheet(lr: string, sheetName: string): string | null {
+  const trimmed = lr.trim();
+  if (!trimmed) return null;
+  if (trimmed === "*") return "*";
+  const bang = trimmed.indexOf("!");
+  if (bang !== -1) {
+    const refSheet = trimmed.slice(0, bang).replace(/^'|'$/g, "");
+    if (refSheet.toLowerCase() !== sheetName.toLowerCase()) return null;
+    return trimmed.slice(bang + 1).trim();
+  }
+  return trimmed;
+}
+
+function structuralShiftConflictsWithLocks(
+  sheet: NativeSheet,
+  axis: "row" | "col",
+  at1Based: number,
+): string | null {
+  if (sheet.lockedByHuman) {
+    return `Sheet "${sheet.name}" is locked by human.`;
+  }
+  for (const lr of sheet.lockedRanges ?? []) {
+    const rangePart = extractRangeOnSheet(lr, sheet.name);
+    if (!rangePart) continue;
+    if (rangePart === "*") {
+      return `Sheet "${sheet.name}" is locked (${lr}).`;
+    }
+    const norm = normalizeRangeRef(rangePart);
+    const parts = norm.split(":");
+    const p1 = parseCellRef(parts[0]);
+    const p2 = parseCellRef(parts[1] ?? parts[0]);
+    if (!p1 || !p2) continue;
+    if (axis === "row" && at1Based <= Math.max(p1.row, p2.row)) {
+      return `Row shift at ${at1Based} conflicts with locked range ${lr}.`;
+    }
+    if (axis === "col" && at1Based <= Math.max(p1.col, p2.col)) {
+      return `Column shift at ${at1Based} conflicts with locked range ${lr}.`;
+    }
+  }
+  return null;
+}
+
+function shiftWorkbookFormulas(
+  book: WorkbookSpec,
+  targetSheet: string,
+  axis: "row" | "col",
+  at1Based: number,
+  delta: number,
+): void {
+  for (const s of book.sheets) {
+    if (!isNativeSheet(s)) continue;
+    for (const blk of s.blocks) {
+      if (blk.kind === "table") {
+        for (const col of blk.columns) {
+          if (col.formula) {
+            col.formula = shiftA1FormulaRefs(col.formula, targetSheet, s.name, axis, at1Based, delta);
+          }
+        }
+        for (const row of blk.rows) {
+          for (const [k, v] of Object.entries(row)) {
+            if (typeof v === "string" && v.startsWith("=")) {
+              row[k] = shiftA1FormulaRefs(v, targetSheet, s.name, axis, at1Based, delta);
+            }
+          }
+        }
+      } else if (blk.kind === "kpi-banner") {
+        for (const item of blk.items) {
+          if (item.formula) {
+            item.formula = shiftA1FormulaRefs(item.formula, targetSheet, s.name, axis, at1Based, delta);
+          }
+        }
+      }
+    }
+    if (s.cellOverrides) {
+      for (const [a1, v] of Object.entries(s.cellOverrides)) {
+        if (typeof v === "string" && v.startsWith("=")) {
+          s.cellOverrides[a1] = shiftA1FormulaRefs(v, targetSheet, s.name, axis, at1Based, delta);
+        }
+      }
+    }
+  }
 }
 
 export function applyWorkbookMutation(
@@ -216,13 +299,14 @@ export function applyWorkbookMutation(
   if (op.kind === "set-cell") {
     const anchor = resolveMergeAnchor(options?.sheetLayout, op.row + 1, op.col + 1);
     const a1 = `${colIndexToLetter(anchor.col)}${anchor.row}`;
-    // Check lockedRanges
+    if (sheet.lockedByHuman) {
+      return { ok: false, workbook: sourceBook, errorCode: "LOCKED_RANGE", message: `Sheet "${sheet.name}" is locked by human.`, impactedRefs: [a1] };
+    }
+    // Check lockedRanges (including sheet-qualified ranges like Sheet1!B2:B4)
     for (const lr of sheet.lockedRanges ?? []) {
-      const parsed = parseCellRef(a1);
-      const parts = lr.split(":");
-      const p1 = parseCellRef(parts[0]);
-      const p2 = parseCellRef(parts[1] ?? parts[0]);
-      if (parsed && p1 && p2 && parsed.row >= p1.row && parsed.row <= p2.row && parsed.col >= p1.col && parsed.col <= p2.col) {
+      const rangePart = extractRangeOnSheet(lr, sheet.name);
+      if (!rangePart) continue;
+      if (rangePart === "*" || cellInRange(a1, normalizeRangeRef(rangePart))) {
         return { ok: false, workbook: sourceBook, errorCode: "LOCKED_RANGE", message: `${sheet.name}!${a1} is locked (${lr}).`, impactedRefs: [a1] };
       }
     }
@@ -248,6 +332,9 @@ export function applyWorkbookMutation(
             const rIdx = anchor.row - pBlk.firstDataRow;
             const cIdx = pBlk.colLetters.findIndex((c) => c.toUpperCase() === colIndexToLetter(anchor.col));
             if (rIdx >= 0 && rIdx < blk.rows.length && cIdx >= 0 && cIdx < blk.columns.length) {
+              if (blk.lockedByHuman) {
+                return { ok: false, workbook: sourceBook, errorCode: "LOCKED_RANGE", message: `Table "${blk.name}" is locked.`, impactedRefs: [a1] };
+              }
               const colKey = blk.columns[cIdx].key;
               blk.rows[rIdx][colKey] = coerceCellLiteral(op.rawInput);
               return { ok: true, workbook: book, impactedRefs: [a1] };
@@ -256,74 +343,115 @@ export function applyWorkbookMutation(
         }
       }
     }
+    sheet.cellOverrides = {
+      ...(sheet.cellOverrides ?? {}),
+      [a1]: coerceCellLiteral(op.rawInput),
+    };
     return { ok: true, workbook: book, impactedRefs: [a1] };
   }
 
   // Row / Col structural shifts
   if (op.kind === "insert-rows" || op.kind === "delete-rows") {
-    const delta = op.kind === "insert-rows" ? op.count : -op.count;
+    if (!Number.isInteger(op.count) || op.count <= 0) {
+      return { ok: false, workbook: sourceBook, errorCode: "LINK_INTEGRITY_ERROR", message: "Row count must be a positive integer.", impactedRefs: [] };
+    }
     const targetRow1 = op.atRow + 1;
-    for (const blk of sheet.blocks) {
-      if (blk.kind === "table") {
-        if (op.kind === "insert-rows") {
+    const lockMsg = structuralShiftConflictsWithLocks(sheet, "row", targetRow1);
+    if (lockMsg) {
+      return { ok: false, workbook: sourceBook, errorCode: "LOCKED_RANGE", message: lockMsg, impactedRefs: [`row:${targetRow1}`] };
+    }
+    const delta = op.kind === "insert-rows" ? op.count : -op.count;
+    const tableBlocks = sheet.blocks.map((blk, idx) => ({ blk, idx })).filter((x) => x.blk.kind === "table");
+    for (const { blk, idx } of tableBlocks) {
+      if (blk.kind !== "table") continue;
+      if (blk.lockedByHuman) {
+        return { ok: false, workbook: sourceBook, errorCode: "LOCKED_RANGE", message: `Table "${blk.name}" is locked.`, impactedRefs: [`row:${targetRow1}`] };
+      }
+      const placed = options?.sheetLayout?.blocks.find(
+        (b): b is PlacedTableBlock => b.kind === "table" && b.blockIndex === idx,
+      );
+      if (placed && tableBlocks.length > 1 && (targetRow1 < placed.firstDataRow || targetRow1 > placed.lastDataRow + 1)) {
+        continue;
+      }
+      const rawIdx = placed ? targetRow1 - placed.firstDataRow : op.atRow;
+      if (op.kind === "insert-rows") {
+        const spliceIdx = Math.max(0, Math.min(blk.rows.length, rawIdx));
+        const newRows: Array<Record<string, string | number | boolean | null>> = [];
+        for (let k = 0; k < op.count; k += 1) {
           const blank: Record<string, string | number | boolean | null> = {};
           blk.columns.forEach((c, i) => {
-            blank[c.key] = i === 0 ? `Row ${blk.rows.length + 1}` : c.type === "text" ? "" : 0;
+            blank[c.key] = i === 0 ? `Row ${spliceIdx + k + 1}` : c.type === "text" ? "" : 0;
           });
-          blk.rows.push(blank);
-        } else if (blk.rows.length > 1) {
-          blk.rows.pop();
+          newRows.push(blank);
+        }
+        blk.rows.splice(spliceIdx, 0, ...newRows);
+      } else if (blk.rows.length > 1) {
+        const delIdx = Math.max(0, Math.min(blk.rows.length - 1, rawIdx));
+        const maxDeletable = Math.max(0, blk.rows.length - 1);
+        const delCount = Math.min(op.count, blk.rows.length - delIdx, maxDeletable);
+        if (delCount > 0) {
+          blk.rows.splice(delIdx, delCount);
         }
       }
     }
-    for (const s of book.sheets) {
-      if (!isNativeSheet(s)) continue;
-      for (const blk of s.blocks) {
-        if (blk.kind === "table") {
-          for (const row of blk.rows) {
-            for (const [k, v] of Object.entries(row)) {
-              if (typeof v === "string" && v.startsWith("=")) {
-                row[k] = shiftA1FormulaRefs(v, sheet.name, s.name, "row", targetRow1, delta);
-              }
-            }
-          }
-        }
-      }
-    }
+    shiftWorkbookFormulas(book, sheet.name, "row", targetRow1, delta);
     return { ok: true, workbook: book, impactedRefs: [`row:${targetRow1}`] };
   }
 
   if (op.kind === "insert-cols" || op.kind === "delete-cols") {
-    const delta = op.kind === "insert-cols" ? op.count : -op.count;
+    if (!Number.isInteger(op.count) || op.count <= 0) {
+      return { ok: false, workbook: sourceBook, errorCode: "LINK_INTEGRITY_ERROR", message: "Column count must be a positive integer.", impactedRefs: [] };
+    }
     const targetCol1 = op.atCol + 1;
-    for (const blk of sheet.blocks) {
-      if (blk.kind === "table") {
-        if (op.kind === "insert-cols") {
-          const nextIdx = blk.columns.length + 1;
-          blk.columns.push({ key: `col_${nextIdx}`, label: `Col ${nextIdx}`, type: "decimal" });
-          for (const r of blk.rows) r[`col_${nextIdx}`] = 0;
-        } else if (blk.columns.length > 2) {
-          const removed = blk.columns.pop();
-          if (removed) {
-            for (const r of blk.rows) delete r[removed.key];
+    const lockMsg = structuralShiftConflictsWithLocks(sheet, "col", targetCol1);
+    if (lockMsg) {
+      return { ok: false, workbook: sourceBook, errorCode: "LOCKED_RANGE", message: lockMsg, impactedRefs: [`col:${targetCol1}`] };
+    }
+    const delta = op.kind === "insert-cols" ? op.count : -op.count;
+    const tableBlocks = sheet.blocks.map((blk, idx) => ({ blk, idx })).filter((x) => x.blk.kind === "table");
+    for (const { blk, idx } of tableBlocks) {
+      if (blk.kind !== "table") continue;
+      if (blk.lockedByHuman) {
+        return { ok: false, workbook: sourceBook, errorCode: "LOCKED_RANGE", message: `Table "${blk.name}" is locked.`, impactedRefs: [`col:${targetCol1}`] };
+      }
+      const placed = options?.sheetLayout?.blocks.find(
+        (b): b is PlacedTableBlock => b.kind === "table" && b.blockIndex === idx,
+      );
+      const firstCol1 = placed ? letterToColIndex(placed.colLetters[0] ?? "A") : 1;
+      const lastCol1 = placed ? letterToColIndex(placed.colLetters[placed.colLetters.length - 1] ?? "A") : blk.columns.length;
+      if (placed && tableBlocks.length > 1 && (targetCol1 < firstCol1 || targetCol1 > lastCol1 + 1)) {
+        continue;
+      }
+      const rawIdx = placed ? targetCol1 - firstCol1 : op.atCol;
+      if (op.kind === "insert-cols") {
+        const spliceIdx = Math.max(0, Math.min(blk.columns.length, rawIdx));
+        const existingKeys = new Set(blk.columns.map((c) => c.key));
+        const newCols: Array<{ key: string; label: string; type: "decimal" }> = [];
+        let seq = blk.columns.length + 1;
+        for (let k = 0; k < op.count; k += 1) {
+          while (existingKeys.has(`col_${seq}`)) seq += 1;
+          const key = `col_${seq}`;
+          existingKeys.add(key);
+          newCols.push({ key, label: `Col ${seq}`, type: "decimal" });
+          seq += 1;
+        }
+        blk.columns.splice(spliceIdx, 0, ...newCols);
+        for (const r of blk.rows) {
+          for (const nc of newCols) r[nc.key] = 0;
+        }
+      } else if (blk.columns.length > 2) {
+        const delIdx = Math.max(0, Math.min(blk.columns.length - 1, rawIdx));
+        const maxDeletable = Math.max(0, blk.columns.length - 2);
+        const delCount = Math.min(op.count, blk.columns.length - delIdx, maxDeletable);
+        if (delCount > 0) {
+          const removed = blk.columns.splice(delIdx, delCount);
+          for (const rem of removed) {
+            for (const r of blk.rows) delete r[rem.key];
           }
         }
       }
     }
-    for (const s of book.sheets) {
-      if (!isNativeSheet(s)) continue;
-      for (const blk of s.blocks) {
-        if (blk.kind === "table") {
-          for (const row of blk.rows) {
-            for (const [k, v] of Object.entries(row)) {
-              if (typeof v === "string" && v.startsWith("=")) {
-                row[k] = shiftA1FormulaRefs(v, sheet.name, s.name, "col", targetCol1, delta);
-              }
-            }
-          }
-        }
-      }
-    }
+    shiftWorkbookFormulas(book, sheet.name, "col", targetCol1, delta);
     return { ok: true, workbook: book, impactedRefs: [`col:${targetCol1}`] };
   }
 

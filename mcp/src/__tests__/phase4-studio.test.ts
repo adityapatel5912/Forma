@@ -19,6 +19,10 @@ describe("Phase 4: Browser Studio Daemon, AI Director, Combo Preview, Revert & P
       expect(htmlRes.status).toBe(200);
       const html = await htmlRes.text();
       expect(html).toContain("Forma Slides Studio v0.2");
+      const sessMatch = /window\.__FORMA_SESSION__\s*=\s*"([^"]+)"/.exec(html);
+      expect(sessMatch).not.toBeNull();
+      const sessionToken = sessMatch![1];
+      const authHeaders = { "Content-Type": "application/json", "X-Forma-Session": sessionToken };
 
       const stateRes = await fetch(`${base}/api/deck`);
       const state = (await stateRes.json()) as {
@@ -32,7 +36,7 @@ describe("Phase 4: Browser Studio Daemon, AI Director, Combo Preview, Revert & P
       // 2. AI Director creates 8-slide Keynote in 1 call (Execution Card + touchedSlides + timings + script)
       const dirRes = await fetch(`${base}/api/director`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: authHeaders,
         body: JSON.stringify({
           prompt: "Turn notes into 8-slide Keynote",
           mode: "create",
@@ -62,7 +66,7 @@ describe("Phase 4: Browser Studio Daemon, AI Director, Combo Preview, Revert & P
       // 3. Combo hover-preview does NOT mutate deck on disk; commit DOES
       const prevRes = await fetch(`${base}/api/combo`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: authHeaders,
         body: JSON.stringify({ comboId: "obsidian-architect", preview: true }),
       });
       const prevJson = (await prevRes.json()) as { preview: boolean; combo: string };
@@ -77,7 +81,7 @@ describe("Phase 4: Browser Studio Daemon, AI Director, Combo Preview, Revert & P
       // 4. Surgical Ctrl+K edit on s02 + 1-click Revert restores exact 8-slide deck
       await fetch(`${base}/api/director`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: authHeaders,
         body: JSON.stringify({
           prompt: "Convert to 3-step chevron",
           mode: "surgical",
@@ -90,13 +94,19 @@ describe("Phase 4: Browser Studio Daemon, AI Director, Combo Preview, Revert & P
       ) as { slides: Array<{ id: string; archetype: string }> };
       expect(patchedDeck.slides.find((s) => s.id === "s02")?.archetype).toBe("diagram");
 
-      const revRes = await fetch(`${base}/api/revert`, { method: "POST" });
+      const revRes = await fetch(`${base}/api/revert`, {
+        method: "POST",
+        headers: { "X-Forma-Session": sessionToken },
+      });
       const revJson = (await revRes.json()) as { ok: boolean; deck: { slides: Array<{ id: string; archetype: string }> } };
       expect(revJson.ok).toBe(true);
       expect(revJson.deck.slides.find((s) => s.id === "s02")?.archetype).toBe("bento");
 
       // 5. Export & binary .pptx download passes strict XML validation
-      const expRes = await fetch(`${base}/api/export`, { method: "POST" });
+      const expRes = await fetch(`${base}/api/export`, {
+        method: "POST",
+        headers: { "X-Forma-Session": sessionToken },
+      });
       expect(expRes.status).toBe(200);
       const dlRes = await fetch(`${base}/api/export/download`);
       expect(dlRes.status).toBe(200);
