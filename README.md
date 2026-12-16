@@ -12,7 +12,6 @@
 <p align="center">
   <a href="https://www.npmjs.com/package/forma-mcp"><img alt="npm version" src="https://img.shields.io/npm/v/forma-mcp?style=flat-square&color=cb3837" /></a>
   <a href="https://www.npmjs.com/package/forma-mcp"><img alt="npm package" src="https://img.shields.io/badge/package-forma--mcp%400.5.2-cb3837?style=flat-square&logo=npm&logoColor=white" /></a>
-  <a href="https://github.com/adityapatel5912/Forma/releases/tag/v0.5.2"><img alt="GitHub release" src="https://img.shields.io/github/v/release/adityapatel5912/Forma?style=flat-square&color=blue" /></a>
   <img alt="Vitest 89/89 passing" src="https://img.shields.io/badge/tests-89%2F89%20passing-16A34A?style=flat-square" />
   <a href="https://github.com/adityapatel5912/Forma/blob/main/LICENSE"><img alt="License" src="https://img.shields.io/github/license/adityapatel5912/Forma?style=flat-square&color=green" /></a>
   <img alt="Node.js 22.18+" src="https://img.shields.io/badge/node-22.18%2B-339933?style=flat-square&logo=nodedotjs&logoColor=white" />
