@@ -64,6 +64,8 @@ Your agent calls `describe("suite")` once, then compiles both `v1.xlsx` and `v1.
 
 ## Links & Source
 
+- **Live Browser Studio:** [https://forma-studio-beryl-theta.vercel.app](https://forma-studio-beryl-theta.vercel.app)
+- **npm Package (`forma-mcp`):** [https://www.npmjs.com/package/forma-mcp](https://www.npmjs.com/package/forma-mcp)
 - **GitHub Repository:** [https://github.com/adityapatel5912/Forma](https://github.com/adityapatel5912/Forma)
 - **Full Documentation & Benchmarks:** [Forma README](https://github.com/adityapatel5912/Forma#readme)
 - **License:** [MIT](https://github.com/adityapatel5912/Forma/blob/main/LICENSE)

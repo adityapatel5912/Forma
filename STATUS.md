@@ -8,6 +8,12 @@ Rolling log of completed milestones and active blockers. Update this file at the
 
 ## Completed
 
+### v0.5.2-live — Full-Stack Vercel Container Deployment & Public Links
+
+- [x] **Vercel Container Deployment (`Dockerfile`, `vercel.json`, `render.yaml`):** Deployed full-stack Forma Hub Studio (Frontend + Node 22 Studio Server + QuickJS WASM + Sheets DAG eval + `.pptx`/`.xlsx` import & export) to [`https://forma-studio-beryl-theta.vercel.app`](https://forma-studio-beryl-theta.vercel.app) (`dpl_3aiTm3LSnrsCdzcw7bdiu37RShP7`, `READY`).
+- [x] **Cloud Hosting & Sandbox Isolation (`mcp/src/studio/server.ts`, `apps/browser/src/lib/aiKeys.ts`):** Added `GET /healthz` (for CronJob.org keep-warm pings), `GET /api/session`, `POST /api/reset-demo`, `FORMA_DEMO_SANDBOX=1` per-container workspace copy from `benchmarks/2nd Official/Forma`, and `0.0.0.0`/`PORT` + trusted cloud Origin/CORS handling.
+- [x] **Docs & Links (`README.md`, `mcp/README.md`):** Added Live Studio (Vercel) & `forma-mcp` (npm) badges and links, tagged `v0.5.2-live`.
+
 ### v0.5.2 Hardening — Security, Financial Evaluator, Mutations & `forma-mcp@0.5.2` Packaging
 
 - [x] **Browser Studio & Studio Server Security (`apps/browser/src/lib/aiKeys.ts`, `App.tsx`, `SheetsStudio.tsx`, `mcp/src/studio/server.ts`, `llm.ts`, `core/slides/splicer.ts`):** Split `buildStudioHeaders()` (`X-Forma-Session` only) from `buildDirectorHeaders(byok)`, routed all Studio mutations through `studioFetch()` with `!res.ok` error guards, removed redundant `/api/deck` mount fetch, enforced constant-time `X-Forma-Session` unconditionally on `/api/*` mutations, added `10 MB` body cap (`413`), static path traversal (`403`/`400` + `realpathSync`), Zip-Slip + `50 MB`/`2,000`-entry zip limits, `__proto__`/`constructor`/`prototype` block + cloned draft `validateArchetypeSlots()` on `PATCH /api/slides/:id`, `validateLlmBaseUrl()` SSRF guard, serial `withMutationLock()` + atomic `writeFileAtomicSync` across all mutating routes, and `/api/revert` -> `/api/redo` stack parity.

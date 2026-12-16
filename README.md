@@ -10,12 +10,18 @@
 </p>
 
 <p align="center">
+  <a href="https://forma-studio-beryl-theta.vercel.app"><img alt="Live Studio on Vercel" src="https://img.shields.io/badge/Live%20Studio-Vercel-111214?style=flat-square&logo=vercel&logoColor=white" /></a>
   <a href="https://www.npmjs.com/package/forma-mcp"><img alt="npm version" src="https://img.shields.io/npm/v/forma-mcp?style=flat-square&color=cb3837" /></a>
   <a href="https://www.npmjs.com/package/forma-mcp"><img alt="npm package" src="https://img.shields.io/badge/package-forma--mcp%400.5.2-cb3837?style=flat-square&logo=npm&logoColor=white" /></a>
   <img alt="Vitest 89/89 passing" src="https://img.shields.io/badge/tests-89%2F89%20passing-16A34A?style=flat-square" />
   <a href="https://github.com/adityapatel5912/Forma/blob/main/LICENSE"><img alt="License" src="https://img.shields.io/github/license/adityapatel5912/Forma?style=flat-square&color=green" /></a>
   <img alt="Node.js 22.18+" src="https://img.shields.io/badge/node-22.18%2B-339933?style=flat-square&logo=nodedotjs&logoColor=white" />
   <img alt="MCP Code Mode" src="https://img.shields.io/badge/MCP-Code%20Mode-6e56cf?style=flat-square" />
+</p>
+
+<p align="center">
+  <strong>Live Browser Studio:</strong> <a href="https://forma-studio-beryl-theta.vercel.app">forma-studio-beryl-theta.vercel.app</a> &nbsp;·&nbsp;
+  <strong>npm Package:</strong> <a href="https://www.npmjs.com/package/forma-mcp">npmjs.com/package/forma-mcp</a>
 </p>
 
 <p align="center">
@@ -89,8 +95,8 @@ Forma is an **AI-agent-native Office suite** sharing one Git-friendly blueprint 
 
 | Module | Status | Scope & Capabilities |
 | :--- | :--- | :--- |
-| **Global MCP Package (`forma-mcp`)** | **v0.5 Run 3 (Live / Ready)** | Zero-toolchain `npx -y forma-mcp` npm package (`2.9 MB`), stdio + `--http` Streamable HTTP transport, `--version`/`--help`, bundled `IBM Plex` + `Inter` fonts, & isolated session workspaces when `projectDir` is omitted |
-| **Browser Studio (Slides + Sheets)** | **v0.5 Run 1 (Live)** | Zero-paywall Google Slides & Sheets-grade web studio (`forma serve`), pure-TS MIT DAG formula evaluator, `{{links.*}}` `rawTemplate` editor, & browser-memory BYOK AI keys (`Gemini`, `OpenAI`, `Anthropic`, `Ollama`, `$0` Local Mode) |
+| **Global MCP Package (`forma-mcp`)** | **Live ([npm](https://www.npmjs.com/package/forma-mcp))** | Zero-toolchain `npx -y forma-mcp` npm package (`2.9 MB`), stdio + `--http` Streamable HTTP transport, `--version`/`--help`, bundled `IBM Plex` + `Inter` fonts, & isolated session workspaces when `projectDir` is omitted |
+| **Browser Studio (Slides + Sheets)** | **Live ([Vercel](https://forma-studio-beryl-theta.vercel.app))** | Zero-paywall Google Slides & Sheets-grade web studio (`forma serve` + [live cloud sandbox](https://forma-studio-beryl-theta.vercel.app)), `.pptx`/`.xlsx` upload & export, pure-TS MIT DAG formula evaluator, `{{links.*}}` `rawTemplate` editor, & browser-memory BYOK AI keys (`Gemini`, `OpenAI`, `Anthropic`, `Ollama`, `$0` Local Mode) |
 | **Desktop App Bridge (`engine/`)** | **Next (Run 2)** | Native Skia (`forma-slides.exe`) & GridCraft (`forma-sheets.exe`) desktop window bridge with SSE read-only mirror lock |
 | **Forma Slides** | **v0.4 (Live)** | Deterministic `.pptx` compiler, **11 archetypes** incl. bespoke **12×6 `canvas`** grid & **multi-variant layouts** (`split-hero`, `editorial-ledger`, `before-after`, `hero-plus-two`, `spotlight-column`), **multi-layer native `<p:grpSp>`/`<a:custGeom>` AI vector primitives** (`path`, `rect`, `circle`, `line`, `polygon`, `polyline`, non-square `viewBoxW`/`viewBoxH`, `fillOpacity`, `strokeDash`), **10 glued `<p:cxnSp>` diagrams** (`swimlane`, `flywheel`, `groups`, `flowSpec` shorthand, `73,152` EMU clearance), `editorial-serif` (`IBM Plex Serif` + `IBM Plex Sans` + `IBM Plex Mono`), `hairline` card mode, `autoDarkPacing`, `spotlightSeries` charts, `!!forma_` auto-Morph, & `lockedByHuman` OOXML splicer |
 | **Forma Sheets** | **v0.4 (Live)** | Deterministic `.xlsx` compiler, `@` semantic ref engine, explicit `{ op: "RATIO" }` summaries, **native `range.merge`** (`A1:<EndCol>1` banners + balanced multi-col KPI tiles), **`xl/styles.xml` unified `Inter` + `IBM Plex Mono`** (`0` Calibri leakage), conditional **`dataBars`**, zero-dash accounting formats, schema-validated ECMA-376 Excel OOXML chart writer ([ooxml-charts.ts](mcp/src/core/sheets/ooxml-charts.ts)), **8 combos** (incl. `swiss-editorial-sheet`, `ib-navy-model`), & `lockedRanges` |
