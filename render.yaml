@@ -1,0 +1,13 @@
+services:
+  - type: web
+    name: forma-studio
+    runtime: docker
+    plan: free
+    healthCheckPath: /healthz
+    envVars:
+      - key: FORMA_FONT_MODE
+        value: bundled-inter
+      - key: FORMA_DEMO_SANDBOX
+        value: "1"
+      - key: HOST
+        value: 0.0.0.0

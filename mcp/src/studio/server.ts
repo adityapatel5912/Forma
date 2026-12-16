@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import ExcelJS from "exceljs";
@@ -612,20 +613,85 @@ export async function startStudioServer(
     if (historyStack.length > 30) historyStack.shift();
   };
 
+  const demoSandbox = process.env.FORMA_DEMO_SANDBOX === "1";
+  const isCloudHosted = Boolean(process.env.RENDER || process.env.PORT || demoSandbox || process.env.FORMA_PUBLIC_ORIGIN);
+  const seedProjectDir = path.resolve(projectDir);
+  if (demoSandbox) {
+    const tmpDemoDir = path.join(os.tmpdir(), "forma-demo-sandbox", crypto.randomBytes(4).toString("hex"));
+    fs.mkdirSync(tmpDemoDir, { recursive: true });
+    fs.cpSync(seedProjectDir, tmpDemoDir, { recursive: true });
+    projectDir = tmpDemoDir;
+  }
+
+  const allowedHosts = new Set(
+    [
+      process.env.RENDER_EXTERNAL_HOSTNAME ?? "",
+      ...(process.env.FORMA_ALLOWED_HOSTS ?? "").split(","),
+    ]
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean),
+  );
+  const allowedOrigins = new Set(
+    [
+      process.env.FORMA_PUBLIC_ORIGIN ?? "",
+      ...(process.env.FORMA_ALLOWED_ORIGINS ?? "").split(","),
+    ]
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean),
+  );
+
+  const isTrustedHost = (hostHeader: string): boolean => {
+    if (!hostHeader) return true;
+    const hostname = hostHeader.split(":")[0].toLowerCase();
+    if (hostname === "127.0.0.1" || hostname === "localhost") return true;
+    if (!isCloudHosted) return false;
+    if (allowedHosts.has(hostname)) return true;
+    return /\.(onrender\.com|vercel\.app|fly\.dev|railway\.app|run\.app)$/i.test(hostname);
+  };
+
+  const isTrustedOrigin = (originHeader: string): boolean => {
+    if (!originHeader) return true;
+    if (/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/i.test(originHeader)) return true;
+    if (!isCloudHosted) return false;
+    if (allowedOrigins.has(originHeader.toLowerCase())) return true;
+    return /^https:\/\/[a-z0-9.-]+\.(vercel\.app|onrender\.com|fly\.dev|railway\.app|run\.app)(:\d+)?$/i.test(
+      originHeader,
+    );
+  };
+
   const server = http.createServer(async (req, res) => {
     const urlPath = (req.url ?? "/").split("?")[0];
 
     try {
+      // Healthcheck for Render / CronJob.org keep-warm pings
+      if (urlPath === "/healthz" && (req.method === "GET" || req.method === "HEAD")) {
+        res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+        res.end(req.method === "HEAD" ? undefined : JSON.stringify({ ok: true, service: "forma-studio", demoSandbox }));
+        return;
+      }
+
+      const origin = String(req.headers.origin ?? "");
+      if (isCloudHosted && origin && isTrustedOrigin(origin)) {
+        res.setHeader("Access-Control-Allow-Origin", origin);
+        res.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS");
+        res.setHeader("Access-Control-Allow-Headers", "Content-Type, X-Forma-Session, X-Forma-Api-Key");
+        res.setHeader("Vary", "Origin");
+      }
+      if (req.method === "OPTIONS") {
+        res.writeHead(204);
+        res.end();
+        return;
+      }
+
       // Host / Origin / Session CSRF guard on mutating calls
       const host = String(req.headers.host ?? "");
-      if (host && !/^(127\.0\.0\.1|localhost)(:\d+)?$/i.test(host)) {
+      if (host && !isTrustedHost(host)) {
         res.writeHead(403, { "Content-Type": "application/json" });
         res.end(JSON.stringify({ error: { code: "INVALID_SESSION_TOKEN", message: "Untrusted Host header", recoverable: false } }));
         return;
       }
       if (req.method !== "GET" && req.method !== "HEAD" && req.method !== "OPTIONS") {
-        const origin = String(req.headers.origin ?? "");
-        if (origin && !/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/i.test(origin)) {
+        if (origin && !isTrustedOrigin(origin)) {
           res.writeHead(403, { "Content-Type": "application/json" });
           res.end(JSON.stringify({ error: { code: "INVALID_SESSION_TOKEN", message: "Cross-origin request blocked", recoverable: false } }));
           return;
@@ -638,6 +704,28 @@ export async function startStudioServer(
             return;
           }
         }
+      }
+
+      // Session token bootstrap for static Vercel frontend proxy
+      if (urlPath === "/api/session" && req.method === "GET") {
+        res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+        res.end(JSON.stringify({ sessionToken, demoSandbox }));
+        return;
+      }
+
+      if (urlPath === "/api/reset-demo" && req.method === "POST" && demoSandbox) {
+        const payload = await withMutationLock(async () => {
+          fs.rmSync(projectDir, { recursive: true, force: true });
+          fs.mkdirSync(projectDir, { recursive: true });
+          fs.cpSync(seedProjectDir, projectDir, { recursive: true });
+          historyStack.length = 0;
+          redoStack.length = 0;
+          const { deck } = loadOrCreateDeck(projectDir);
+          return buildStatePayload(deck, projectDir, 0, 0);
+        });
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify(payload));
+        return;
       }
 
       // Offline bundled TTF fonts (`/assets/fonts/*.ttf`)
@@ -1914,9 +2002,11 @@ export async function startStudioServer(
     }
   });
 
+  const listenHost = process.env.HOST ?? (isCloudHosted ? "0.0.0.0" : "127.0.0.1");
+  const listenPort = Number(process.env.PORT ?? port);
   await new Promise<void>((resolve) => {
-    server.listen(port, "127.0.0.1", () => {
-      console.log(`Forma Slides v0.2 Studio Daemon running at http://127.0.0.1:${port}`);
+    server.listen(listenPort, listenHost, () => {
+      console.log(`Forma Slides v0.2 Studio Daemon running at http://${listenHost}:${listenPort}`);
       resolve();
     });
   });

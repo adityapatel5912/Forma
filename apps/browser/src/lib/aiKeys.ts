@@ -80,6 +80,24 @@ export function getSessionToken(): string {
   return (window as unknown as { __FORMA_SESSION__?: string }).__FORMA_SESSION__ ?? "";
 }
 
+async function ensureSessionToken(): Promise<string> {
+  const existing = getSessionToken();
+  if (existing) return existing;
+  try {
+    const res = await fetch("/api/session");
+    if (res.ok) {
+      const data = (await res.json()) as { sessionToken?: string };
+      if (data.sessionToken) {
+        (window as unknown as { __FORMA_SESSION__?: string }).__FORMA_SESSION__ = data.sessionToken;
+        return data.sessionToken;
+      }
+    }
+  } catch {
+    // Ignore bootstrap fetch errors
+  }
+  return "";
+}
+
 export function buildStudioHeaders(): Record<string, string> {
   const headers: Record<string, string> = { "Content-Type": "application/json" };
   const token = getSessionToken();
@@ -100,12 +118,13 @@ export interface StudioFetchInit extends RequestInit {
   includeApiKey?: boolean;
 }
 
-export function studioFetch(url: string, init: StudioFetchInit = {}): Promise<Response> {
+export async function studioFetch(url: string, init: StudioFetchInit = {}): Promise<Response> {
   const { byok, includeApiKey, headers: customHeaders, ...rest } = init;
   const method = (rest.method ?? "GET").toUpperCase();
   if (method === "GET" || method === "HEAD") {
     return fetch(url, { ...rest, ...(customHeaders ? { headers: customHeaders } : {}) });
   }
+  await ensureSessionToken();
   const baseHeaders = includeApiKey ? buildDirectorHeaders(byok) : buildStudioHeaders();
   const merged = new Headers(baseHeaders);
   if (customHeaders) {
