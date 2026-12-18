@@ -387,14 +387,15 @@ export function SlideCanvas({
             );
           }
         } else if (el.kind === "text") {
-          const pxFont = Math.round((el.fontSizePt ?? 16) * 1.25);
+          const pxFont = el.fontSizePt ?? 16;
           rendered = (
             <foreignObject x={x} y={y} width={w} height={h}>
               <div
                 style={{
                   width: "100%",
                   height: "100%",
-                  padding: "5px 7px",
+                  boxSizing: "border-box",
+                  padding: "3px 6px",
                   color: el.color,
                   fontFamily: `"${el.fontFace ?? "Inter"}", var(--font-sans)`,
                   fontSize: `${pxFont}px`,
@@ -409,7 +410,7 @@ export function SlideCanvas({
                       : el.valign === "bottom"
                         ? "flex-end"
                         : "flex-start",
-                  lineHeight: el.lineSpacingMultiple ?? 1.18,
+                  lineHeight: el.lineSpacingMultiple ?? 1.15,
                   overflow: "hidden",
                 }}
               >
@@ -418,7 +419,8 @@ export function SlideCanvas({
                     key={i}
                     style={{
                       color: r.color ?? el.color,
-                      fontWeight: r.bold ? 700 : undefined,
+                      fontSize: r.fontSizePt ? `${r.fontSizePt}px` : undefined,
+                      fontWeight: r.bold ? 700 : r.bold === false ? 400 : undefined,
                       whiteSpace: "pre-wrap",
                     }}
                   >

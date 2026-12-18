@@ -3,6 +3,7 @@ export interface TextRunSpec {
   bullet?: boolean;
   breakLine?: boolean;
   bold?: boolean;
+  fontSizePt?: number;
   color?: string;
 }
 
